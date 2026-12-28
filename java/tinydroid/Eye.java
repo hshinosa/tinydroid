@@ -48,16 +48,19 @@ final class Eye {
     long ns; int up;
     private Eye(int id, String app, Runnable gone) { this.id = id; this.app = app; this.gone = gone; }
 
+    /** The thread in which our own page opens one, for which nobody has to have a permission. (The number of the system is not enough: at times its threads run code of apps.) */
+    static volatile Thread page;
+    private static boolean ours() { return Thread.currentThread() == page; }
     /** May whoever is asking use the camera? 0: yes, 1: it has no permission, 2: somebody has forbidden it (appops). Which package that is does not come from what it says: another one may live beside the app. */
     static int may() {
-        if (android.os.Binder.getCallingUid() == 1000) return 0;
+        if (ours()) return 0;
         String app = Pm.me();
         if (Pm.get().perm("android.permission.CAMERA", app) != 0) return 1;
         return Ops.get().checkOperation(AppOpsManager.OP_CAMERA, Ops.uid(app), app) == AppOpsManager.MODE_ALLOWED ? 0 : 2;
     }
     /** @param gone somebody else has opened one, and this one is of no use any more */
     static Eye open(int id, Runnable gone) {
-        Eye e = new Eye(id, android.os.Binder.getCallingUid() == 1000 ? null : Pm.me(), gone), old;
+        Eye e = new Eye(id, ours() ? null : Pm.me(), gone), old;
         synchronized (Eye.class) { old = now; now = e; }
         if (old != null) { old.close(); old.gone.run(); }
         if (e.app != null) Ops.get().startOperation(null, AppOpsManager.OP_CAMERA, Ops.uid(e.app), e.app, null, true, false, null, false);

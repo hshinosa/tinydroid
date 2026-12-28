@@ -318,6 +318,10 @@ Sound files are decoded in `core/src/sound` (MP3, Vorbis, Opus, FLAC, WAV; AAC b
 
 The way back begins at the microphone (`fw/senses.rs`), which has 48 kHz and one channel. `fw/record.rs` keeps for each one who records the samples as he wants them: AudioRecord, and below it OpenSL ES, AAudio and MediaRecorder. The rate changes through a table of sin(x) / x, so that tones which do not fit are left out and do not come back as others. As long as nothing comes, because the browser still asks or because the microphone is mute, there is silence that takes just as long. If the browser says no, `startRecording` fails as if another app had the microphone. Who records now is known to AudioManager (`Mic.java`).
 
+The camera goes the same way (`Senses.look`). `Eye.java` is the lens that all ways to it share: one at a time, asked again when the device is held another way or an app wants bigger pictures, and it writes the JPEG files. `Lens.java` is `media.camera` and one opened device: requests, bursts, repeating ones, results. The framework makes camera2 from that, with the metadata in `fw/eye.rs`. `Shutter.java` is the older `android.hardware.Camera`, `Snap.java` the page that takes a photo for another app. The sensor sits in the case as in a phone, at 90 degrees at the back and at 270 in front, so the browser turns its pictures to where such a sensor would have them. Apps that turn them back show them upright.
+
+A SurfaceView that is scaled does not know it: its position comes from the thread of the app, which knows only the layout. `gfx/damage.rs` finds out where its node is in the end and tells it (`Node::asks`), but only once something is scaled, because that comes one picture later.
+
 `sound/aac.rs` is the encoder for AAC-LC. A model of hearing says how much noise each band of the spectrum hides; from that follow the scale factors, and what does not fit into the bits of a packet makes the noise of all bands louder. Sudden sounds get short windows. `Encoder.java` is the side of MediaCodec that compresses, with one `Kind` for each format; `Recorder.java` is MediaRecorder, with one `Side` for sound and a place for one for pictures, and writes through `Muxer.java`.
 
 ## Game mode
@@ -338,7 +342,7 @@ When several activities take an intent equally well, `Pm.resolveIntent` answers 
 
 - `Jobs.java` runs jobs of `JobScheduler` while their app is open. Unfinished ones are written down and go on when it is opened again. Nothing runs in the background. The same holds for alarms and for `Sync.java`, which wakes the `SyncAdapter` of an app.
 - `Accounts.java` is the account manager. It has the accounts that apps make themselves, in `data/system/app-accounts`. That file is sealed on Windows and hidden from apps (`host/src/vault.rs`).
-- Permissions are asked for once for each group (`Ask.java`). After two refusals nobody asks again; the page of the app in the settings changes them. What is granted is in `data/system/grants`. The camera and the telephone do not exist, so these are refused without a question.
+- Permissions are asked for once for each group (`Ask.java`). After two refusals nobody asks again; the page of the app in the settings changes them. What is granted is in `data/system/grants`. The telephone does not exist, so it is refused without a question; the same goes for the camera and the microphone if no browser lends them.
 - The app runs in the same process as the services, and so does another app that it uses. Permissions are checked by the providers (`Table.need`); they do not protect files against an app that opens their path itself. Tinydroid is not a sandbox for malware. See "What an app can reach".
 
 ### Notifications, printing, the start of an app
@@ -347,7 +351,7 @@ When several activities take an intent equally well, `Pm.resolveIntent` answers 
 - `Paper.java` stands in for a printer. An app lays out its pages as on a phone, and they become a PDF file among the downloads.
 - `Splash.java` shows the background of an app's theme if its first picture takes more than 120 ms. Flutter apps have their logo there.
 - `Vpn.java` gives an app its VPN after one question. Nothing of other apps goes through it, because only one app runs at a time.
-- What the device does not have is said in the words that apps know: no camera and no recording of the screen (`Ask.java`), no place for widgets on the home screen (`Widgets.java`), no driver for Vulkan (`a64/pict.rs`).
+- What the device does not have is said in the words that apps know: no recording of the screen (`Ask.java`), no place for widgets on the home screen (`Widgets.java`), no driver for Vulkan (`a64/pict.rs`).
 
 ### Contacts, calendar, messages, media
 

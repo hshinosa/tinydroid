@@ -14,6 +14,12 @@ import java.util.concurrent.*;
 public class Rumah extends Application {
     /** May this package use the microphone? */
     static String ear() { android.media.AudioRecord a = new android.media.AudioRecord(1, 16000, 16, 2, 4096); try { return a.getState() == 1 ? "hears" : "refused"; } finally { a.release(); } }
+    /** And the camera? Both ways to it ask the same thing. */
+    static String eye(Context c) {
+        try { android.hardware.Camera.open(0).release(); return "sees"; } catch (RuntimeException e) { }
+        android.hardware.camera2.CameraDevice.StateCallback b = new android.hardware.camera2.CameraDevice.StateCallback() { public void onOpened(android.hardware.camera2.CameraDevice d) { d.close(); } public void onDisconnected(android.hardware.camera2.CameraDevice d) { } public void onError(android.hardware.camera2.CameraDevice d, int e) { } };
+        try { c.getSystemService(android.hardware.camera2.CameraManager.class).openCamera("0", b, new Handler(Looper.getMainLooper())); return "sees"; } catch (SecurityException e) { return "refused"; } catch (android.hardware.camera2.CameraAccessException e) { return e.toString(); }
+    }
     static int count; static String made = "";
     static Rumah me;
     @Override protected void attachBaseContext(Context c) { super.attachBaseContext(c); made += "attach "; me = this; }
@@ -83,6 +89,7 @@ public class Rumah extends Application {
                     r.writeNoException(); r.writeBundle(b); return true;
                 }
                 case 14: r.writeNoException(); r.writeString(Rumah.ear()); return true;
+                case 15: r.writeNoException(); r.writeString(Rumah.eye(Rumah.me)); return true;
                 case 12: new Thread(() -> { throw new Error("in a thread"); }, "jatuh").start(); r.writeNoException(); return true;
             }
             return false;

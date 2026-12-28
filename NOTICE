@@ -177,6 +177,13 @@ that begin with java, host, lang, apps or tools are complete.
       Copyright (C) 2005-2020 The Android Open Source Project
     Licence: [Apache-2.0]
 
+  Android Open Source Project, the camera: the tags of its metadata with their names, types and numbers, and the order of
+    a packet of them in a parcel (fw/eye.rs, after libcamera_metadata and android_hardware_camera2_CameraMetadata.cpp);
+    what the service, the device and the older interface say and in which order (Eye, Lens and Shutter in java/tinydroid,
+    after libcameraservice)
+      Copyright (C) 2009-2020 The Android Open Source Project
+    Licence: [Apache-2.0]
+
   Android Open Source Project, single messages: Am, Bundles, Codec, Encoder, Extract, Jobs, Loud, Meta, Mic,
     Misc, Muxer, Notes, Ops, People, Player, Probe, Recorder, Safe, Shortcuts, Small and Vpn in
     java/tinydroid;

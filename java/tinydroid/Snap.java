@@ -82,8 +82,8 @@ public final class Snap extends Activity implements TextureView.SurfaceTextureLi
     private void start() {
         if (cam != null || photo != null || isFinishing() || !isResumed() || !view.isAvailable()) return;
         // it is this page that opens it, not the app: that one needs no permission for a photo that somebody else takes
-        Sys.caller(1000);
-        try { cam = Camera.open(id); } catch (RuntimeException e) { android.util.Log.w("tinydroid", "camera", e); Store.toast(tr("The camera can't be opened")); finish(); return; } finally { Sys.caller(0); }
+        Eye.page = Thread.currentThread();
+        try { cam = Camera.open(id); } catch (RuntimeException e) { android.util.Log.w("tinydroid", "camera", e); Store.toast(tr("The camera can't be opened")); finish(); return; } finally { Eye.page = null; }
         // (what the browser has against it, Eye says)
         cam.setErrorCallback((e, c) -> { if (c == cam) stop(); });
         try {
