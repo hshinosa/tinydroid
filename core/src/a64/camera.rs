@@ -169,8 +169,6 @@ pub fn register(n: &mut Nats) {
         let l: Vec<i64> = l.iter().flat_map(|o| [o.shared as i64 | (o.part as i64) << 1, o.to.len() as i64].into_iter().chain(o.to.iter().flat_map(|t| [mark(&t.1), crate::handle(t.1.clone()) as i64]))).collect();
         Ok(vm.arr_longs(&l) as u64)
     });
-    // a function of the app
-    n.n("run", |vm, a| { let x: Vec<u64> = (0..vm.heap.len(a.r(2))).map(|i| vm.heap.r64(a.r(2), 8 + i * 8)).collect(); super::proc::call(vm, a.j(0) as u64, &x, |_, _, _| Ok(0), &[]) });
 }
 
 #[cfg(test)]

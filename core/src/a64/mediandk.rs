@@ -58,9 +58,9 @@ pub fn register(n: &mut Nats) {
     n.class("Ltinydroid/Ndk;");
     // what a Surface of Java holds, for the window of native code
     n.n("surface", |_, a| Ok(crate::handle(super::ndk::window_surface(a.j(0) as u64))));
-    // for AImageReader: the window of its Surface, the end of that, somebody's function, and what native code calls a HardwareBuffer
+    // for AImageReader: the window of its Surface, the end of that, a function of the app, and what native code calls a HardwareBuffer
     n.n("windowOf", |vm, a| Ok(super::ndk::window_for(vm, a.r(0))));
     n.n("leave", |_, a| { super::ndk::window_release(a.j(0) as u64); Ok(0) });
-    n.n("tell", |vm, a| super::proc::call(vm, a.j(0) as u64, &[a.j(2) as u64, a.j(4) as u64], |_, _, _| Ok(0), &[]));
+    n.n("run", |vm, a| { let x: Vec<u64> = (0..vm.heap.len(a.r(2))).map(|i| vm.heap.r64(a.r(2), 8 + i * 8)).collect(); super::proc::call(vm, a.j(0) as u64, &x, |_, _, _| Ok(0), &[]) });
     n.n("hard", |vm, a| Ok(crate::fw::hard::hard(vm, a.r(0)).map_or(0, |h| std::rc::Rc::as_ptr(h) as u64)));
 }

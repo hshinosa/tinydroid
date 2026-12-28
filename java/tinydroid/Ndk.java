@@ -42,6 +42,23 @@ final class Ndk {
         /** They are there as long as native code may use them. */
         final HashMap<Integer, ByteBuffer> out = new HashMap<>();
         Player(MediaCodec c) { this.c = c; }
+        /** Whom AMediaCodec_setAsyncNotifyCallback has named, on a thread of its own as on a phone */
+        Ear ear;
+    }
+    private static final class Ear extends MediaCodec.Callback {
+        private final long me; private final android.os.HandlerThread t = new android.os.HandlerThread("NDK MediaCodec");
+        /** The functions for a free buffer, a full one, another format and an error, and what they want to have */
+        volatile long[] f;
+        Ear(long me, long[] f) { this.me = me; this.f = f; t.start(); }
+        android.os.Handler mail() { return new android.os.Handler(t.getLooper()); }
+        public void onInputBufferAvailable(MediaCodec c, int i) { long[] f = this.f; if (f[0] != 0) run(f[0], me, f[4], i); }
+        public void onOutputBufferAvailable(MediaCodec c, int i, MediaCodec.BufferInfo b) { long[] f = this.f; if (f[1] == 0) return; long p = mem.allocateMemory(24); mem.putInt(p, b.offset); mem.putInt(p + 4, b.size); mem.putLong(p + 8, b.presentationTimeUs); mem.putInt(p + 16, b.flags); run(f[1], me, f[4], i, p); mem.freeMemory(p); }
+        /** (whoever gets a format has to delete it) */
+        public void onOutputFormatChanged(MediaCodec c, MediaFormat m) { long[] f = this.f; if (f[2] != 0) run(f[2], me, f[4], add(new Format(new MediaFormat(m)))); }
+        /** ACTION_CODE_*: 1 it may be better in a moment, 2 once it is configured again, 0 never */
+        public void onError(MediaCodec c, MediaCodec.CodecException e) { long[] f = this.f; if (f[3] == 0) return; Format m = new Format(null); run(f[3], me, f[4], e.getErrorCode() == 1100 || e.getErrorCode() == 1101 ? e.getErrorCode() : UNKNOWN, e.isTransient() ? 1 : e.isRecoverable() ? 2 : 0, m.show("", String.valueOf(e.getDiagnosticInfo()).getBytes(StandardCharsets.UTF_8), true)); m.end(); }
+        /** After this none of them runs any more. */
+        void end() { t.quit(); if (Thread.currentThread() != t) try { t.join(2000); } catch (InterruptedException e) { Thread.currentThread().interrupt(); } }
     }
     static native long surface(long window);
     private static Constructor<Surface> made;
@@ -114,7 +131,7 @@ final class Ndk {
         if (p == null) return op == 29 || op == 30 || op >= 34 && op <= 36 ? 0 : WRONG;
         int i = (int) b;
         switch (op) {
-            case 24: p.c.release(); if (p.s != null) p.s.release(); return OK;
+            case 24: p.c.release(); if (p.ear != null) p.ear.end(); if (p.s != null) p.s.release(); return OK;
             case 25: { Format m = (Format) get(b); if (m == null) return WRONG; Surface s = window(c), old = p.s; p.c.configure(m.f, s, null, (int) e); p.s = s; if (old != null) old.release(); return OK; }
             case 26: p.c.start(); return OK;
             case 27: p.c.stop(); p.out.clear(); return OK;
@@ -141,6 +158,12 @@ final class Ndk {
             case 40: { Format m = (Format) get(b); if (m == null) return WRONG; android.os.Bundle v = new android.os.Bundle(); for (String x : m.f.getKeys()) if (m.f.getValueTypeForKey(x) == MediaFormat.TYPE_INTEGER) v.putInt(x, m.f.getInteger(x)); else if (m.f.getValueTypeForKey(x) == MediaFormat.TYPE_LONG) v.putLong(x, m.f.getLong(x)); p.c.setParameters(v); return OK; }
             case 41: { byte[] n = p.c.getName().getBytes(StandardCharsets.UTF_8); long q = mem.allocateMemory(n.length + 1); for (int k = 0; k < n.length; k++) mem.putByte(q + k, n[k]); mem.putByte(q + n.length, (byte) 0); mem.putLong(b, q); return OK; }
             case 42: if (b != 0) mem.freeMemory(b); return OK;
+            case 43: {
+                long[] w = { 0, 0, 0, 0, c }; if (b != 0) for (int k = 0; k < 4; k++) w[k] = mem.getLong(b + 8 * k);
+                // (as on Android: without anything to give to the functions it stays as it was)
+                if (p.ear != null) p.ear.f = w; else if (c != 0) { Ear x = new Ear(a, w); try { p.c.setCallback(x, x.mail()); p.ear = x; } finally { if (p.ear == null) x.end(); } }
+                return OK;
+            }
             case 44: { Surface s = p.c.createInputSurface(), old = p.s; mem.putLong(b, windowOf(s)); p.s = s; if (old != null) old.release(); return OK; }
             case 46: { Surface s; synchronized (lasting) { s = lasting.get(b); } if (s == null) return WRONG; p.c.setInputSurface(s); return OK; }
             case 47: p.c.signalEndOfInputStream(); return OK;
@@ -195,7 +218,8 @@ final class Ndk {
     private static final class Pic { android.media.Image i; android.media.Image.Plane[] p; android.hardware.HardwareBuffer h; }
     private static native long windowOf(Surface s);
     private static native void leave(long window);
-    private static native void tell(long function, long context, long reader);
+    /** A function of native code, with these arguments */
+    static native void run(long function, long... x);
     private static native long hard(android.hardware.HardwareBuffer b);
     private static final int NONE = -30001, TOO_MANY = -30002;
     /** Tells all of them that a picture came, as the thread of its own that each has on a phone */
@@ -231,7 +255,7 @@ final class Ndk {
                 r.by = by; r.tell = to;
                 if (to == 0) { r.r.setOnImageAvailableListener(null, null); return OK; }
                 synchronized (all) { if (teller == null) { android.os.HandlerThread t = new android.os.HandlerThread("AImageReader"); t.start(); teller = new android.os.Handler(t.getLooper()); } }
-                r.r.setOnImageAvailableListener(x -> { if (r.tell != 0 && get(a) == r) tell(r.tell, r.by, a); }, teller); return OK;
+                r.r.setOnImageAvailableListener(x -> { if (r.tell != 0 && get(a) == r) run(r.tell, r.by, a); }, teller); return OK;
             }
             // a picture stays as long as somebody has it
             case 79: return OK;

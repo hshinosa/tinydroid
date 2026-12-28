@@ -100,3 +100,27 @@ static void *encode(void *x) {
 int Java_id_tinydroid_suite_Kodek_ndk(void **env, void *cls) { long t; void *r = (void *)1; if (pthread_create(&t, 0, encode, 0)) return -1; pthread_join(t, &r); return (int)(long)r; }
 int Java_id_tinydroid_suite_Suara_ndk(void **env, void *cls, int fd, i64 off, i64 len) { in.fd = fd; in.off = off; in.len = len; long t; void *r = (void *)1; if (pthread_create(&t, 0, work, 0)) return -1; pthread_join(t, &r); return (int)(long)r; }
 int Java_id_tinydroid_suite_Suara_gambarNdk(void **env, void *cls, int fd, i64 off, i64 len) { in.fd = fd; in.off = off; in.len = len; long t; void *r = (void *)1; if (pthread_create(&t, 0, pictures, 0)) return -1; pthread_join(t, &r); return (int)(long)r; }
+// Once more, and the decoder calls: each free buffer and each full one goes to a function, on a thread that is always the same and not ours
+int gettid(void); static int self, turned, pics, light, wrongs, ended; static volatile int finished; static i64 when; static void *source, *lib, *formats[4];
+#define G(ret, name, ...) ret (*name)(__VA_ARGS__) = dlsym(lib, #name)
+static void same(void *c, void *x) { int t = gettid(); if (!self) self = t; if (t != self || x != &in) wrongs++; }
+static void on_input(void *c, void *x, int i) { G(u8 *, AMediaCodec_getInputBuffer, void *, unsigned long, unsigned long *); G(int, AMediaCodec_queueInputBuffer, void *, unsigned long, i64, unsigned long, unsigned long, u32); G(i64, AMediaExtractor_readSampleData, void *, u8 *, unsigned long); G(i64, AMediaExtractor_getSampleTime, void *); G(_Bool, AMediaExtractor_advance, void *);
+    same(c, x); if (ended) return; unsigned long n = 0; u8 *b = AMediaCodec_getInputBuffer(c, i, &n); if (!b) { wrongs++; return; } i64 z = AMediaExtractor_readSampleData(source, b, n), at = AMediaExtractor_getSampleTime(source); if (AMediaCodec_queueInputBuffer(c, i, 0, z < 0 ? 0 : z, z < 0 ? 0 : at, z < 0 ? 4 : 0) != 0) wrongs++; if (z < 0) ended = 1; else AMediaExtractor_advance(source); }
+static void on_output(void *c, void *x, int i, info *o) { G(u8 *, AMediaCodec_getOutputBuffer, void *, unsigned long, unsigned long *); G(int, AMediaCodec_releaseOutputBuffer, void *, unsigned long, _Bool);
+    same(c, x); unsigned long n = 0; if (o->size > 0) { u8 *b = AMediaCodec_getOutputBuffer(c, i, &n); if (!turned || !b || o->size != 80 * 48 * 3 / 2 || o->us <= when || b[80 * 24 + 60] <= light) wrongs++; else light = b[80 * 24 + 60]; when = o->us; pics++; } int end = o->flags & 4; if (AMediaCodec_releaseOutputBuffer(c, i, 0) != 0) wrongs++; if (end) finished = 1; }
+static void on_format(void *c, void *x, void *f) { G(_Bool, AMediaFormat_getInt32, void *, const char *, int *); same(c, x); int w = 0; if (!AMediaFormat_getInt32(f, "width", &w) || w != 80) wrongs++; if (turned < 4) formats[turned++] = f; }
+static void on_error(void *c, void *x, int e, int code, const char *what) { wrongs++; }
+static void *called(void *x) {
+    void *m = lib = dlopen("libmediandk.so", 2); OK(m);
+    F(void *, AMediaExtractor_new, void); F(int, AMediaExtractor_setDataSourceFd, void *, int, i64, i64); F(void *, AMediaExtractor_getTrackFormat, void *, unsigned long); F(int, AMediaExtractor_selectTrack, void *, unsigned long); F(int, AMediaExtractor_seekTo, void *, i64, int); F(int, AMediaExtractor_delete, void *); F(int, AMediaFormat_delete, void *);
+    F(void *, AMediaCodec_createDecoderByType, const char *); F(int, AMediaCodec_configure, void *, void *, void *, void *, u32); F(int, AMediaCodec_start, void *); F(int, AMediaCodec_flush, void *); F(int, AMediaCodec_stop, void *); F(int, AMediaCodec_delete, void *); F(i64, AMediaCodec_dequeueInputBuffer, void *, i64);
+    struct calls { void *in, *out, *format, *error; }; F(int, AMediaCodec_setAsyncNotifyCallback, void *, struct calls, void *); struct calls all = { on_input, on_output, on_format, on_error }, nobody = { 0 };
+    self = turned = pics = wrongs = ended = finished = 0; light = -1; when = -1; source = AMediaExtractor_new(); OK(AMediaExtractor_setDataSourceFd(source, in.fd, in.off, in.len) == 0); void *f = AMediaExtractor_getTrackFormat(source, 0); AMediaExtractor_selectTrack(source, 0);
+    void *c = AMediaCodec_createDecoderByType("video/avc"); OK(c); OK(AMediaCodec_setAsyncNotifyCallback(c, nobody, 0) == 0 && AMediaCodec_setAsyncNotifyCallback(c, all, &in) == 0); OK(AMediaCodec_configure(c, f, 0, 0, 0) == 0 && AMediaCodec_start(c) == 0); OK(AMediaCodec_dequeueInputBuffer(c, 0) < -1);
+    for (int k = 0; k < 2000 && !finished; k++) usleep(5000); OK(finished); OK(!wrongs); OK(pics == 30 && turned > 0 && self != gettid());
+    // from the beginning again after a flush: it goes on when it is started
+    OK(AMediaCodec_flush(c) == 0); usleep(30000); OK(AMediaExtractor_seekTo(source, 0, 0) == 0); pics = ended = finished = 0; light = -1; when = -1; OK(AMediaCodec_start(c) == 0); for (int k = 0; k < 2000 && pics < 5; k++) usleep(5000); OK(pics >= 5 && !wrongs);
+    // nobody calls after the end
+    OK(AMediaCodec_delete(c) == 0); int n = pics; usleep(50000); OK(pics == n && !wrongs); for (int i = 0; i < turned; i++) AMediaFormat_delete(formats[i]); AMediaFormat_delete(f); AMediaExtractor_delete(source); return 0;
+}
+int Java_id_tinydroid_suite_Suara_panggil(void **env, void *cls, int fd, i64 off, i64 len) { in.fd = fd; in.off = off; in.len = len; long t; void *r = (void *)1; if (pthread_create(&t, 0, called, 0)) return -1; pthread_join(t, &r); return (int)(long)r; }

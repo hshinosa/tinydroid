@@ -12,6 +12,8 @@ import android.view.Surface;
 import java.nio.charset.StandardCharsets;
 import java.util.*;
 
+import static tinydroid.Ndk.run;
+
 /**
  * What native code calls ACameraManager, ACameraDevice and ACameraCaptureSession: core/src/a64/camera.rs has the rest. It asks the same service as android.hardware.camera2 (Lens). The functions of the app
  * run on the thread on which that service says what happens, one after the other, and never while somebody here holds a lock: they may call everything themselves.
@@ -36,7 +38,6 @@ final class NdkCamera {
     private static native long[] targets(long request);
     /** For each output of a container, or for a single one: 1 shared | 2 for a camera that is part of this one, how many surfaces, and for each its number and what a Surface holds */
     private static native long[] outputs(long h, boolean one);
-    private static native void run(long function, long[] arguments);
 
     private static ICameraService service() { return ICameraService.Stub.asInterface(ServiceManager.getService("media.camera")); }
     private static int error(Exception e) {
