@@ -233,11 +233,12 @@ public abstract class Pm extends IPackageManager.Stub {
     /** With a SIM card this is a phone, without one a tablet: apps that want a number ask for it. */
     private static final String[] PHONE = { "android.hardware.telephony", "android.hardware.telephony.gsm" };
     private static boolean phone() { return "READY".equals(android.os.SystemProperties.get("gsm.sim.state")); }
-    public boolean hasSystemFeature(String f, int v) { for (String s : FEATURES) if (s.equals(f)) return true; return (PHONE[0].equals(f) || PHONE[1].equals(f)) && phone() || f.equals(PackageManager.FEATURE_WEBVIEW) && WebEngine.able() || Arrays.asList(MOVED).contains(f) && Senses.there() || Arrays.asList(PLACED).contains(f) && Place.able(); }
+    public boolean hasSystemFeature(String f, int v) { for (String s : FEATURES) if (s.equals(f)) return true; return (PHONE[0].equals(f) || PHONE[1].equals(f)) && phone() || f.equals(PackageManager.FEATURE_MICROPHONE) && Senses.there() || f.equals(PackageManager.FEATURE_WEBVIEW) && WebEngine.able() || Arrays.asList(MOVED).contains(f) && Senses.there() || Arrays.asList(PLACED).contains(f) && Place.able(); }
     public ParceledListSlice getSystemAvailableFeatures() {
         ArrayList<FeatureInfo> l = new ArrayList<>();
         ArrayList<String> n = new ArrayList<>(Arrays.asList(FEATURES));
         if (phone()) Collections.addAll(n, PHONE);
+        if (Senses.there()) n.add(PackageManager.FEATURE_MICROPHONE);
         if (WebEngine.able()) n.add(PackageManager.FEATURE_WEBVIEW);
         if (Senses.there()) Collections.addAll(n, MOVED);
         if (Place.able()) Collections.addAll(n, PLACED);

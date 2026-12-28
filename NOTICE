@@ -177,9 +177,11 @@ that begin with java, host, lang, apps or tools are complete.
       Copyright (C) 2005-2020 The Android Open Source Project
     Licence: [Apache-2.0]
 
-  Android Open Source Project, single messages: Am, Bundles, Codec, Extract, Jobs, Loud, Meta, Misc,
-    Muxer, Notes, Ops, People, Place, Player, Probe, Safe, Shortcuts, Small and Vpn in java/tinydroid;
-    loader.rs, natives/mh.rs, natives/dump.rs, fw/audio.rs, fw/device.rs, fw/graphics.rs, fw/view.rs
+  Android Open Source Project, single messages: Am, Bundles, Codec, Encoder, Extract, Jobs, Loud, Meta, Mic,
+    Misc, Muxer, Notes, Ops, People, Place, Player, Probe, Recorder, Safe, Shortcuts, Small and Vpn in
+    java/tinydroid;
+    loader.rs, natives/mh.rs, natives/dump.rs, fw/audio.rs, fw/device.rs, fw/graphics.rs, fw/record.rs,
+    fw/view.rs
       Copyright (C) 2005-2020 The Android Open Source Project
     Licence: [Apache-2.0]
 
@@ -271,6 +273,11 @@ that begin with java, host, lang, apps or tools are complete.
   minimp3: sound/mp3.rs and sound/mp3tab.rs
       By Lion (lieff), https://github.com/lieff/minimp3. The author has dedicated the work to the
         public domain (CC0 1.0, https://creativecommons.org/publicdomain/zero/1.0/).
+
+  Symphonia: the numbers in sound/aactab.rs (codes and bands of AAC, which ISO/IEC 14496-3 lists) were
+    read from symphonia-codec-aac 0.5.5
+      Copyright (c) 2019-2022 The Project Symphonia Developers.
+    Licence: [MPL-2.0]
 
   libdeflate: sizes of tables and refilling in inflate.rs
       Copyright 2016 Eric Biggers

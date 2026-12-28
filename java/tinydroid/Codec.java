@@ -25,6 +25,7 @@ import java.util.Map;
  * the same name: there are two decoders for pictures, for H.264 and H.265, and they are part of the runtime. Each
  * MediaCodec has a thread that feeds it, a few macroblocks at a time, and that hands
  * pictures to the surface when their time has come. Those for sound go from packet to packet.
+ * What compresses is in Encoder: here it only has the numbers behind those of all decoders.
  */
 public final class Codec implements Runnable {
     /** All decoders: the first ones are for pictures, the others for sound (Tune). */
@@ -98,36 +99,43 @@ public final class Codec implements Runnable {
     private final int kind;
     private long ear;
     private final ArrayDeque<long[]> bowls = new ArrayDeque<>();
-    private Codec(MediaCodec c, int kind) { me = new WeakReference<>(c); this.kind = kind; }
+    /** Not null: this one compresses, and all that there is to do does it. */
+    private final Encoder enc;
+    private Codec(MediaCodec c, int kind) { me = new WeakReference<>(c); this.kind = kind; enc = kind < NAMES.length ? null : new Encoder(this, kind - NAMES.length); }
+    boolean calls() { return calls; }
     private static Codec of(MediaCodec c) { return all.get(c, "codec is released already"); }
 
     static void native_init() { }
     static void native_setup(MediaCodec c, String name, boolean type, boolean encoder) {
-        int k = encoder ? -1 : find(type ? MIMES : NAMES, name);
+        int k = encoder || !type ? Encoder.find(name, type) : -1;
+        k = k >= 0 ? k + NAMES.length : encoder ? -1 : find(type ? MIMES : NAMES, name);
         if (k < 0) throw new IllegalArgumentException("Failed to initialize " + name + ", error 0xfffffffe");
-        android.util.Log.i("Codec", "decoder for " + name);
+        android.util.Log.i("Codec", (k < NAMES.length ? "decoder" : "encoder") + " for " + name);
         all.put(c, new Codec(c, k));
     }
     static void native_finalize(MediaCodec c) { native_release(c); }
-    static void native_release(MediaCodec c) { if (LOG) log(c, "release"); Codec x = all.remove(c); if (x != null) synchronized (x) { x.gone = true; x.end(true); } }
+    static void native_release(MediaCodec c) { if (LOG) log(c, "release"); Codec x = all.remove(c); if (x == null) return; if (x.enc != null) x.enc.release(); else synchronized (x) { x.gone = true; x.end(true); } }
     /** Released, maybe in the middle of a flush on another thread: it does not start again. */
     private boolean gone;
-    static void native_reset(MediaCodec c) { Codec x = of(c); x.end(true); synchronized (x) { x.surface = null; x.calls = false; x.format = new HashMap<>(); } }
+    static void native_reset(MediaCodec c) { Codec x = of(c); if (x.enc != null) { x.enc.reset(); x.calls = false; return; } x.end(true); synchronized (x) { x.surface = null; x.calls = false; x.format = new HashMap<>(); } }
     static void native_setCallback(MediaCodec c, MediaCodec.Callback cb) { of(c).calls = cb != null; }
     static void native_enableOnFrameRenderedListener(MediaCodec c, boolean on) { of(c).rendered = on; }
     static void native_configure(MediaCodec c, String[] k, Object[] v, Surface s, MediaCrypto crypto, IHwBinder d, int flags) {
         Codec x = of(c);
-        if ((flags & MediaCodec.CONFIGURE_FLAG_ENCODE) != 0) throw new IllegalArgumentException("this codec cannot encode");
+        if ((flags & MediaCodec.CONFIGURE_FLAG_ENCODE) != 0 != (x.enc != null)) throw new IllegalArgumentException(x.enc == null ? "this codec cannot encode" : "this codec can only encode");
+        if (x.enc != null) { Map<String, Object> f = new HashMap<>(); for (int i = 0; i < k.length; i++) f.put(k[i], v[i]); x.enc.configure(f, s); return; }
         x.end(true);
         x.format = new HashMap<>();
         for (int i = 0; i < k.length; i++) x.format.put(k[i], v[i]);
         x.surface = s;
         if (LOG) log(c, "configure " + x.format + " " + s);
     }
-    static void native_setSurface(MediaCodec c, Surface s) { if (LOG) log(c, "surface " + s); Codec x = of(c); synchronized (x) { x.surface = s; } }
+    static void native_setSurface(MediaCodec c, Surface s) { if (LOG) log(c, "surface " + s); Codec x = of(c); if (x.enc != null) throw new IllegalStateException("an encoder shows nothing"); synchronized (x) { x.surface = s; } }
     static void native_setInputSurface(MediaCodec c, Surface s) { throw new IllegalArgumentException("no input surface"); }
     private int num(String k, int d) { Object o = format.get(k); return o instanceof Number ? ((Number) o).intValue() : d; }
-    static void native_start(MediaCodec c) { of(c).start(); }
+    static void native_start(MediaCodec c) { Codec x = of(c); if (x.enc != null) x.enc.start(); else x.start(); }
+    static void setParameters(MediaCodec c, String[] k, Object[] v) { Codec x = of(c); if (x.enc == null) return; Map<String, Object> f = new HashMap<>(); for (int i = 0; i < k.length; i++) f.put(k[i], v[i]); x.enc.set(f); }
+    static void signalEndOfInputStream(MediaCodec c) { Codec x = of(c); if (x.enc == null) throw new IllegalStateException("this codec cannot encode"); x.enc.over(); }
     private byte[] csd(int i) { Object o = format.get("csd-" + i); if (!(o instanceof ByteBuffer)) return null; byte[] b = new byte[((ByteBuffer) o).remaining()]; ((ByteBuffer) o).duplicate().get(b); return b; }
     /** Is it of a kind that the decoder for VP9 knows? What a file says about VP9 is no part of the stream: {1, 1, profile} */
     static boolean eight(Map<String, Object> f) {
@@ -162,7 +170,7 @@ public final class Codec implements Runnable {
     /** An input buffer is empty again. */
     private void free(int i) { if (calls) { mine[i] = true; post(1, i, null); } else spare.add(i); notifyAll(); }
     private static Method post;
-    private void post(int what, int i, Object o) {
+    void post(int what, int i, Object o) {
         MediaCodec c = me.get();
         if (c == null) return;
         try {
@@ -170,8 +178,8 @@ public final class Codec implements Runnable {
             if (what > 0) post.invoke(c, 1, what, i, o); else post.invoke(c, -what, 0, 0, o);
         } catch (ReflectiveOperationException e) { throw new RuntimeException(e); }
     }
-    static void native_stop(MediaCodec c) { of(c).end(true); }
-    static void native_flush(MediaCodec c) { if (LOG) log(c, "flush"); Codec x = of(c); boolean on;
+    static void native_stop(MediaCodec c) { Codec x = of(c); if (x.enc != null) x.enc.end(true); else x.end(true); }
+    static void native_flush(MediaCodec c) { if (LOG) log(c, "flush"); Codec x = of(c); if (x.enc != null) { x.enc.flush(); return; } boolean on;
         synchronized (x) { on = x.run != 0; x.between = on && !x.calls; }
         try {
             x.end(false);
@@ -323,7 +331,7 @@ public final class Codec implements Runnable {
         return true;
     }
     static int native_dequeueInputBuffer(MediaCodec c, long us) {
-        Codec x = of(c);
+        Codec x = of(c); if (x.enc != null) return x.enc.input(us);
         long end = System.nanoTime() + us * 1000;
         synchronized (x) {
             if (x.run == 0 && !x.between) throw new IllegalStateException("not running");
@@ -335,7 +343,7 @@ public final class Codec implements Runnable {
         }
     }
     static void native_queueInputBuffer(MediaCodec c, int i, int off, int size, long time, int flags) {
-        Codec x = of(c);
+        Codec x = of(c); if (x.enc != null) { x.enc.queue(i, off, size, time, flags); return; }
         synchronized (x) {
             if (x.run == 0 || i < 0 || i >= x.mine.length || !x.mine[i]) throw new IllegalStateException("input buffer " + i + " is not yours");
             if (off < 0 || size < 0 || off + size > x.each) throw new IllegalArgumentException("outside of the buffer");
@@ -347,7 +355,7 @@ public final class Codec implements Runnable {
         }
     }
     static int native_dequeueOutputBuffer(MediaCodec c, MediaCodec.BufferInfo b, long us) {
-        Codec x = of(c);
+        Codec x = of(c); if (x.enc != null) { int i = x.enc.output(b, us); if (i >= 0) x.old(c, i); return i; }
         long end = System.nanoTime() + us * 1000;
         synchronized (x) {
             if (x.run == 0 && !x.between) throw new IllegalStateException("not running");
@@ -364,7 +372,7 @@ public final class Codec implements Runnable {
     }
     static void releaseOutputBuffer(MediaCodec c, int i, boolean render, boolean timed, long ns) {
         if (LOG) log(c, "done with " + i + (render ? ", show" + (timed ? " in " + (ns - System.nanoTime()) / 1000000 + " ms" : "") : ""));
-        Codec x = of(c);
+        Codec x = of(c); if (x.enc != null) { x.enc.done(i); return; }
         synchronized (x) {
             Out o = i < 0 || i >= x.held.length ? null : x.held[i];
             if (o == null) { if (x.run == 0) return; throw new IllegalStateException("output buffer " + i + " is not yours"); }
@@ -388,7 +396,7 @@ public final class Codec implements Runnable {
     /** The same for several pieces: address and size of each (hard.rs) */
     static ByteBuffer[] views(long[] at) { ByteBuffer[] r = new ByteBuffer[at.length / 2]; for (int i = 0; i < r.length; i++) r[i] = view(at[2 * i], (int) at[2 * i + 1]); return r; }
     static ByteBuffer getBuffer(MediaCodec c, boolean input, int i) {
-        Codec x = of(c);
+        Codec x = of(c); if (x.enc != null) return x.enc.buffer(input, i);
         synchronized (x) {
             if (input) { if (x.in == 0 || i < 0 || i >= x.mine.length) return null; return view(x.in + (long) x.each * i, x.each); }
             Out o = i < 0 || i >= x.held.length ? null : x.held[i];
@@ -408,7 +416,7 @@ public final class Codec implements Runnable {
     private static final long CACHED;
     static { try { CACHED = mem.objectFieldOffset(MediaCodec.class.getDeclaredField("mCachedOutputBuffers")); } catch (NoSuchFieldException e) { throw new RuntimeException(e); } }
     static ByteBuffer[] getBuffers(MediaCodec c, boolean input) {
-        Codec x = of(c);
+        Codec x = of(c); if (x.enc != null) return x.enc.buffers(input);
         synchronized (x) {
             ByteBuffer[] r = new ByteBuffer[input ? x.mine.length : x.held.length];
             if (input) for (int i = 0; i < r.length; i++) r[i] = getBuffer(c, true, i);
@@ -418,7 +426,7 @@ public final class Codec implements Runnable {
     private static Constructor<?> image;
     /** A decoded picture without a surface: three planes, one after the other */
     static Image getImage(MediaCodec c, boolean input, int i) {
-        Codec x = of(c);
+        Codec x = of(c); if (x.enc != null) return input ? x.enc.image(i) : null;
         synchronized (x) {
             ByteBuffer b = input || x.kind >= FILMS ? null : getBuffer(c, false, i);
             if (b == null) return null;
@@ -434,7 +442,7 @@ public final class Codec implements Runnable {
         }
     }
     static Map<String, Object> getFormatNative(MediaCodec c, boolean input) {
-        Codec x = of(c);
+        Codec x = of(c); if (x.enc != null) return x.enc.format(input);
         if (!input && x.out != null) return new HashMap<>(x.out);
         Map<String, Object> m = new HashMap<>(x.format);
         if (!input) m.put(MediaFormat.KEY_MIME, x.kind >= FILMS ? MediaFormat.MIMETYPE_AUDIO_RAW : MediaFormat.MIMETYPE_VIDEO_RAW);
@@ -442,26 +450,27 @@ public final class Codec implements Runnable {
     }
     static Map<String, Object> getOutputFormatNative(MediaCodec c, int i) { return getFormatNative(c, false); }
     static PersistableBundle native_getMetrics(MediaCodec c) { return new PersistableBundle(); }
-    static String getCanonicalName(MediaCodec c) { return NAMES[of(c).kind]; }
+    static String getCanonicalName(MediaCodec c) { return getCodecName(of(c).kind); }
     static MediaCodecInfo getOwnCodecInfo(MediaCodec c) { return MediaCodecList.getCodecInfoAt(of(c).kind); }
 
     // ---- MediaCodecList ----
-    static int native_getCodecCount() { return NAMES.length; }
-    static String getCodecName(int i) { return NAMES[i]; }
-    static String getCanonicalName(int i) { return NAMES[i]; }
-    static int getAttributes(int i) { return i >= FILMS ? 4 : 2 | 8; /* from the vendor, as quick as hardware; those for sound are only software */ }
-    static String[] getSupportedTypes(int i) { return new String[] { MIMES[i] }; }
-    static int findCodecByName(String n) { return find(NAMES, n); }
+    static int native_getCodecCount() { return NAMES.length + Encoder.ALL.length; }
+    static String getCodecName(int i) { return i < NAMES.length ? NAMES[i] : Encoder.ALL[i - NAMES.length].name; }
+    static String getCanonicalName(int i) { return getCodecName(i); }
+    static int getAttributes(int i) { return i >= NAMES.length ? 1 | (Encoder.ALL[i - NAMES.length].mime.startsWith("video/") ? 2 | 8 : 4) : i >= FILMS ? 4 : 2 | 8; /* from the vendor, as quick as hardware; those for sound are only software */ }
+    static String[] getSupportedTypes(int i) { return new String[] { i < NAMES.length ? MIMES[i] : Encoder.ALL[i - NAMES.length].mime }; }
+    static int findCodecByName(String n) { int e = Encoder.find(n, false); return e >= 0 ? NAMES.length + e : find(NAMES, n); }
     static Map<String, Object> native_getGlobalSettings() { return new HashMap<>(); }
     static MediaCodecInfo.CodecCapabilities getCodecCapabilities(int i, String type) throws ReflectiveOperationException {
         android.util.Log.d("Codec", "asked for " + type);
+        if (i >= NAMES.length) return Encoder.ALL[i - NAMES.length].caps();
         if (i >= FILMS) {
             MediaCodecInfo.CodecProfileLevel[] l = new MediaCodecInfo.CodecProfileLevel[i == FILMS ? 3 : 0];
             for (int k = 0; k < l.length; k++) { l[k] = new MediaCodecInfo.CodecProfileLevel(); l[k].profile = new int[] { 2, 5, 29 }[k]; }
             Map<String, Object> f = new HashMap<>(), c = new HashMap<>();
             f.put(MediaFormat.KEY_MIME, MIMES[i]);
             c.put(MediaFormat.KEY_MIME, MIMES[i]); c.put("max-channel-count", "8"); c.put("sample-rate-ranges", "7350,8000,11025,12000,16000,22050,24000,32000,44100,48000,64000,88200,96000"); c.put("bitrate-range", "1-21000000"); c.put("max-concurrent-instances", "32");
-            return caps(l, new int[0], f, c);
+            return caps(l, new int[0], false, f, c);
         }
         // ten bits are not among them: apps have their own ways for that
         int[] p = i == VP9 ? new int[] { MediaCodecInfo.CodecProfileLevel.VP9Profile0 } : i == 1 ? new int[] { MediaCodecInfo.CodecProfileLevel.HEVCProfileMain } : new int[] { MediaCodecInfo.CodecProfileLevel.AVCProfileBaseline, MediaCodecInfo.CodecProfileLevel.AVCProfileMain, MediaCodecInfo.CodecProfileLevel.AVCProfileHigh, 0x10000, 0x80000 };
@@ -473,11 +482,11 @@ public final class Codec implements Runnable {
         c.put(MediaFormat.KEY_MIME, MIMES[i]);
         c.put("size-range", "16x16-1920x1920"); c.put("alignment", "2x2"); c.put("block-size", "16x16"); c.put("blocks-per-second-range", "1-489600"); c.put("block-count-range", "1-8192"); c.put("frame-rate-range", "1-120"); c.put("bitrate-range", "1-40000000");
         c.put("max-concurrent-instances", "8"); c.put("feature-adaptive-playback", 0);
-        return caps(l, colors, f, c);
+        return caps(l, colors, false, f, c);
     }
-    private static MediaCodecInfo.CodecCapabilities caps(MediaCodecInfo.CodecProfileLevel[] l, int[] colors, Map<String, Object> f, Map<String, Object> c) throws ReflectiveOperationException {
+    static MediaCodecInfo.CodecCapabilities caps(MediaCodecInfo.CodecProfileLevel[] l, int[] colors, boolean encoder, Map<String, Object> f, Map<String, Object> c) throws ReflectiveOperationException {
         Constructor<MediaCodecInfo.CodecCapabilities> k = MediaCodecInfo.CodecCapabilities.class.getDeclaredConstructor(MediaCodecInfo.CodecProfileLevel[].class, int[].class, boolean.class, Map.class, Map.class);
         k.setAccessible(true);
-        return k.newInstance(l, colors, false, f, c);
+        return k.newInstance(l, colors, encoder, f, c);
     }
 }

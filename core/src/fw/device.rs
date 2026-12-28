@@ -7,9 +7,9 @@ pub fn register(n: &mut Nats) {
     // none: which volume belongs to what sounds is then said by the usual table (AudioAttributes)
     n.class("Landroid/media/audiopolicy/AudioProductStrategy;"); n.n("native_list_audio_product_strategies", |_, _| Ok(0));
     n.class("Landroid/media/audiopolicy/AudioVolumeGroup;"); n.n("native_list_audio_volume_groups", |_, _| Ok(0));
-    // nobody else plays or records anything
+    // nobody else plays anything
     n.class("Landroid/media/AudioSystem;");
-    for s in ["isStreamActiveRemotely", "isSourceActive"] { n.n(s, |_, _| Ok(0)); }
+    n.n("isStreamActiveRemotely", |_, _| Ok(0));
     n.n("listAudioPorts", |vm, a| { let c = vm.boot("Ltinydroid/Small;"); let m = vm.method(c, "ports", "(Ljava/util/ArrayList;[I)I"); Err(Trap::call(m, &[a.r(0), a.r(1)])) });
     n.n("listAudioPatches", |vm, a| { vm.heap.w32(a.r(1), 8, 1); Ok(0) });
     // (the groups of volumes never change)
@@ -20,11 +20,6 @@ pub fn register(n: &mut Nats) {
     n.class("Landroid/hardware/Camera;");
     n.n("getNumberOfCameras", |_, _| Ok(0));
     n.n("_getCameraInfo", |_, _| err("Ljava/lang/RuntimeException;", "Fail to get camera info"));
-    // nothing to record with either: it can be set up, but does not begin
-    n.class("Landroid/media/MediaRecorder;");
-    for s in ["native_init", "native_setup", "native_reset", "native_finalize", "release", "setParameter", "setAudioSource", "setVideoSource", "setOutputFormat", "setAudioEncoder", "setVideoEncoder", "setVideoSize", "setVideoFrameRate", "setMaxDuration", "setMaxFileSize", "_setOutputFile", "getMaxAmplitude", "setPrivacySensitive", "isPrivacySensitive"] { n.n(s, |_, _| Ok(0)); }
-    n.n("_prepare", |_, _| err("Ljava/io/IOException;", "prepare failed."));
-    for s in ["start", "stop", "pause", "resume", "getSurface"] { n.n(s, |_, _| err("Ljava/lang/IllegalStateException;", "nothing is being recorded")); }
     // no way to play what is locked: apps hear of no scheme, and those that want one all the same are told so
     n.class("Landroid/media/MediaDrm;");
     for s in ["native_init", "native_release", "isCryptoSchemeSupportedNative"] { n.n(s, |_, _| Ok(0)); }

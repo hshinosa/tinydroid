@@ -136,11 +136,11 @@ final class Small {
     private static AudioEffect.Descriptor effect(UUID kind, String name) { return new AudioEffect.Descriptor(kind.toString(), new UUID(kind.getMostSignificantBits(), 1).toString(), AudioEffect.EFFECT_INSERT, name, "Tinydroid"); }
     static Object[] effects() { AudioEffect.Descriptor[] d = new AudioEffect.Descriptor[EFFECTS.length]; for (int i = 0; i < d.length; i++) d[i] = effect((UUID) EFFECTS[i][0], (String) EFFECTS[i][1]); return d; }
     static int effect(String kind, Object[] to) { UUID k = UUID.fromString(kind); String n = "Effect"; for (Object[] e : EFFECTS) if (e[0].equals(k)) n = (String) e[1]; to[0] = effect(k, n); return AudioEffect.SUCCESS; }
-    /** The runtime asks for these in place of AudioSystem.listAudioPorts: a speaker and a microphone. */
+    /** The runtime asks for these in place of AudioSystem.listAudioPorts: a speaker, and a microphone if the computer lends one. */
     static int ports(ArrayList<AudioPort> l, int[] generation) throws Exception {
         Constructor<?> p = AudioDevicePort.class.getDeclaredConstructors()[0], h = p.getParameterTypes()[0].getDeclaredConstructor(int.class);
         h.setAccessible(true); p.setAccessible(true);
-        for (int i = 0; i < 2; i++)
+        for (int i = 0; i < (Senses.there() ? 2 : 1); i++)
             l.add((AudioPort) p.newInstance(h.newInstance(i + 1), i == 0 ? "Speaker" : "Built-In Mic", new int[] { 48000 }, new int[] { i == 0 ? AudioFormat.CHANNEL_OUT_STEREO : AudioFormat.CHANNEL_IN_MONO },
                 new int[0], new int[] { AudioFormat.ENCODING_PCM_16BIT }, new AudioGain[0], i == 0 ? AudioSystem.DEVICE_OUT_SPEAKER : AudioSystem.DEVICE_IN_BUILTIN_MIC, i == 0 ? "" : "bottom", new int[0], new int[0]));
         generation[0] = 1;

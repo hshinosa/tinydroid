@@ -252,7 +252,7 @@ pub fn made_of(vm: &mut Vm, rss: u64, files: u64, budget: u64) -> String {
         mb(rss << 10), mb(budget << 10), mb(files << 10), vm.host.parts(), mb(code as u64), mb(vm.heap.used_bytes() as u64), mb(vm.heap.live_after_full as u64),
         mb(crate::gfx::paint::PIXELS.load(std::sync::atomic::Ordering::Relaxed) as u64), photos(), mb(crate::h264::alive().1 as u64), mb(crate::a64::hle::taken()), if web != 0 { format!(", and a browser with {}", mb(web << 10)) } else { String::new() })
 }
-fn tell(vm: &mut Vm, class: &'static str, method: &'static str, s: &str) {
+pub fn tell(vm: &mut Vm, class: &'static str, method: &'static str, s: &str) {
     let l = vm.ext.fw.main_looper;
     if l == 0 { return; }
     let r = vm.str_new(s);
@@ -384,7 +384,7 @@ impl Machine {
         if t >= self.keep.owed || !self.vm.ext.fw.pulse.busy(t) || self.vm.pause(t) > 4 * MS { self.vm.ext.files.fs.turn(t); self.keep.owed = t + 100 * MS; }
         if self.vm.ext.files.watch.eager.get() && self.vm.ext.files.watch.rings(t) { self.tell("Ltinydroid/Media;", "stirred(Ljava/lang/String;)V", ""); }
         let jobs = crate::adb::exec::tick(self);
-        let sound = crate::fw::audio::tick(&mut self.vm);
+        let sound = crate::fw::audio::tick(&mut self.vm).min(crate::fw::record::tick(&mut self.vm));
         let now = self.vm.host.now();
         let calm = if r.is_some() { self.vm.calm } else { 0 };
         let again = self.keep.run(&mut self.vm, now, calm, ran).min(self.listens(now));

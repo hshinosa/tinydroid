@@ -1104,3 +1104,21 @@ Aplikasi ini macet saat dibuka.
 
 Go back to the home screen?
 Kembali ke beranda?
+
+Voice recorder
+Perekam suara
+
+Record
+Rekam
+
+Stop
+Berhenti
+
+Recording
+Rekaman
+
+The microphone can't be used
+Mikrofon tidak bisa dipakai
+
+The recording can't be saved
+Rekaman tidak bisa disimpan

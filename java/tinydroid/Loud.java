@@ -87,7 +87,10 @@ public abstract class Loud extends IAudioService.Stub {
     public boolean isSpeakerphoneOn() { return speaker; }
     public void setSpeakerphoneOn(IBinder b, boolean on) { speaker = on; }
     public boolean isMicrophoneMuted() { return deaf; }
-    public void setMicrophoneMute(boolean on, String pkg, int user) { deaf = on; }
+    public void setMicrophoneMute(boolean on, String pkg, int user) { if (deaf == on) return; deaf = on; Mic.mute(on); if (Am.get().app != null) Am.get().tell(new Intent(AudioManager.ACTION_MICROPHONE_MUTE_CHANGED).setFlags(Intent.FLAG_RECEIVER_REGISTERED_ONLY)); }
+    public java.util.List<AudioRecordingConfiguration> getActiveRecordingConfigurations() { return Mic.active(); }
+    public void registerRecordingCallback(IRecordingConfigDispatcher d) { Mic.on(d); }
+    public void unregisterRecordingCallback(IRecordingConfigDispatcher d) { Mic.off(d); }
     public int trackPlayer(PlayerBase.PlayerIdCard c) { return player++; }
 
     // ---- who has the word: the last one who has asked, and the one before when it is done ----

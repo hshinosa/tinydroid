@@ -243,8 +243,9 @@ To measure yourself, build Tinydroid and run `python3 tests/memori.py`, or `tool
 - One app at a time. Nothing goes on in the background: jobs and alarms run while their app is open. So does what it notifies about: a dot beside the clock says that there is something, and pulling at the status bar shows it.
 - An app has one process. A service that its manifest puts into a second one is not started; if the app binds to it, it runs in the same process.
 - Native code only for arm64-v8a.
-- No camera, microphone, Bluetooth or telephone.
+- No camera, Bluetooth or telephone.
 - Location, motion and vibration need the page of `--serve`, except for a location that you enter yourself. There are no satellites, no addresses (`Geocoder`), and no sensors for light, proximity or steps. Pages in a WebView are not told where the device is.
+- The microphone is that of the browser which shows the page of `--serve`; without such a page there is none. Recordings are AAC-LC: an app that asks for AMR in an MP4 or 3GP file gets AAC, and AMR files or Opus do not work.
 - Video: H.264, H.265 and VP9 with 8 bits. AV1 and others only if the app brings a decoder.
 - Sound: AAC, MP3, Ogg Vorbis, Opus, FLAC and WAV. HE-AAC plays without its high frequencies.
 - Without a graphics card OpenGL ES 1.1 to 3.0 is drawn by the processor. That is fine for 2D games and too slow for heavy 3D games.
