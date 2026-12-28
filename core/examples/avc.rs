@@ -1,5 +1,5 @@
-//! avc in.h264 [out.yuv]: decode a raw H.264 stream (or H.265, if its name ends so) and time it. tests/avc.sh
-//! and tests/hevc.sh compare the result with ffmpeg's.
+//! avc in.h264 [out.yuv]: decode a raw H.264 stream (or H.265, if its name ends so, or VP9 in a .ivf) and time it.
+//! tests/avc.sh, tests/hevc.sh and tests/vp9.sh compare the result with ffmpeg's.
 //! avc in.h265 --sum: compare the pictures with the checksums that the encoder put into the stream
 //! avc in.h264 --player: again as a player does it, with a queue of pictures that are not looked at
 //! yet and some that are dropped; what it looks at has to be the same.
@@ -9,7 +9,9 @@ use tinydroid_core::video::*;
 use std::hash::Hasher;
 use std::io::Write;
 fn hevc() -> bool { std::env::args().nth(1).is_some_and(|n| n.ends_with("265")) }
-fn decoder() -> Decoder { if hevc() { Decoder::hevc() } else { Decoder::new() } }
+fn vp9() -> bool { std::env::args().nth(1).is_some_and(|n| n.ends_with("ivf")) }
+fn decoder() -> Decoder { if vp9() { Decoder::vp9() } else if hevc() { Decoder::hevc() } else { Decoder::new() } }
+fn all(v: &mut Decoder, d: &[u8]) { if vp9() { for (i, u) in units(d).iter().enumerate() { v.push(u, i as i64); } } else { v.push(d, 0); } v.drain(); }
 /// Of a unit without its start code: is it a slice, the first one of a picture, something that comes before the slices of a picture, a slice that no other picture needs?
 fn slice(u: &[u8]) -> bool { if hevc() { u[0] >> 1 & 63 < 32 } else { matches!(u[0] & 31, 1 | 5) } }
 fn opens(u: &[u8]) -> bool { slice(u) && u.get(if hevc() { 2 } else { 1 }).is_some_and(|b| b & 128 != 0) }
@@ -18,6 +20,12 @@ fn spare(u: &[u8]) -> bool { slice(u) && if hevc() { u[0] >> 1 & 63 < 16 && u[0]
 fn hash(f: &Shot) -> u64 { f.look(); let mut h = std::collections::hash_map::DefaultHasher::new(); h.write(&f.px); h.finish() }
 /// The stream in access units: a new one starts with the first slice of a picture, or with what comes before it.
 fn units(d: &[u8]) -> Vec<&[u8]> {
+    if vp9() {
+        // a header of 32 bytes; before each packet its length and the time
+        let (mut v, mut i) = (vec![], 32);
+        while i + 12 <= d.len() { let n = u32::from_le_bytes(d[i..i + 4].try_into().unwrap()) as usize; i += 12; v.push(&d[i..(i + n).min(d.len())]); i += n; }
+        return v;
+    }
     let at: Vec<usize> = (0..d.len() - 3).filter(|i| d[*i..i + 3] == [0, 0, 1]).collect();
     let (mut v, mut start, mut slices) = (vec![], 0, false);
     for i in at { let u = &d[i + 3..]; if slices && (opens(u) || before(u)) { v.push(&d[start..i]); start = i; slices = false; } slices |= slice(u); }
@@ -26,8 +34,7 @@ fn units(d: &[u8]) -> Vec<&[u8]> {
 }
 fn player(d: &[u8]) {
     let mut v = decoder();
-    v.push(d, 0);
-    v.drain();
+    all(&mut v, d);
     let mut all = vec![];
     while let Some(f) = v.frame() { all.push(hash(&f)); }
     drop(v);
@@ -89,7 +96,30 @@ fn sum(d: &[u8]) {
     println!("{n} pictures, {} checksums, {bad} wrong", want.len());
     if bad != 0 || n != want.len() || n == 0 { std::process::exit(1); }
 }
+/// Packets of VP9 that are missing, cut short or damaged. Pictures made from them are wrong too, but there is one for every promise.
+fn harmed(d: &[u8]) {
+    let mut x = 12345u32;
+    let mut any = |n: usize| { x ^= x << 13; x ^= x >> 17; x ^= x << 5; x as usize % n.max(1) };
+    let (mut n, mut bad, mut wrong) = (0, 0, 0);
+    for round in 0..30 {
+        let mut v = decoder();
+        for u in units(d) {
+            let mut u = u.to_vec();
+            // the headers are at the beginning, and most of a packet is something else
+            if any(6) == 0 { match round % 4 { 0 => continue, 1 => u.truncate(any(u.len())), k => { let i = any(if k == 2 { u.len() } else { 150.min(u.len()) }); u[i] ^= 1 << any(8); } } }
+            v.push(&u, 0);
+            while !v.work(300) {}
+            while let Some(f) = v.frame() { f.look(); n += 1; if f.px.len() != f.bytes() { wrong += 1; } }
+        }
+        bad += v.bad();
+        drop(v);
+        if alive().0 != 0 { println!("{} pictures left over", alive().0); wrong += 1; }
+    }
+    println!("{n} pictures from damaged streams, {bad} broken units, {wrong} wrong");
+    if wrong != 0 { std::process::exit(1); }
+}
 fn lost(d: &[u8]) {
+    if vp9() { return harmed(d); }
     let at: Vec<usize> = (0..d.len() - 3).filter(|i| d[*i..i + 3] == [0, 0, 1]).collect();
     let nal = |k: usize| &d[at[k]..at.get(k + 1).copied().unwrap_or(d.len())];
     // slices, and those of pictures that no other one is made from
@@ -140,8 +170,7 @@ fn main() {
     if a.get(2).map_or(false, |x| x == "--sum") { return sum(&d); }
     let mut o = a.get(2).map(|p| std::io::BufWriter::with_capacity(1 << 20, std::fs::File::create(p).unwrap()));
     let mut v = decoder();
-    v.push(&d, 0);
-    v.drain();
+    all(&mut v, &d);
     let (mut n, mut spent) = (0, 0u128);
     loop {
         let t = std::time::Instant::now();
@@ -152,7 +181,7 @@ fn main() {
             n += 1;
             if let Some(o) = &mut o {
                 let [l, t, w, h] = f.crop;
-                for p in 0..3 { let k = (p > 0) as usize; let (at, st) = f.plane(p); for y in t >> k..(t + h) >> k { o.write_all(&f.px[at + y * st + (l >> k)..][..(w + k) >> k]).unwrap(); } }
+                for p in 0..3 { let k = (p > 0) as usize; let (at, st) = f.plane(p); for y in t >> k..(t + h + k) >> k { o.write_all(&f.px[at + y * st + (l >> k)..][..(w + k) >> k]).unwrap(); } }
             }
         }
         spent += t.elapsed().as_nanos();

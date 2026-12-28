@@ -172,6 +172,7 @@ pub fn tex_sub(c: &mut Context, target: u32, level: i32, at: [i32; 3], size: [i3
 }
 fn tex_packed(c: &mut Context, target: u32, level: i32, internal: u32, size: [i32; 3], len: i32, p: u64) {
     if (0x8b90..=0x8b99).contains(&internal) { return palette(c, target, level, internal, size, len, p); }
+    if astc::shape(internal).is_some() { return small_blocks(c, target, level, internal, None, size, len, p); }
     let f = match compressed(internal) { Some(f) => f, None => { c.fail(INVALID_ENUM); return; } };
     if size.iter().any(|s| *s < 0 || *s > MAX as i32) || !(0..=12).contains(&level) { c.fail(INVALID_VALUE); return; }
     let src = unpacked(c, p);
@@ -183,6 +184,37 @@ fn tex_packed(c: &mut Context, target: u32, level: i32, internal: u32, size: [i3
     if src as usize >= 4096 { let n = l.slice * d; unsafe { std::ptr::copy_nonoverlapping(src, l.px.as_mut_ptr(), n); } }
     let (t, face) = match texture(c, target) { Some(t) => t, None => return };
     t.set(level as usize, face, Some(l));
+}
+/// How the pixels of ASTC are kept: reading one block takes far longer than one of ETC, so it is not done anew for every look
+fn plain(f: u32) -> Option<F> { astc::shape(f).map(|(_, _, srgb)| if srgb { F::Srgba8 } else { F::Rgba8 }) }
+/// ASTC: unpacked at once. `at`: into a picture that is there already
+fn small_blocks(c: &mut Context, target: u32, level: i32, f: u32, at: Option<[i32; 3]>, size: [i32; 3], len: i32, p: u64) {
+    let (Some(q), Some((bw, bh, _))) = (plain(f), astc::shape(f)) else { c.fail(INVALID_ENUM); return };
+    if size.iter().any(|s| *s < 0 || *s > MAX as i32) || !(0..=12).contains(&level) { c.fail(INVALID_VALUE); return; }
+    let ([w, h, d], src) = (size.map(|v| v as usize), unpacked(c, p));
+    if huge(q, w, h, d) { c.fail(OUT_OF_MEMORY); return; }
+    let one = astc::size(f, w, h);
+    if len as usize != one * d { c.fail(INVALID_VALUE); return; }
+    if !inside(c, c.unpackb, p, one * d) { c.fail(INVALID_OPERATION); return; }
+    let some = src as usize >= 4096 && one > 0;
+    let mut layers = (0..if some { d } else { 0 }).filter_map(|z| astc::picture(f, w, h, unsafe { std::slice::from_raw_parts(src.add(z * one), one) }));
+    let Some((t, face)) = texture(c, target) else { return };
+    let Some(at) = at else {
+        let mut l = Level::new(q, w, h, d);
+        let n = l.slice;
+        for (z, x) in layers.enumerate() { l.px[z * n..][..n].copy_from_slice(&x); }
+        t.set(level as usize, face, Some(l));
+        return;
+    };
+    let l = match t.part(level as usize, face, true) { Some(l) if l.f == q => l, _ => { c.fail(INVALID_OPERATION); return; } };
+    if at.iter().any(|a| *a < 0) { c.fail(INVALID_VALUE); return; }
+    let [x, y, z] = at.map(|v| v as usize);
+    if x + w > l.w || y + h > l.h || z + d > l.d { c.fail(INVALID_VALUE); return; }
+    // only whole blocks, but for those at the right and at the bottom
+    if x % bw != 0 || y % bh != 0 || w % bw != 0 && x + w != l.w || h % bh != 0 && y + h != l.h { c.fail(INVALID_OPERATION); return; }
+    if !some || w == 0 { return; }
+    l.solid.set(false);
+    for k in 0..d { let Some(s) = layers.next() else { break }; for (j, s) in s.chunks_exact(w * 4).enumerate() { let o = l.at(x, y + j, z + k); l.uses(o, s.len()); l.px[o..o + s.len()].copy_from_slice(s); } }
 }
 /// Pictures with a table of colours, from the time of OpenGL ES 1: unpacked at once. A negative level means so many levels in one go.
 fn palette(c: &mut Context, target: u32, level: i32, internal: u32, size: [i32; 3], len: i32, p: u64) {
@@ -218,7 +250,7 @@ pub fn mipmaps(c: &mut Context, n: u32) {
     }
 }
 fn storage(c: &mut Context, target: u32, levels: i32, internal: u32, size: [i32; 3]) {
-    let f = match stored(internal, 0, 0).or_else(|| compressed(internal)) { Some(f) => f, None => { c.fail(INVALID_ENUM); return; } };
+    let f = match stored(internal, 0, 0).or_else(|| compressed(internal)).or_else(|| plain(internal)) { Some(f) => f, None => { c.fail(INVALID_ENUM); return; } };
     if levels < 1 || size.iter().any(|s| *s < 1 || *s > MAX as i32) { c.fail(INVALID_VALUE); return; }
     if levels > 13 { c.fail(INVALID_OPERATION); return; }
     if huge(f, size[0] as usize, size[1] as usize, size[2] as usize) { c.fail(OUT_OF_MEMORY); return; }
@@ -400,7 +432,7 @@ fn unref_shader(c: &Context, n: u32) { if let Some(s) = c.s().sh.get_mut(&n) { s
 
 // ---- questions ----
 enum Val { Num(Vec<i64>), Real(Vec<f32>), Yes(Vec<bool>) }
-pub const EXT2: &str = "GL_OES_rgb8_rgba8 GL_OES_texture_npot GL_OES_packed_depth_stencil GL_OES_depth24 GL_OES_depth_texture GL_OES_element_index_uint GL_OES_standard_derivatives GL_OES_vertex_array_object GL_OES_mapbuffer GL_EXT_texture_format_BGRA8888 GL_EXT_discard_framebuffer GL_OES_compressed_ETC1_RGB8_texture GL_OES_EGL_image GL_OES_EGL_image_external GL_OES_texture_float GL_OES_texture_half_float GL_OES_texture_float_linear GL_OES_texture_half_float_linear GL_EXT_blend_minmax GL_EXT_shader_texture_lod GL_EXT_sRGB GL_EXT_texture_rg GL_EXT_texture_storage GL_EXT_map_buffer_range GL_EXT_unpack_subimage GL_EXT_instanced_arrays GL_ANGLE_instanced_arrays GL_EXT_color_buffer_half_float GL_EXT_frag_depth GL_OES_required_internalformat GL_NV_pack_subimage GL_OES_surfaceless_context";
+pub const EXT2: &str = "GL_OES_rgb8_rgba8 GL_OES_texture_npot GL_OES_packed_depth_stencil GL_OES_depth24 GL_OES_depth_texture GL_OES_element_index_uint GL_OES_standard_derivatives GL_OES_vertex_array_object GL_OES_mapbuffer GL_EXT_texture_format_BGRA8888 GL_EXT_discard_framebuffer GL_OES_compressed_ETC1_RGB8_texture GL_OES_EGL_image GL_OES_EGL_image_external GL_OES_texture_float GL_OES_texture_half_float GL_OES_texture_float_linear GL_OES_texture_half_float_linear GL_EXT_blend_minmax GL_EXT_shader_texture_lod GL_EXT_sRGB GL_EXT_texture_rg GL_EXT_texture_storage GL_EXT_map_buffer_range GL_EXT_unpack_subimage GL_EXT_instanced_arrays GL_ANGLE_instanced_arrays GL_EXT_color_buffer_half_float GL_EXT_frag_depth GL_OES_required_internalformat GL_NV_pack_subimage GL_OES_surfaceless_context GL_KHR_texture_compression_astc_ldr";
 /// What only the renderer here can: an attachment never has more than one sample for each pixel in memory, so the texture is all there is.
 const OWN2: &str = " GL_EXT_multisampled_render_to_texture";
 pub const EXT3: &str = " GL_EXT_color_buffer_float GL_OES_EGL_image_external_essl3 GL_EXT_draw_buffers";
@@ -426,7 +458,7 @@ fn ask(c: &mut Context, e: u32) -> Option<Val> {
         0x8824 | 0x8cdf => one(DRAWS as u32), 0x8d57 => one(4), 0x8c8a => one(64), 0x8c8b | 0x8c80 => one(4), 0x80e9 => one(1 << 20), 0x80e8 => one(1 << 20), 0x8d6d => one(MAX as u32), 0x84fd => Some(Real(vec![15.])), 0x8904 => Some(Num(vec![-8])), 0x8905 => one(7), 0x9111 => Some(Num(vec![0x7fff_ffff])),
         0x821b => one(c.ver as u32), 0x821c => one((c.ver == 1) as u32), 0x821d => one(extensions(c).split(' ').count() as u32),
         0x846d => Some(Real(vec![1., 1024.])), 0x846e => Some(Real(vec![1., 64.])), 0x0b12 => Some(Real(vec![1., 1024.])), 0x0b22 => Some(Real(vec![1., 64.])), 0x0d3a => Some(Num(vec![MAX as i64, MAX as i64])), 0x0d50 => one(4),
-        0x86a2 => one(11), 0x86a3 => Some(Num([0x8d64, 0x9274, 0x9275, 0x9276, 0x9277, 0x9278, 0x9279, 0x9270, 0x9271, 0x9272, 0x9273].to_vec())), 0x8df8 | 0x8df9 => one(0), 0x8dfa => Some(Yes(vec![true])), 0x87fe | 0x87ff => one(0),
+        0x86a2 => one(39), 0x86a3 => Some(Num([0x8d64, 0x9274, 0x9275, 0x9276, 0x9277, 0x9278, 0x9279, 0x9270, 0x9271, 0x9272, 0x9273].into_iter().chain(0x93b0..=0x93bd).chain(0x93d0..=0x93dd).collect())), 0x8df8 | 0x8df9 => one(0), 0x8dfa => Some(Yes(vec![true])), 0x87fe | 0x87ff => one(0),
         0x8b9a => one(0x1401), 0x8b9b => one(0x1908), 0x80a8 | 0x80a9 => one(0), 0x8caa => one(c.fr), 0x8ca6 => one(c.fd), 0x8ca7 => one(c.rb),
         0x0d52..=0x0d55 => { let b = bits(c); one(b[e as usize - 0x0d52]) } 0x0d56 => { let b = bits(c); one(b[4]) } 0x0d57 => { let b = bits(c); one(b[5]) }
         0x8894 => one(c.arr), 0x8895 => { let v = c.v().elem; one(v) } 0x8f36 => one(c.cpr), 0x8f37 => one(c.cpw), 0x88ed => one(c.packb), 0x88ef => one(c.unpackb), 0x8a28 => one(c.ubo), 0x8c8f => one(c.xbuf), 0x85b5 => one(c.vao), 0x8b8d => one(c.prog), 0x84e0 => one(0x84c0 + c.unit as u32), 0x8919 => one(c.usamp[c.unit]), 0x8e25 => one(c.xfb),
@@ -591,7 +623,7 @@ pub static API: &[(&str, Fun)] = &[
     ("glTexImage2D", |c, a| { tex_image(c, a.u(0), a.n(1), a.u(2), [a.n(3), a.n(4), 1], a.u(6), a.u(7), a.p(8)); 0 }), ("glTexImage3D", |c, a| { tex_image(c, a.u(0), a.n(1), a.u(2), [a.n(3), a.n(4), a.n(5)], a.u(7), a.u(8), a.p(9)); 0 }),
     ("glTexSubImage2D", |c, a| { tex_sub(c, a.u(0), a.n(1), [a.n(2), a.n(3), 0], [a.n(4), a.n(5), 1], a.u(6), a.u(7), a.p(8)); 0 }), ("glTexSubImage3D", |c, a| { tex_sub(c, a.u(0), a.n(1), [a.n(2), a.n(3), a.n(4)], [a.n(5), a.n(6), a.n(7)], a.u(8), a.u(9), a.p(10)); 0 }),
     ("glCompressedTexImage2D", |c, a| { tex_packed(c, a.u(0), a.n(1), a.u(2), [a.n(3), a.n(4), 1], a.n(6), a.p(7)); 0 }), ("glCompressedTexImage3D", |c, a| { tex_packed(c, a.u(0), a.n(1), a.u(2), [a.n(3), a.n(4), a.n(5)], a.n(7), a.p(8)); 0 }),
-    ("glCompressedTexSubImage2D", |c, a| { packed_sub(c, a.u(0), a.n(1), [a.n(2), a.n(3), 0], [a.n(4), a.n(5), 1], a.n(7), a.p(8)); 0 }), ("glCompressedTexSubImage3D", |c, a| { packed_sub(c, a.u(0), a.n(1), [a.n(2), a.n(3), a.n(4)], [a.n(5), a.n(6), a.n(7)], a.n(9), a.p(10)); 0 }),
+    ("glCompressedTexSubImage2D", |c, a| { packed_sub(c, a.u(0), a.n(1), [a.n(2), a.n(3), 0], [a.n(4), a.n(5), 1], a.u(6), a.n(7), a.p(8)); 0 }), ("glCompressedTexSubImage3D", |c, a| { packed_sub(c, a.u(0), a.n(1), [a.n(2), a.n(3), a.n(4)], [a.n(5), a.n(6), a.n(7)], a.u(8), a.n(9), a.p(10)); 0 }),
     ("glCopyTexImage2D", |c, a| { copy_tex(c, a.u(0), a.n(1), Some(a.u(2)), [0; 3], a.n(3), a.n(4), a.n(5), a.n(6)); 0 }), ("glCopyTexSubImage2D", |c, a| { copy_tex(c, a.u(0), a.n(1), None, [a.n(2), a.n(3), 0], a.n(4), a.n(5), a.n(6), a.n(7)); 0 }), ("glCopyTexSubImage3D", |c, a| { copy_tex(c, a.u(0), a.n(1), None, [a.n(2), a.n(3), a.n(4)], a.n(5), a.n(6), a.n(7), a.n(8)); 0 }),
     ("glTexStorage2D", |c, a| { storage(c, a.u(0), a.n(1), a.u(2), [a.n(3), a.n(4), 1]); 0 }), ("glTexStorage3D", |c, a| { storage(c, a.u(0), a.n(1), a.u(2), [a.n(3), a.n(4), a.n(5)]); 0 }), ("glGenerateMipmap", |c, a| { let k = match kind_of(a.u(0)) { Some((k, _)) => k, None => return c.fail(INVALID_ENUM) }; let n = c.bound(k); if c.being(n) { c.flush(); } mipmaps(c, n); c.dirty = true; 0 }),
     ("glTexParameterf", |c, a| tex_param(c, a.u(0), a.u(1), a.f[0])), ("glTexParameteri", |c, a| tex_param(c, a.u(0), a.u(1), a.n(2) as f32)), ("glTexParameterfv", |c, a| { if a.u(1) == 0x8b9d { return 0; } tex_param(c, a.u(0), a.u(1), f(r32(a.p(2), 0))) }), ("glTexParameteriv", |c, a| { if a.u(1) == 0x8b9d { crop(c, a.p(2)); return 0; } if a.u(1) == 0x8e46 { for k in 0..4 { tex_param(c, a.u(0), 0x8e42 + k, r32(a.p(2), k as usize) as i32 as f32); } return 0; } tex_param(c, a.u(0), a.u(1), r32(a.p(2), 0) as i32 as f32) }),
@@ -653,7 +685,8 @@ pub static API: &[(&str, Fun)] = &[
 fn crop(c: &mut Context, p: u64) { let n = c.bound(0); if let Some(f) = c.fixed.as_mut() { f.crop.insert(n, std::array::from_fn(|k| r32(p, k) as i32)); } }
 fn samp_param(c: &mut Context, n: u32, e: u32, v: f32) -> u64 { c.dirty = true; match c.s().samp.get_mut(&n) { Some(s) => match param(s, e, v) { Ok(true) => 0, Ok(false) => c.fail(INVALID_ENUM), Err(e) => c.fail(e) }, None => c.fail(INVALID_OPERATION) } }
 fn tex_ask(t: &Texture, e: u32) -> f32 { match e { 0x813c => t.base as f32, 0x813d => t.max as f32, 0x912f => (t.fixed > 0) as u32 as f32, 0x82df => t.fixed as f32, 0x8e42..=0x8e45 => match t.swz[e as usize - 0x8e42] { 4 => 0., 5 => 1., k => (0x1903 + k as u32) as f32 }, 0x8191 => t.auto as u32 as f32, 0x8d68 => 1., e => param_of(&t.smp, e).unwrap_or(0.) } }
-fn packed_sub(c: &mut Context, target: u32, level: i32, at: [i32; 3], size: [i32; 3], len: i32, p: u64) {
+fn packed_sub(c: &mut Context, target: u32, level: i32, at: [i32; 3], size: [i32; 3], f: u32, len: i32, p: u64) {
+    if astc::shape(f).is_some() { return small_blocks(c, target, level, f, Some(at), size, len, p); }
     let src = unpacked(c, p);
     let (t, face) = match texture(c, target) { Some(t) => t, None => return };
     let l = match t.edit(level.max(0) as usize, face, true) { Some(l) if l.f.blocks() => l, _ => { c.fail(INVALID_OPERATION); return; } };

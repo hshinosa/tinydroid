@@ -91,15 +91,16 @@ final class Meta {
         List<Bitmap> l = new ArrayList<>();
         Extract.Track t = video();
         // only of what somebody here can decode
-        if (t == null || !MediaFormat.MIMETYPE_VIDEO_AVC.equals(t.format.get(MediaFormat.KEY_MIME)) && !MediaFormat.MIMETYPE_VIDEO_HEVC.equals(t.format.get(MediaFormat.KEY_MIME))) return l;
+        int sort = t == null ? -1 : Codec.film((String) t.format.get(MediaFormat.KEY_MIME));
+        if (sort < 0 || !Codec.eight(t.format)) return l;
         if (us < 0) { us = telling(t); option = MediaMetadataRetriever.OPTION_PREVIOUS_SYNC; }
         boolean near = option == MediaMetadataRetriever.OPTION_CLOSEST;
         t.seek(us, near ? MediaExtractor.SEEK_TO_PREVIOUS_SYNC : option);
-        long d = Codec.open(MediaFormat.MIMETYPE_VIDEO_HEVC.equals(t.format.get(MediaFormat.KEY_MIME)) ? 1 : 0), before = 0;
+        long d = Codec.open(sort), before = 0;
         ByteBuffer b = ByteBuffer.allocateDirect((Integer) t.format.get(MediaFormat.KEY_MAX_INPUT_SIZE));
         long at = ((sun.nio.ch.DirectBuffer) b).address();
         try {
-            for (int k = 0; k < 2; k++) { ByteBuffer set = (ByteBuffer) t.format.get("csd-" + k); if (set == null) continue; byte[] c = set.array(); ByteBuffer o = ByteBuffer.allocateDirect(c.length); o.put(c); Codec.push(d, ((sun.nio.ch.DirectBuffer) o).address(), c.length, 0); while (!Codec.work(d, 300)) Thread.yield(); }
+            for (int k = 0; k < 2 && sort != 2; k++) { ByteBuffer set = (ByteBuffer) t.format.get("csd-" + k); if (set == null) continue; byte[] c = set.array(); ByteBuffer o = ByteBuffer.allocateDirect(c.length); o.put(c); Codec.push(d, ((sun.nio.ch.DirectBuffer) o).address(), c.length, 0); while (!Codec.work(d, 300)) Thread.yield(); }
             for (boolean last = false; !last && l.size() < n; ) {
                 if (t.time() >= 0) { if (t.size() > b.capacity()) throw new IOException("a sample that is too large"); t.read(b, 0); Codec.push(d, at, t.size(), t.time()); t.next(); }
                 // the one at a sync sample needs no other one

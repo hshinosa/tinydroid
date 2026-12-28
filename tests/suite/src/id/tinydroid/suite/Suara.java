@@ -73,11 +73,12 @@ class Suara {
                 c.release(); near(o.size() / 2 / ch * 1000L / rate[k], ms[k], 80); eq(tones(o.toByteArray(), ch, rate[k]), tone[k]); e.seekTo(ms[k] * 500L, MediaExtractor.SEEK_TO_CLOSEST_SYNC); near(e.getSampleTime() / 1000, ms[k] / 2, 80); e.release();
             }
         });
-        s.test("extractor, MP4", () -> {
+        s.test("extractor, MP4 and WebM", () -> {
+            for (int film : new int[] { R.raw.mp4_dua, R.raw.webm_dua }) {
             // both tracks at once, each into its own decoder, in the order in which they come
-            MediaExtractor e = new MediaExtractor(); e.setDataSource(s, Uri.parse("android.resource://" + s.getPackageName() + "/" + R.raw.mp4_dua), null); eq(e.getTrackCount(), 2);
+            MediaExtractor e = new MediaExtractor(); e.setDataSource(s, Uri.parse("android.resource://" + s.getPackageName() + "/" + film), null); eq(e.getTrackCount(), 2);
             MediaCodec[] c = new MediaCodec[2]; ByteArrayOutputStream pcm = new ByteArrayOutputStream(); int[] got = new int[2]; int sound = -1; MediaCodec.BufferInfo b = new MediaCodec.BufferInfo(); boolean[] end = new boolean[2]; boolean in = true;
-            for (int k = 0; k < 2; k++) { MediaFormat f = e.getTrackFormat(k); String m = f.getString(MediaFormat.KEY_MIME); if (m.startsWith("audio/")) { sound = k; eq(m, "audio/mp4a-latm"); } else { eq(m, "video/avc"); eq(f.getInteger(MediaFormat.KEY_WIDTH), 64); } near(f.getLong(MediaFormat.KEY_DURATION) / 1000, 1000, 60); e.selectTrack(k); c[k] = MediaCodec.createDecoderByType(m); c[k].configure(f, null, null, 0); c[k].start(); }
+            for (int k = 0; k < 2; k++) { MediaFormat f = e.getTrackFormat(k); String m = f.getString(MediaFormat.KEY_MIME); if (m.startsWith("audio/")) { sound = k; eq(m, film == R.raw.mp4_dua ? "audio/mp4a-latm" : "audio/vorbis"); } else { eq(m, film == R.raw.mp4_dua ? "video/avc" : "video/x-vnd.on2.vp9"); eq(f.getInteger(MediaFormat.KEY_WIDTH), 64); } near(f.getLong(MediaFormat.KEY_DURATION) / 1000, 1000, 60); e.selectTrack(k); c[k] = MediaCodec.createDecoderByType(m); c[k].configure(f, null, null, 0); c[k].start(); }
             for (long till = System.nanoTime() + 5_000_000_000L; System.nanoTime() < till && !(end[0] && end[1]); ) {
                 int t = e.getSampleTrackIndex();
                 if (t >= 0) { int i = c[t].dequeueInputBuffer(1000); if (i >= 0) { c[t].queueInputBuffer(i, 0, e.readSampleData(c[t].getInputBuffer(i), 0), e.getSampleTime(), 0); e.advance(); } }
@@ -85,7 +86,8 @@ class Suara {
                 for (int k = 0; k < 2; k++) { int o = c[k].dequeueOutputBuffer(b, 1000); if (o < 0) continue; if (b.size > 0) { got[k]++; if (k == sound) { byte[] y = new byte[b.size]; c[k].getOutputBuffer(o).get(y); pcm.write(y); } } c[k].releaseOutputBuffer(o, false); if ((b.flags & MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0) end[k] = true; }
             }
             eq(got[1 - sound], 10); eq(tones(pcm.toByteArray(), 2, 44100), "440 880"); near(pcm.size() / 4 * 1000L / 44100, 1000, 80); for (MediaCodec x : c) x.release();
-            e.seekTo(700000, MediaExtractor.SEEK_TO_PREVIOUS_SYNC); e.unselectTrack(sound); eq(e.getSampleTime(), 500000L); eq(e.getSampleFlags(), MediaExtractor.SAMPLE_FLAG_SYNC); e.release();
+            e.seekTo(700000, MediaExtractor.SEEK_TO_PREVIOUS_SYNC); e.unselectTrack(sound); near(e.getSampleTime() / 1000, 500, film == R.raw.mp4_dua ? 0 : 5); eq(e.getSampleFlags(), MediaExtractor.SAMPLE_FLAG_SYNC); e.release();
+            }
             MediaPlayer p = MediaPlayer.create(s, R.raw.mp4_dua); near(p.getDuration(), 1000, 60); eq(p.getVideoWidth(), 64); p.release();
             MediaMetadataRetriever r = new MediaMetadataRetriever(); try (AssetFileDescriptor a = s.getResources().openRawResourceFd(R.raw.mp3_satu)) { r.setDataSource(a.getFileDescriptor(), a.getStartOffset(), a.getLength()); } near(Long.parseLong(r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)), 1000, 60); eq(r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_HAS_AUDIO), "yes"); eq(r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_TITLE), null);
             // the same with a tag in front: a title in UTF-16, an artist in Latin letters and a picture
@@ -121,7 +123,7 @@ class Suara {
         });
         s.test("Matroska", () -> {
             // the same pictures as in the MP4 files; the second one was written as it came, so its clusters do not say how long they are
-            for (int[] clip : new int[][] { { R.raw.mkv_gambar, R.raw.mp4_gambar }, { R.raw.mkv_langsung, R.raw.hevc_gambar } }) {
+            for (int[] clip : new int[][] { { R.raw.mkv_gambar, R.raw.mp4_gambar }, { R.raw.mkv_langsung, R.raw.hevc_gambar }, { R.raw.webm_vp9, R.raw.vp9_gambar } }) {
                 MediaExtractor[] e = { new MediaExtractor(), new MediaExtractor() }; java.nio.ByteBuffer[] b = { java.nio.ByteBuffer.allocate(1 << 16), java.nio.ByteBuffer.allocate(1 << 16) };
                 for (int i = 0; i < 2; i++) { try (AssetFileDescriptor a = s.getResources().openRawResourceFd(clip[i])) { e[i].setDataSource(a.getFileDescriptor(), a.getStartOffset(), a.getLength()); } e[i].selectTrack(0); }
                 MediaFormat f = e[0].getTrackFormat(0), g = e[1].getTrackFormat(0);
@@ -133,14 +135,44 @@ class Suara {
                 for (int mode = 0; mode < 3; mode++) for (long at : new long[] { 1700000, 1300000, 0, 999000, 5000000 }) { for (MediaExtractor x : e) x.seekTo(at, mode); eq(mode + " " + at + " " + (e[0].getSampleTime() < 0 ? -1 : Math.round(e[0].getSampleTime() / 1e5)), mode + " " + at + " " + (e[1].getSampleTime() < 0 ? -1 : Math.round(e[1].getSampleTime() / 1e5))); }
                 for (MediaExtractor x : e) x.release();
                 MediaMetadataRetriever r = new MediaMetadataRetriever(); try (AssetFileDescriptor a = s.getResources().openRawResourceFd(clip[0])) { r.setDataSource(a.getFileDescriptor(), a.getStartOffset(), a.getLength()); }
-                eq(r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_MIMETYPE), "video/x-matroska"); android.graphics.Bitmap p = r.getFrameAtTime(1700000, MediaMetadataRetriever.OPTION_CLOSEST); eq(p != null, true);
+                eq(r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_MIMETYPE), clip[0] == R.raw.webm_vp9 ? "video/webm" : "video/x-matroska"); android.graphics.Bitmap p = r.getFrameAtTime(1700000, MediaMetadataRetriever.OPTION_CLOSEST); eq(p != null, true);
                 eq(p.getWidth() * p.getHeight(), 80 * 48); r.release();
             }
+        });
+        s.test("a player for Matroska and WebM", () -> {
+            // H.264 with Opus, H.265 written as it came, VP9 with Vorbis and VP9 alone; from the third second or half, so that it has to look for the place
+            int[] films = { R.raw.mkv_gambar, R.raw.mkv_langsung, R.raw.webm_vp9, R.raw.webm_dua }; String[] has = { "1:1 2:2 ", "1:1 ", "1:1 ", "1:1 2:2 " };
+            for (int k = 0; k < films.length; k++) {
+                boolean small = films[k] == R.raw.webm_dua; int from = small ? 600 : 1700, all = small ? 1000 : 3000;
+                CountDownLatch end = new CountDownLatch(1), there = new CountDownLatch(1); int[] wrong = { 0 }; List<Integer> seen = Collections.synchronizedList(new ArrayList<>()); android.os.HandlerThread h = new android.os.HandlerThread("lihat"); h.start();
+                android.media.ImageReader r = android.media.ImageReader.newInstance(small ? 64 : 80, 48, android.graphics.ImageFormat.YUV_420_888, 4);
+                r.setOnImageAvailableListener(x -> { try (android.media.Image i = x.acquireNextImage()) { if (i == null) return; android.media.Image.Plane p = i.getPlanes()[0]; int a = p.getBuffer().get(20 * p.getRowStride() + 10) & 255, b = p.getBuffer().get(20 * p.getRowStride() + (small ? 50 : 70)) & 255; seen.add(Math.round((Math.max(a, b) - 16) / 7f)); } }, new android.os.Handler(h.getLooper()));
+                MediaPlayer p = new MediaPlayer(); p.setOnCompletionListener(x -> end.countDown()); p.setOnErrorListener((x, a, y) -> { wrong[0]++; end.countDown(); return true; }); p.setOnSeekCompleteListener(x -> there.countDown());
+                try (AssetFileDescriptor a = s.getResources().openRawResourceFd(films[k])) { p.setDataSource(a.getFileDescriptor(), a.getStartOffset(), a.getLength()); }
+                p.setSurface(r.getSurface()); p.prepare(); near(p.getDuration(), all, 100); eq(p.getVideoWidth() + "x" + p.getVideoHeight(), small ? "64x48" : "80x48");
+                StringBuilder o = new StringBuilder(); int n = 0; for (MediaPlayer.TrackInfo t : p.getTrackInfo()) o.append(++n + ":" + t.getTrackType() + " "); eq(o.toString(), has[k]);
+                p.seekTo(from, MediaPlayer.SEEK_CLOSEST); eq(there.await(5, TimeUnit.SECONDS), true); long t = System.nanoTime(); p.start(); eq(end.await(8, TimeUnit.SECONDS), true); near((System.nanoTime() - t) / 1000000, all - from, 400); eq(wrong[0], 0); near(p.getCurrentPosition(), all, 120);
+                // the pictures from there on, in their order, and none from before
+                Thread.sleep(100); List<Integer> l = new ArrayList<>(seen); eq(l.size() >= (small ? 3 : 10), true); while (l.get(0) == 0) l.remove(0); /* the first one, as soon as it is prepared */ if (!small) { near(l.get(0), 17, 1); eq(l.get(l.size() - 1), 29); for (int i = 1; i < l.size(); i++) eq(l.get(i) >= l.get(i - 1), true); }
+                // around and around
+                if (small) { p.setLooping(true); p.start(); Thread.sleep(all + 300); eq(p.isPlaying(), true); eq(p.getCurrentPosition() < 800, true); eq(wrong[0], 0); } p.release(); r.close(); h.quit();
+            }
+            // ten bits for a sample: nothing here can show it, and whoever takes the file apart is told so
+            MediaPlayer p = new MediaPlayer(); try (AssetFileDescriptor a = s.getResources().openRawResourceFd(R.raw.webm_sepuluh)) { p.setDataSource(a.getFileDescriptor(), a.getStartOffset(), a.getLength()); } boolean no = false; try { p.prepare(); } catch (IOException x) { no = true; } eq(no, true); p.release();
+            // with sound beside it that is what one gets; then the same player with other files: nothing is left of the one before
+            CountDownLatch[] end = { new CountDownLatch(1) }; int[] wrong = { 0 }; MediaPlayer z = new MediaPlayer(); z.setOnCompletionListener(x -> end[0].countDown()); z.setOnErrorListener((x, a, y) -> { wrong[0]++; end[0].countDown(); return true; });
+            for (int file : new int[] { R.raw.mkv_sepuluh, R.raw.webm_dua, R.raw.opus_dua, R.raw.webm_dua }) {
+                end[0] = new CountDownLatch(1); try (AssetFileDescriptor a = s.getResources().openRawResourceFd(file)) { z.setDataSource(a.getFileDescriptor(), a.getStartOffset(), a.getLength()); } z.prepare(); eq(z.getVideoWidth(), file == R.raw.webm_dua ? 64 : file == R.raw.mkv_sepuluh ? 32 : 0); eq(z.getTrackInfo().length, file == R.raw.opus_dua ? 0 : 2);
+                z.start(); eq(end[0].await(5, TimeUnit.SECONDS), true); eq(wrong[0], 0); z.reset();
+            }
+            z.release();
+            MediaExtractor e = new MediaExtractor(); e.setDataSource(s, Uri.parse("android.resource://" + s.getPackageName() + "/" + R.raw.webm_sepuluh), null); MediaFormat f = e.getTrackFormat(0); eq(f.getInteger(MediaFormat.KEY_PROFILE), MediaCodecInfo.CodecProfileLevel.VP9Profile2); e.release();
+            MediaCodec c = MediaCodec.createDecoderByType("video/x-vnd.on2.vp9"); no = false; try { c.configure(f, null, null, 0); c.start(); } catch (IllegalStateException x) { no = true; } eq(no, true); c.release();
         });
         s.test("films with something wrong in them", () -> {
             // a file that is damaged is refused with an IOException, or gives what can be read of it; the app never falls, and nothing goes on for ever
             java.io.File f = new java.io.File(s.getCacheDir(), "rusak.film"); java.util.Random r = new java.util.Random(5); int opened = 0; java.nio.ByteBuffer b = java.nio.ByteBuffer.allocate(1 << 16);
-            for (int res : new int[] { R.raw.mkv_gambar, R.raw.mkv_langsung, R.raw.mp4_gambar, R.raw.hevc_gambar }) {
+            for (int res : new int[] { R.raw.mkv_gambar, R.raw.mkv_langsung, R.raw.mp4_gambar, R.raw.hevc_gambar, R.raw.webm_vp9, R.raw.vp9_gambar }) {
                 byte[] good; try (java.io.InputStream i = s.getResources().openRawResource(res)) { good = Suite.all(i); }
                 for (int k = 0; k < 400; k++) {
                     // most of what matters is at the beginning
@@ -167,7 +199,7 @@ class Suara {
         });
         s.test("pictures out of a video", () -> {
             // 80x48, held turned by 90 degrees, ten a second; what is left in the file is black, the other half is 7 lighter with each one; a sync sample every second
-            for (int clip : new int[] { R.raw.mp4_gambar, R.raw.hevc_gambar }) {
+            for (int clip : new int[] { R.raw.mp4_gambar, R.raw.hevc_gambar, R.raw.vp9_gambar }) {
             MediaMetadataRetriever r = new MediaMetadataRetriever(); try (AssetFileDescriptor a = s.getResources().openRawResourceFd(clip)) { r.setDataSource(a.getFileDescriptor(), a.getStartOffset(), a.getLength()); }
             eq(r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_FRAME_COUNT), "30");
             java.util.function.Function<android.graphics.Bitmap, Integer> which = b -> { eq(b.getWidth() + "x" + b.getHeight(), "48x80"); eq((b.getPixel(24, 10) & 255) < 8, true); return Math.round((b.getPixel(24, 70) & 255) / 255f * 219 / 7); };
@@ -178,6 +210,42 @@ class Suara {
             if (Build.VERSION.SDK_INT >= 27) { android.graphics.Bitmap b = r.getScaledFrameAtTime(0, 0, 24, 24); eq(b.getWidth() + "x" + b.getHeight(), "14x24"); }
             r.release();
             }
+        });
+        s.test("VP9", () -> {
+            // the same clip once more: said to be there, found by its name, 30 pictures in their order, although some packets hold a second one that is never shown
+            MediaCodecInfo info = null; for (MediaCodecInfo i : new MediaCodecList(MediaCodecList.REGULAR_CODECS).getCodecInfos()) if (Arrays.asList(i.getSupportedTypes()).contains("video/x-vnd.on2.vp9")) info = i;
+            MediaCodecInfo.CodecCapabilities p = info.getCapabilitiesForType("video/x-vnd.on2.vp9"); eq(p.profileLevels.length + " " + p.profileLevels[0].profile, "1 " + MediaCodecInfo.CodecProfileLevel.VP9Profile0);
+            eq(p.getVideoCapabilities().areSizeAndRateSupported(1080, 1920, 60), true);
+            eq(new MediaCodecList(MediaCodecList.REGULAR_CODECS).findDecoderForFormat(MediaFormat.createVideoFormat("video/x-vnd.on2.vp9", 1080, 1920)), info.getName());
+            for (int clip : new int[] { R.raw.vp9_gambar, R.raw.webm_vp9, R.raw.vp9_ganjil }) {
+                boolean odd = clip == R.raw.vp9_ganjil; int all = odd ? 5 : 30, got = 0;
+                MediaExtractor e = new MediaExtractor(); e.setDataSource(s, Uri.parse("android.resource://" + s.getPackageName() + "/" + clip), null); MediaFormat f = e.getTrackFormat(0); eq(f.getString(MediaFormat.KEY_MIME) + " " + f.getInteger(MediaFormat.KEY_WIDTH), "video/x-vnd.on2.vp9 " + (odd ? 35 : 80)); e.selectTrack(0);
+                MediaCodec c = MediaCodec.createByCodecName(info.getName()); c.configure(f, null, null, 0); c.start(); MediaCodec.BufferInfo b = new MediaCodec.BufferInfo(); StringBuilder o = new StringBuilder(), w = new StringBuilder(); boolean in = true;
+                for (long till = System.nanoTime() + 5_000_000_000L; System.nanoTime() < till; ) {
+                    int i = in ? c.dequeueInputBuffer(1000) : -1; if (i >= 0) { int n = e.readSampleData(c.getInputBuffer(i), 0); in = n >= 0; c.queueInputBuffer(i, 0, Math.max(n, 0), Math.max(e.getSampleTime(), 0), in ? 0 : MediaCodec.BUFFER_FLAG_END_OF_STREAM); e.advance(); }
+                    int k = c.dequeueOutputBuffer(b, 1000); if (k < 0) continue;
+                    if (b.size > 0 && odd) {
+                        // one colour in 35x27: the last column and line have colours, too, and the lines of the buffer have an even length
+                        got++; MediaFormat q = c.getOutputFormat(); eq(q.getInteger("crop-right") + " " + q.getInteger("crop-bottom") + " " + q.getInteger("stride") + " " + q.getInteger("slice-height") + " " + b.size, "34 26 36 28 1512");
+                        java.nio.ByteBuffer y = c.getOutputBuffer(k); int[] want = { y.get(0) & 255, y.get(36 * 28) & 255, y.get(36 * 28 * 5 / 4) & 255 };
+                        near(want[0], 93, 3); near(want[1], 147, 3); near(want[2], 109, 3); near(y.get(26 * 36 + 34) & 255, want[0], 2); near(y.get(36 * 28 + 13 * 18 + 17) & 255, want[1], 2); near(y.get(36 * 28 * 5 / 4 + 13 * 18 + 17) & 255, want[2], 2);
+                        // Android leaves the last colours out of an Image
+                        try (android.media.Image m = c.getOutputImage(k)) { eq(m.getWidth() + "x" + m.getHeight(), "35x27"); for (int z = 0; z < 3; z++) { android.media.Image.Plane l = m.getPlanes()[z]; int u = z == 0 ? 1 : 2; near(l.getBuffer().get(25 / u * l.getRowStride() + 33 / u * l.getPixelStride()) & 255, want[z], 2); } }
+                    } else if (b.size > 0) { got++; java.nio.ByteBuffer y = c.getOutputBuffer(k); int light = Math.max(y.get(20 * 80 + 10) & 255, y.get(20 * 80 + 70) & 255); o.append(b.presentationTimeUs / 100000).append(':').append(Math.round((light - 16) / 7f)).append(' '); w.append(got - 1).append(':').append(got - 1).append(' '); }
+                    c.releaseOutputBuffer(k, false); if ((b.flags & MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0) break;
+                }
+                eq(got, all); eq(o.toString(), w.toString()); c.release(); e.release();
+            }
+            // ten bits for a sample: an app has to hear that this does not work, from the profile or from what WebM files have for it; that of eight bits is no part of the stream
+            for (int k = 0; k < 3; k++) {
+                MediaCodec t = MediaCodec.createDecoderByType("video/x-vnd.on2.vp9"); MediaFormat m = MediaFormat.createVideoFormat("video/x-vnd.on2.vp9", 64, 48); boolean no = false;
+                if (k == 0) m.setInteger(MediaFormat.KEY_PROFILE, MediaCodecInfo.CodecProfileLevel.VP9Profile2); else m.setByteBuffer("csd-0", java.nio.ByteBuffer.wrap(new byte[] { 1, 1, (byte) (k == 1 ? 2 : 0), 2, 1, 10 }));
+                try { t.configure(m, null, null, 0); t.start(); } catch (IllegalStateException x) { no = true; } eq(no, k < 2); t.release();
+            }
+            // a player shows it, and comes to its end
+            CountDownLatch end = new CountDownLatch(1); int[] wrong = { 0 }; android.graphics.SurfaceTexture st = new android.graphics.SurfaceTexture(false); android.view.Surface to = new android.view.Surface(st); MediaPlayer v = new MediaPlayer();
+            v.setOnCompletionListener(x -> end.countDown()); v.setOnErrorListener((x, a, y) -> { wrong[0]++; end.countDown(); return true; });
+            try (AssetFileDescriptor a = s.getResources().openRawResourceFd(R.raw.vp9_gambar)) { v.setDataSource(a.getFileDescriptor(), a.getStartOffset(), a.getLength()); } v.setSurface(to); v.prepare(); eq(v.getVideoWidth() + "x" + v.getVideoHeight(), "48x80"); eq(v.getTrackInfo()[0].getTrackType(), MediaPlayer.TrackInfo.MEDIA_TRACK_TYPE_VIDEO); v.seekTo(2000); v.start(); eq(end.await(8, TimeUnit.SECONDS), true); eq(wrong[0], 0); v.release(); to.release(); st.release();
         });
         s.test("H.265", () -> {
             // the same clip in H.265: said to be there, found by its name, 30 pictures in their order; the first is read before a surface is asked for

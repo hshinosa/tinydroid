@@ -198,6 +198,8 @@ final class Muxer {
         Muxer m = of(h);
         synchronized (m) {
             Track t = m.tracks.get(track);
+            // what MediaExtractor puts behind the packets of Vorbis is not theirs
+            if (MediaFormat.MIMETYPE_AUDIO_VORBIS.equals(t.mime) && size > 4 && b.getInt(offset + size - 4) == -1) size -= 4;
             byte[] d = new byte[size]; ByteBuffer s = b.duplicate(); s.clear(); s.position(offset); s.get(d);
             if ((flags & MediaCodec.BUFFER_FLAG_CODEC_CONFIG) != 0) { if (t.csd0 == null) t.csd0 = d; if (t.nal && t.csd1 == null) t.csd1 = d; return; }
             if (size == 0) { if ((flags & MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0) t.end = us; return; }

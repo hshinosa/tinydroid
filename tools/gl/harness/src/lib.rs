@@ -5,6 +5,8 @@ mod gl;
 pub mod ghost;
 #[path = "../../../../core/src/video.rs"]
 pub mod video;
+#[path = "../../../../core/src/vp9/mod.rs"]
+pub mod vp9;
 #[path = "../../../../core/src/h265/mod.rs"]
 pub mod h265;
 #[path = "../../../../core/src/h264/mod.rs"]
@@ -18,6 +20,11 @@ pub mod hands {
     pub fn under<R>(f: impl FnOnce() -> R) -> R { f() }
     pub fn off_as<R>(_: usize, f: impl FnOnce() -> R) -> R { f() }
 }
+/// No code of an app runs here, so a fault is one of ours; only a panic is caught
+pub mod a64 { pub mod trap {
+    pub fn tried<T>(f: impl FnOnce() -> T) -> Option<T> { std::panic::catch_unwind(std::panic::AssertUnwindSafe(f)).ok() }
+    pub fn said() -> String { String::new() }
+} }
 pub mod gfx { pub mod paint {
     /// Which kinds of colours a video can have (as in the core)
     pub struct Yuv([i32; 6]);

@@ -71,6 +71,16 @@ final class Gl {
             glEnable(0x1234); eq(glGetError(), GL_INVALID_ENUM); eq(glGetError(), 0);
             close();
         });
+        s.test("ASTC textures", () -> {
+            open(3); eq(glGetString(GL_EXTENSIONS).contains("GL_KHR_texture_compression_astc_ldr"), true);
+            // 16x8 out of blocks of 8x8, each of one colour: {1, 1, 1, 1}, its place left open, then red, green, blue and alpha with 16 bits each
+            ByteBuffer b = ByteBuffer.allocateDirect(32).order(ByteOrder.LITTLE_ENDIAN); for (int[] q : new int[][] { { 0xff, 0x80, 0, 0xff }, { 0x20, 0x40, 0xc0, 0x80 } }) { b.putLong(0xfffffffffffffdfcL); for (int v : q) b.putShort((short) (v * 257)); } b.position(0);
+            texture(GL_TEXTURE_2D); glCompressedTexImage2D(GL_TEXTURE_2D, 0, 0x93b7, 16, 8, 0, 32, b); eq(glGetError(), 0); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+            program("attribute vec2 a; varying vec2 v; void main() { v = a * .5 + .5; gl_Position = vec4(a, 0., 1.); }", "precision mediump float; varying vec2 v; uniform sampler2D s; void main() { gl_FragColor = texture2D(s, v); }"); all();
+            near(pixel(5, 5), 0xff8000ff, 1); near(pixel(W - 5, H - 5), 0x2040c080, 1);
+            // the wrong number of bytes
+            glCompressedTexImage2D(GL_TEXTURE_2D, 0, 0x93b7, 16, 8, 0, 16, b); eq(glGetError(), GL_INVALID_VALUE); close();
+        });
         s.test("shaders", () -> {
             open(2);
             int h = program("attribute vec2 a; varying vec2 v; void main() { v = a * .5 + .5; gl_Position = vec4(a, 0., 1.); }",

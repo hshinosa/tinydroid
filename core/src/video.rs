@@ -215,6 +215,8 @@ pub trait Reader {
     fn fresh(&self, same: bool) -> Box<dyn Reader>;
     /// So much of a unit is enough to know its header.
     fn head(&self, _: &[u8]) -> usize { HEAD }
+    /// The pictures of a packet, if the format has no start codes
+    fn split<'a>(&self, _: &'a [u8]) -> Option<Vec<&'a [u8]>> { None }
     /// Read a unit; after that there may be a slice to decode.
     fn nal(&mut self, d: &[u8], pts: i64) -> Option<()>;
     /// Is this the first slice of a picture?
@@ -245,6 +247,8 @@ impl Decoder {
     pub fn new() -> Decoder { Decoder::with(crate::h264::reader()) }
     /// H.265
     pub fn hevc() -> Decoder { Decoder::with(crate::h265::reader()) }
+    /// VP9
+    pub fn vp9() -> Decoder { Decoder::with(crate::vp9::reader()) }
     fn with(r: Box<dyn Reader>) -> Decoder {
         Decoder { c: Rc::new_cyclic(|w| {
             let mut plan = r.fresh(true);
@@ -254,8 +258,15 @@ impl Decoder {
         }) }
     }
     fn close(&mut self) { let mut c = self.c.borrow_mut(); c.closed = true; c.plan = c.plan.fresh(false); c.rest(); }
-    /// One access unit with start codes. Parameter sets alone are fine too.
+    /// One access unit with start codes, or a packet of a format without them. Parameter sets alone are fine too.
     pub fn push(&mut self, d: &[u8], pts: i64) {
+        let whole = self.c.borrow().plan.split(d);
+        if let Some(l) = whole {
+            let mut c = self.c.borrow_mut();
+            for p in l { c.plan.nal(&p[..p.len().min(HEAD)], pts); c.todo.push_back((p.to_vec(), pts, true)); }
+            c.order();
+            return;
+        }
         let mut at = vec![];
         let mut i = 0;
         while i + 3 <= d.len() { if d[i + 2] > 1 { i += 3; } else if d[i] == 0 && d[i + 1] == 0 && d[i + 2] == 1 { at.push(i + 3); i += 3; } else { i += 1; } }

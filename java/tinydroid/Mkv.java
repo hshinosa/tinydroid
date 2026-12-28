@@ -11,7 +11,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 
 /**
- * Matroska and WebM for MediaExtractor. A file is a row of clusters of a few seconds each: where they are is found on the way, and of the one that somebody
+ * Matroska and WebM for MediaExtractor and MediaPlayer. A file is a row of clusters of a few seconds each: where they are is found on the way, and of the one that somebody
  * reads the places of its packets are kept, so that a film of two hours takes no more than a short one.
  */
 final class Mkv {
@@ -46,6 +46,7 @@ final class Mkv {
     private long number() throws IOException { long v = 0; for (byte b : bytes()) v = v << 8 | b & 255; return v; }
     private double real() throws IOException { byte[] b = bytes(); return b.length == 4 ? ByteBuffer.wrap(b).getFloat() : b.length == 8 ? ByteBuffer.wrap(b).getDouble() : 0; }
 
+    long us() { return us; }
     /** Null if it is something else */
     static Mkv open(Player.Source s) throws IOException {
         byte[] b = new byte[4];
@@ -74,8 +75,9 @@ final class Mkv {
             else if (id == 0x1654AE6B) for (; q < to && at(q); q = body + len) if (id == 0xAE) { long a = body, l = len; try { track(a, a + l); } catch (RuntimeException x) { android.util.Log.w("tinydroid", "a track that nobody can read", x); } body = a; len = l; }
             body = from; len = was;
         }
-        if (us == 0) { while (more()); if (known > 0) us = when[known - 1]; }
-        for (Extract.Track t : tracks) { t.format.put(MediaFormat.KEY_DURATION, us); ((Packets) t).go(0); }
+        // nothing says how long it is: up to the last packet
+        if (us == 0) { while (more()); if (known > 0) { us = when[known - 1]; for (Extract.Track t : tracks) us = Math.max(us, ((Packets) t).last()); } }
+        for (Extract.Track t : tracks) { t.format.put(MediaFormat.KEY_DURATION, us); ((Packets) t).go(0); ((Packets) t).profile(); }
     }
     private void track(long p, long to) throws IOException {
         long num = 0, kind = 0, w = 0, hi = 0, ch = 1, bits = 0, each = 0, delay = 0, roll = 0; double rate = 8000; String codec = "", lang = "eng"; byte[] own = { }, strip = { };
@@ -96,10 +98,10 @@ final class Mkv {
             case "V_MPEG4/ISO/AVC": if (own.length < 7) return; m = MediaFormat.MIMETYPE_VIDEO_AVC; t.wide = (own[4] & 3) + 1; c = avc(own); break;
             case "V_MPEGH/ISO/HEVC": if (own.length < 23) return; m = MediaFormat.MIMETYPE_VIDEO_HEVC; t.wide = (own[21] & 3) + 1; c = new byte[][] { hevc(own) }; break;
             case "V_VP8": m = MediaFormat.MIMETYPE_VIDEO_VP8; break;
-            case "V_VP9": m = MediaFormat.MIMETYPE_VIDEO_VP9; break;
+            case "V_VP9": m = MediaFormat.MIMETYPE_VIDEO_VP9; if (own.length > 0) c = new byte[][] { own }; break;
             case "V_AV1": m = MediaFormat.MIMETYPE_VIDEO_AV1; if (own.length > 0) c = new byte[][] { own }; break;
             case "A_OPUS": m = MediaFormat.MIMETYPE_AUDIO_OPUS; c = new byte[][] { own, nano(delay), nano(roll) }; break;
-            case "A_VORBIS": m = MediaFormat.MIMETYPE_AUDIO_VORBIS; c = vorbis(own); if (c == null) return; break;
+            case "A_VORBIS": m = MediaFormat.MIMETYPE_AUDIO_VORBIS; c = vorbis(own); if (c == null) return; t.tail = 4; break;
             case "A_MPEG/L3": m = MediaFormat.MIMETYPE_AUDIO_MPEG; break;
             case "A_FLAC": m = MediaFormat.MIMETYPE_AUDIO_FLAC; c = new byte[][] { own }; break;
             case "A_AC3": m = MediaFormat.MIMETYPE_AUDIO_AC3; break;
@@ -159,7 +161,7 @@ final class Mkv {
     }
 
     final class Packets extends Extract.Track {
-        final long num, each; final byte[] strip; int wide;
+        final long num, each; final byte[] strip; int wide, /* behind each packet of Vorbis Android has how many samples are to be heard, -1: all */ tail;
         /** Of the cluster `k`: where the packets of this track are, how long, when, and whether one can begin there */
         private long[] place = new long[64], time = new long[64]; private int[] size = new int[64]; private boolean[] key = new boolean[64];
         private int k = -1, n, i;
@@ -210,10 +212,16 @@ final class Mkv {
             p += o;
             for (int j = 0; j < c; j++) { if (z[j] < 0) return; add(p, z[j], at + j * each, y); p += z[j]; }
         }
+        /** Which profile of VP9 it is stands at the beginning of every picture, and only some files have it anywhere else */
+        private void profile() throws IOException { if (MediaFormat.MIMETYPE_VIDEO_VP9.equals(format.get(MediaFormat.KEY_MIME)) && n > 0 && s.read(place[0], h, 1)) format.put(MediaFormat.KEY_PROFILE, 1 << (h[0] >> 5 & 1 | h[0] >> 3 & 2)); }
+        /** When the last one in the last cluster is over, as far as the file says that */
+        private long last() { long l = 0; try { load(known - 1); } catch (IOException | RuntimeException e) { return 0; } for (int j = 0; j < n; j++) l = Math.max(l, time[j] + each); return l; }
         /** The first packet from cluster `c` on */
         private void go(int c) { i = 0; try { while (load(c) && n == 0) c++; } catch (IOException | RuntimeException e) { n = 0; } if (c >= known) { n = 0; k = -1; } }
         @Override long time() { return i < n ? Math.max(0, time[i]) : -1; }
-        @Override int size() { return size[i] + strip.length; }
+        @Override int size() { return size[i] + strip.length + tail; }
+        /** Where it ends in the file */
+        long end() { return place[i] + size[i]; }
         @Override int flags() { return key[i] ? MediaExtractor.SAMPLE_FLAG_SYNC : 0; }
         @Override void next() { if (i < n && ++i == n) go(k + 1); }
         @Override void read(ByteBuffer b, int off) throws IOException {
@@ -224,6 +232,7 @@ final class Mkv {
             ByteBuffer o = b.duplicate();
             o.clear().position(off);
             o.put(d);
+            if (tail > 0) o.putInt(-1);
         }
         @Override void seek(long us, int mode) {
             try {

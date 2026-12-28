@@ -236,9 +236,9 @@ To measure yourself, build Tinydroid and run `python3 tests/memori.py`, or `tool
 - An app has one process. A service that its manifest puts into a second one is not started; if the app binds to it, it runs in the same process.
 - Native code only for arm64-v8a.
 - No camera, microphone, location, sensors, Bluetooth or telephone.
-- Video: H.264 and H.265 with 8 bits. VP9, AV1 and others only if the app brings a decoder. The built-in player does not open MKV and WebM.
+- Video: H.264, H.265 and VP9 with 8 bits. AV1 and others only if the app brings a decoder.
 - Sound: AAC, MP3, Ogg Vorbis, Opus, FLAC and WAV. HE-AAC plays without its high frequencies.
-- Without a graphics card OpenGL ES 1.1 to 3.0 is drawn by the processor. That is fine for 2D games and too slow for heavy 3D games. ASTC textures need a card.
+- Without a graphics card OpenGL ES 1.1 to 3.0 is drawn by the processor. That is fine for 2D games and too slow for heavy 3D games.
 - Chinese, Japanese, Arabic, Hindi and other scripts are drawn with the fonts of the computer. Where it has none for a script, boxes stand in for the letters.
 - No debugger.
 - What an app prints becomes a PDF file in the folder with the downloads.
@@ -248,4 +248,4 @@ To measure yourself, build Tinydroid and run `python3 tests/memori.py`, or `tool
 
 ## Patents
 
-Tinydroid contains decoders for H.264, H.265 and AAC. In some countries patents of others may cover these standards. The AGPL grants rights only to patents of the contributors. Whoever distributes or sells Tinydroid has to find out for themselves whether a licence is needed.
+Tinydroid contains decoders for H.264, H.265, VP9 and AAC. In some countries patents of others may cover these standards. The AGPL grants rights only to patents of the contributors. Whoever distributes or sells Tinydroid has to find out for themselves whether a licence is needed.

@@ -49,6 +49,9 @@ final class Extract {
             if (mime != null) {
                 wide = 0; format.put(MediaFormat.KEY_MIME, mime);
                 if (video) { format.put(MediaFormat.KEY_WIDTH, v[2]); format.put(MediaFormat.KEY_HEIGHT, v[3]); if (v[4] != 0) format.put(MediaFormat.KEY_ROTATION, v[4]); } else { format.put(MediaFormat.KEY_SAMPLE_RATE, v[6]); format.put(MediaFormat.KEY_CHANNEL_COUNT, v[7]); }
+            } else if (video && Player.sort(m, t) == 2) {
+                wide = 0; format.put(MediaFormat.KEY_MIME, MediaFormat.MIMETYPE_VIDEO_VP9); format.put(MediaFormat.KEY_WIDTH, v[2]); format.put(MediaFormat.KEY_HEIGHT, v[3]);
+                if (v[4] != 0) format.put(MediaFormat.KEY_ROTATION, v[4]);
             } else if (video) {
                 boolean hevc = Player.sort(m, t) == 1;
                 format.put(MediaFormat.KEY_MIME, hevc ? MediaFormat.MIMETYPE_VIDEO_HEVC : MediaFormat.MIMETYPE_VIDEO_AVC); format.put(MediaFormat.KEY_WIDTH, v[2]); format.put(MediaFormat.KEY_HEIGHT, v[3]);

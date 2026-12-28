@@ -5,6 +5,8 @@ import android.media.AudioAttributes;
 import android.media.AudioFormat;
 import android.media.AudioTrack;
 import android.media.MediaDataSource;
+import android.media.MediaExtractor;
+import android.media.MediaFormat;
 import android.media.MediaPlayer;
 import android.media.PlaybackParams;
 import android.media.SyncParams;
@@ -23,11 +25,12 @@ import java.io.InputStream;
 import java.lang.reflect.Method;
 import java.net.HttpURLConnection;
 import java.net.URL;
+import java.nio.ByteBuffer;
 import java.util.ArrayDeque;
 
 /**
  * MediaPlayer. Its native methods end up here, in static methods of the same name. Each player has
- * a thread that reads an MP4 file, feeds the sound card, and shows pictures when the sound has come
+ * a thread that reads an MP4 file, or one of Matroska or WebM (Mkv), feeds the sound card, and shows pictures when the sound has come
  * to their time. A file from the net is written to a nameless file while it plays, so what is not
  * needed at the moment does not take memory.
  */
@@ -50,7 +53,7 @@ public final class Player implements Runnable {
     private static native long sound(long m, int track);
     /** What the file says about how to decode a track: avcC, hvcC, or the AudioSpecificConfig */
     static native byte[] config(long m, int track);
-    /** Which decoder a video needs, 0: H.264, 1: H.265; its parameter sets with start codes */
+    /** Which decoder a video needs, 0: H.264, 1: H.265, 2: VP9; its parameter sets with start codes */
     static native int sort(long m, int track);
     static native byte[] sets(long m, int track);
     private static native int rate(long s);
@@ -194,6 +197,8 @@ public final class Player implements Runnable {
     // ---- the player ----
     private static final Peers<Player> all = new Peers<>(MediaPlayer.class);
     private static final int IDLE = 0, SOURCE = 1, PREPARING = 2, PREPARED = 3, STARTED = 4, PAUSED = 5, DONE = 6, STOPPED = 7, ERROR = 8;
+    /** Where so many channels are heard, from 1 to 8 */
+    private static final int[] WHERE = { AudioFormat.CHANNEL_OUT_MONO, AudioFormat.CHANNEL_OUT_STEREO, 28, AudioFormat.CHANNEL_OUT_QUAD, 220, AudioFormat.CHANNEL_OUT_5POINT1, 1276, AudioFormat.CHANNEL_OUT_7POINT1_SURROUND };
     // events
     private static final int E_PREPARED = 1, E_COMPLETE = 2, E_BUFFER = 3, E_SEEKED = 4, E_SIZE = 5, E_ERROR = 100, E_INFO = 200;
     private static final int I_SHOWN = 3, I_WAITING = 701, I_ENOUGH = 702;
@@ -212,9 +217,13 @@ public final class Player implements Runnable {
     private volatile long dur = -1;
     private volatile int width, height;
     // of the thread
-    /** Is the picture HEVC? For whoever asks when all of this may be gone already */
-    private volatile boolean hevc;
+    /** What the pictures and the sound are. For whoever asks when all of this may be gone already */
+    private volatile String seen, heard;
     private long m, dec, aac, tune, len;
+    /** The tracks of a Matroska file, and who decodes its sound; a packet, and the samples that come out of it */
+    private Mkv.Packets film, voice; private long ear;
+    private ByteBuffer in, raw;
+    private boolean cut; // the file has no more pictures than these, whatever its tables say
     private int[] v, a;
     private int vi, ai, frames, rate, ch, off, left;
     private final long[] q = new long[4];
@@ -287,9 +296,10 @@ public final class Player implements Runnable {
         if (dec != 0) Codec.close(dec);
         if (aac != 0) closeSound(aac);
         if (tune != 0) Tune.close(tune);
+        if (ear != 0) Tune.stop(ear);
         if (out != null) out.release();
         if (m != 0) closeMovie(m);
-        dec = aac = m = tune = 0; out = null;
+        dec = aac = m = tune = ear = 0; out = null; film = voice = null; in = raw = null;
     }
 
     /** The tables of an MP4 file, 0 if it is none */
@@ -306,6 +316,8 @@ public final class Player implements Runnable {
         return 0;
     }
     private void prepare() throws IOException {
+        // (after a reset it may have been another file before)
+        v = a = null; seen = heard = null;
         // the tables are in one box at the top level, before or after the contents
         byte[] h = new byte[16], t = null;
         int n = 0;
@@ -315,7 +327,7 @@ public final class Player implements Runnable {
             int head = 8, type = (int) be(h, 4);
             if (size == 1) { src.read(at, h, 16); size = be(h, 8) << 32 | be(h, 12); head = 16; }
             if (at == 0 && type != 0x66747970 && type != 0x6d6f6f76 && type != 0x6d646174 && type != 0x66726565 && type != 0x77696465) {
-                if (music()) return;
+                if (matroska() || music()) return;
                 // music for which there is no decoder yet goes by without a sound: games stop when they get an error instead
                 dur = length(h);
                 if (dur < 0) throw new Unsupported("not an MP4 file");
@@ -333,7 +345,7 @@ public final class Player implements Runnable {
         v = track(m, true); a = track(m, false);
         if (v != null && v[5] == 0) android.util.Log.w("MediaPlayer", "no decoder for " + codec(m, v[0]));
         if (a != null && a[5] != 0) aac = sound(m, a[0]);
-        if (v != null && v[5] != 0) { int k = sort(m, v[0]); hevc = k == 1; dec = Codec.open(k); configure(dec, m, v[0]); }
+        if (v != null && v[5] != 0) { int k = sort(m, v[0]); seen = k == 2 ? MediaFormat.MIMETYPE_VIDEO_VP9 : k == 1 ? MediaFormat.MIMETYPE_VIDEO_HEVC : MediaFormat.MIMETYPE_VIDEO_AVC; dec = Codec.open(k); configure(dec, m, v[0]); }
         if (dec == 0 && aac == 0) throw new Unsupported("no decoder for these tracks");
         if (aac != 0) { rate = rate(aac); ch = channels(aac); pcm = new short[2048 * ch]; }
         dur = duration(m);
@@ -341,6 +353,61 @@ public final class Player implements Runnable {
         jump(0);
         if (LOG) log("prepared: " + width + "x" + height + ", " + dur / 1000 + " ms, sound " + rate + " Hz " + ch);
     }
+    /** Is it a file of Matroska or WebM? */
+    private boolean matroska() throws IOException {
+        Mkv k = Mkv.open(src);
+        if (k == null) return false;
+        for (Extract.Track t : k.tracks) {
+            Mkv.Packets p = (Mkv.Packets) t;
+            String mime = (String) p.format.get(MediaFormat.KEY_MIME);
+            int sort = Codec.film(mime);
+            if (mime.startsWith("audio/")) {
+                if (ear != 0) continue;
+                rate = (Integer) p.format.get(MediaFormat.KEY_SAMPLE_RATE); ch = (Integer) p.format.get(MediaFormat.KEY_CHANNEL_COUNT);
+                ear = Tune.start(mime, rate, ch, own(p, 0), own(p, 1));
+                if (a == null || ear != 0) { a = new int[8]; heard = mime; }
+                if (ear == 0) { android.util.Log.w("MediaPlayer", "no decoder for " + mime); continue; }
+                voice = p; pcm = new short[8192];
+                // some decoders know only from a packet what comes out of them
+                for (int n = 0; n < 4 && p.time() >= 0 && hear() == 0; n++);
+                rate = Tune.rate(ear); ch = Math.max(1, Tune.channels(ear));
+            } else if (dec == 0) {
+                boolean ok = sort >= 0 && Codec.eight(p.format);
+                if (v == null || ok) { v = new int[] { 0, 0, (Integer) p.format.get(MediaFormat.KEY_WIDTH), (Integer) p.format.get(MediaFormat.KEY_HEIGHT), 0, ok ? 1 : 0 }; seen = mime; }
+                if (!ok) { android.util.Log.w("MediaPlayer", "no decoder for " + mime); continue; }
+                film = p; dec = Codec.open(sort);
+                // what VP9 has there is not for the decoder
+                for (int i = 0; i < 2 && sort < 2; i++) { byte[] c = own(p, i); if (c != null) { room(c.length).put(c); Codec.push(dec, ((sun.nio.ch.DirectBuffer) in).address(), c.length, 0); while (!Codec.work(dec, 300)) Thread.yield(); } }
+                // ten bits for a sample, for example
+                if (Codec.fits(dec) < 0) { android.util.Log.w("MediaPlayer", "no decoder for this kind of " + mime); Codec.close(dec); dec = 0; film = null; v[5] = 0; }
+            }
+        }
+        if (dec == 0 && ear == 0) throw new Unsupported("no decoder for these tracks");
+        dur = k.us();
+        if (v != null) { width = v[2]; height = v[3]; }
+        post(E_SIZE, width, height);
+        jump(0);
+        if (LOG) log("prepared: " + seen + " " + width + "x" + height + ", " + dur / 1000 + " ms, " + heard + " " + rate + " Hz " + ch);
+        return true;
+    }
+    private static byte[] own(Extract.Track t, int i) { ByteBuffer b = (ByteBuffer) t.format.get("csd-" + i); return b == null ? null : b.array(); }
+    /** The buffer for packets, empty, with room for so many bytes */
+    private ByteBuffer room(int n) { if (in == null || in.capacity() < n) in = ByteBuffer.allocateDirect(Math.max(n, in == null ? 32768 : in.capacity() * 2)); in.clear(); return in; }
+    /** Takes the next packet of a track. False if the file ends in it. */
+    private boolean take(Mkv.Packets t) { int n = t.size(); q[1] = n; q[2] = t.time(); try { t.read(room(n), 0); } catch (IOException e) { return false; } t.next(); return true; }
+    /** Decodes the next packet of the sound; how many samples there are in `pcm` then */
+    private int hear() {
+        if (!take(voice)) return -1;
+        int n = Tune.packet(ear, ((sun.nio.ch.DirectBuffer) in).address(), (int) q[1]);
+        if (n <= 0) return 0;
+        if (raw == null || raw.capacity() < n) raw = ByteBuffer.allocateDirect(Math.max(n, 16384)).order(java.nio.ByteOrder.nativeOrder());
+        Tune.take(ear, ((sun.nio.ch.DirectBuffer) raw).address());
+        if (pcm.length < n / 2) pcm = new short[n / 2];
+        raw.clear(); raw.asShortBuffer().get(pcm, 0, n / 2);
+        return n / 2;
+    }
+    /** Have all pictures gone to the decoder? */
+    private boolean over() { return cut || (film != null ? film.time() < 0 : vi >= v[1]); }
     /** Is it a file with nothing but sound? */
     private boolean music() throws IOException {
         // from the net there may be only a part of it yet
@@ -403,11 +470,14 @@ public final class Player implements Runnable {
         for (long f : pics) Codec.free(f);
         pics.clear();
         skip = us; slotAt = 0;
-        if (dec != 0) { Codec.flush(dec); vi = us <= 0 ? 0 : find(m, v[0], us); }
+        cut = false;
+        if (dec != 0) { Codec.flush(dec); if (film != null) film.seek(us, MediaExtractor.SEEK_TO_PREVIOUS_SYNC); else vi = us <= 0 ? 0 : find(m, v[0], us); }
         videoEnd = dec == 0; drained = false; fresh = true;
-        soundEnd = sys = aac == 0 && tune == 0; left = 0; frames = 0; base = us; wrapped = false;
+        soundEnd = sys = aac == 0 && tune == 0 && ear == 0; left = 0; frames = 0; base = us; wrapped = false;
         if (tune != 0) { base = Tune.seek(tune, us * rate / 1000000) * 1000000 / rate; if (out != null) { out.pause(); out.flush(); } sounding = false; }
         if (aac != 0) { resetSound(aac); ai = us <= 0 ? 0 : find(m, a[0], us); if (out != null) { out.pause(); out.flush(); } sounding = false; }
+        // Opus needs 80 ms before it sounds as it should
+        if (ear != 0) { Tune.restart(ear); voice.seek(Math.max(0, us - 80000), MediaExtractor.SEEK_TO_PREVIOUS_SYNC); if (out != null) { out.pause(); out.flush(); } sounding = false; }
         sysAt = System.nanoTime();
         at(us, 0);
     }
@@ -450,9 +520,9 @@ public final class Player implements Runnable {
         if (st < PREPARED || st == STOPPED || st == ERROR || st == DONE) { silence(); return -1; }
 
         // sound
-        if ((aac != 0 || tune != 0) && go) {
+        if ((aac != 0 || tune != 0 || ear != 0) && go) {
             if (out == null) {
-                int mask = ch == 1 ? AudioFormat.CHANNEL_OUT_MONO : AudioFormat.CHANNEL_OUT_STEREO;
+                int mask = WHERE[Math.min(ch, WHERE.length) - 1];
                 out = new AudioTrack(new AudioAttributes.Builder().setLegacyStreamType(stream).build(), new AudioFormat.Builder().setSampleRate(rate).setChannelMask(mask).setEncoding(AudioFormat.ENCODING_PCM_16BIT).build(), rate / 4 * ch * 2, AudioTrack.MODE_STREAM, session);
                 out.setStereoVolume(volL, volR);
             }
@@ -469,6 +539,14 @@ public final class Player implements Runnable {
                     soundEnd = true;
                     break;
                 }
+                if (ear != 0) {
+                    if (voice.time() < 0) { soundEnd = true; break; }
+                    if (!src.have(voice.end())) { starve = frames - (out.getPlaybackHeadPosition() & 0xffffffffL) < rate / 20; break; }
+                    off = 0; left = hear();
+                    if (left < 0) { left = 0; soundEnd = true; break; }
+                    if (q[2] + left / ch * 1000000L / rate <= skip) left = 0; else if (frames == 0 && base != q[2]) base = q[2];
+                    continue;
+                }
                 if (ai >= a[1]) { soundEnd = true; break; }
                 sample(m, a[0], ai, q);
                 if (!src.have(q[0] + q[1])) { starve = frames - (out.getPlaybackHeadPosition() & 0xffffffffL) < rate / 20; break; }
@@ -483,14 +561,18 @@ public final class Player implements Runnable {
         // pictures
         while (!videoEnd && pics.size() < AHEAD) {
             long f = Codec.next(dec);
-            if (f != 0) { if (Codec.time(f) < skip - 1000 && !(vi >= v[1])) Codec.free(f); else pics.add(f); continue; }
-            if (vi < v[1]) {
+            if (f != 0) { if (Codec.time(f) < skip - 1000 && !over()) Codec.free(f); else pics.add(f); continue; }
+            if (over()) { if (!drained) { drained = true; Codec.drain(dec); } else { videoEnd = true; break; } }
+            else if (film != null) {
+                if (!src.have(film.end())) { starve |= pics.isEmpty(); break; }
+                if (take(film)) Codec.push(dec, ((sun.nio.ch.DirectBuffer) in).address(), (int) q[1], q[2]); else cut = true;
+            } else {
                 sample(m, v[0], vi, q);
                 if (!src.have(q[0] + q[1])) { starve |= pics.isEmpty(); break; }
-                if (!get()) { vi = v[1]; continue; }
+                if (!get()) { cut = true; continue; }
                 vi++;
                 picture(dec, m, v[0], buf, (int) q[1], q[2]);
-            } else if (!drained) { drained = true; Codec.drain(dec); } else { videoEnd = true; break; }
+            }
         }
         if (go && !pics.isEmpty()) Codec.want(pics.peek());
         while (dec != 0 && !Codec.work(dec, 300)) Thread.yield();
@@ -512,7 +594,7 @@ public final class Player implements Runnable {
                 return 0;
             }
             wait = Math.min(wait, Math.max(1, left / 1000000));
-        } else if (videoEnd && soundEnd && left == 0 && (aac == 0 && tune == 0 || sys) && (!silent || at >= dur)) {
+        } else if (videoEnd && soundEnd && left == 0 && (aac == 0 && tune == 0 && ear == 0 || sys) && (!silent || at >= dur)) {
             if (loop) { jump(0); return 0; }
             silence();
             at(Math.max(pos, dur), 0);
@@ -582,7 +664,7 @@ public final class Player implements Runnable {
     private synchronized void go() {
         if (state != SOURCE && state != STOPPED) throw new IllegalStateException("prepare called in state " + state);
         // its thread is still there, with everything that it has found out
-        if (state == STOPPED && (m != 0 || tune != 0 || silent)) { state = PREPARED; seek = 0; poke(); post(E_PREPARED, 0, 0); return; }
+        if (state == STOPPED && (m != 0 || tune != 0 || film != null || voice != null || silent)) { state = PREPARED; seek = 0; poke(); post(E_PREPARED, 0, 0); return; }
         state = PREPARING;
         thread = new Thread(null, this, "player", 256 << 10);
         thread.setDaemon(true);
@@ -634,7 +716,7 @@ public final class Player implements Runnable {
         if (ask.readInt() == 1 && answer != null) { // which tracks are there?
             int[][] t = { x.v, x.a };
             answer.writeInt((t[0] != null ? 1 : 0) + (t[1] != null ? 1 : 0));
-            for (int i = 0; i < 2; i++) if (t[i] != null) { answer.writeInt(1); answer.writeInt(i + 1); answer.writeString(i > 0 ? "audio/mp4a-latm" : x.hevc ? "video/hevc" : "video/avc"); answer.writeString("und"); }
+            for (int i = 0; i < 2; i++) if (t[i] != null) { answer.writeInt(1); answer.writeInt(i + 1); answer.writeString(i == 0 ? x.seen == null ? "video/avc" : x.seen : x.heard == null ? "audio/mp4a-latm" : x.heard); answer.writeString("und"); }
             answer.setDataPosition(0);
         }
         return 0;

@@ -182,7 +182,26 @@ fn es1(g: &mut dyn Calls) {
     g.call("glNormal3f", &[], &[0., 0.45, 0.89]);
     g.call("glDrawArrays", &[5, 0, 4], &[]);
 }
-pub const SCENES: &[Scene] = &[("triangles", 2, triangles, 0xbb8e41333e9ea8b), ("mixing", 2, mixing, 0x71055f79e7a199a5), ("pictures", 2, pictures, 0x3eb78eba3179ef54), ("stencil", 2, stencil, 0xb54a3d2d0d933ed8), ("shader", 2, shader, 0x76f8bf5e635a5dfb), ("frames", 2, frames, 0xca60c1d0089a69ab), ("es3", 3, es3, 0xa787e40a426781d), ("es1", 1, es1, 0xb638af31aeaad464)];
+/// ASTC: a whole picture, one that is put together from parts, and one with sRGB. The blocks are any that say something
+fn small_blocks(g: &mut dyn Calls) {
+    clear(g, [0., 0., 0., 1.]);
+    program(g, V, "precision mediump float; varying vec4 v; uniform sampler2D s; void main() { gl_FragColor = vec4(texture2D(s, v.xy).rgb, 1.); }");
+    let mut r = 0x1234_5678_9abc_def1u64;
+    let mut blocks = |f: u32, n: usize| { let (w, h, srgb) = super::astc::shape(f).unwrap(); let (mut d, mut px) = (vec![], [[0u8; 4]; 144]); while d.len() < n * 16 { let b: [u8; 16] = std::array::from_fn(|_| { r ^= r << 13; r ^= r >> 7; r ^= r << 17; (r >> 9) as u8 }); super::astc::block(&b, w, h, srgb, &mut px); if px[..w * h].iter().any(|p| *p != [255, 0, 255, 255]) { d.extend(b); } } d };
+    for (k, f) in [0x93b7u32, 0x93b0, 0x93d4].into_iter().enumerate() {
+        let mut t = 0u32;
+        g.call("glGenTextures", &[1, &mut t as *mut u32 as usize as i64], &[]);
+        g.call("glBindTexture", &[0x0de1, t as i64], &[]);
+        for (e, v) in [(0x2801, 0x2600), (0x2800, 0x2600), (0x2802, 0x812f), (0x2803, 0x812f)] { g.call("glTexParameteri", &[0x0de1, e, v], &[]); }
+        if k == 1 {
+            g.call("glTexStorage2D", &[0x0de1, 1, f as i64, 14, 14], &[]);
+            for (x, y, w, h) in [(0, 0, 8, 8), (8, 0, 6, 8), (0, 8, 8, 6), (8, 8, 6, 6)] { let d = blocks(f, 4); g.call("glCompressedTexSubImage2D", &[0x0de1, 0, x, y, w, h, f as i64, 64, d.as_ptr() as usize as i64], &[]); }
+        } else { let d = blocks(f, [15, 0, 9][k]); let (w, h) = [(40, 24), (0, 0), (17, 16)][k]; g.call("glCompressedTexImage2D", &[0x0de1, 0, f as i64, w, h, 0, d.len() as i64, d.as_ptr() as usize as i64], &[]); }
+        let y = k as f32 * 0.66 - 0.98;
+        draw(g, 5, &[-0.9, y, 0., 1., 0., 0., 0.9, y, 0., 1., 1., 0., -0.9, y + 0.6, 0., 1., 0., 1., 0.9, y + 0.6, 0., 1., 1., 1.], &[4, 2]);
+    }
+}
+pub const SCENES: &[Scene] = &[("triangles", 2, triangles, 0xbb8e41333e9ea8b), ("mixing", 2, mixing, 0x71055f79e7a199a5), ("pictures", 2, pictures, 0x3eb78eba3179ef54), ("stencil", 2, stencil, 0xb54a3d2d0d933ed8), ("shader", 2, shader, 0x76f8bf5e635a5dfb), ("frames", 2, frames, 0xca60c1d0089a69ab), ("es3", 3, es3, 0xa787e40a426781d), ("astc", 3, small_blocks, 0x63ad7e39ffa159dd), ("es1", 1, es1, 0xb638af31aeaad464)];
 /// FNV-1a
 pub fn sum(p: &[u8]) -> u64 { p.iter().fold(0xcbf2_9ce4_8422_2325, |h, b| (h ^ *b as u64).wrapping_mul(0x100_0000_01b3)) }
 
