@@ -109,7 +109,7 @@ public class Tuan extends Activity {
             eq(w[0], "" + uid); eq(w[1], "" + pid); eq(w[2], "" + its); yes(!w[3].equals("" + pid), "the same process"); eq(w[4], getPackageName());
             eq(b.getString("me"), T + " " + its + " /data/user/0/" + T); eq(b.getString("made"), "attach provider first 300 create"); eq(b.getString("process"), T); eq(b.getString("class"), "own"); eq(b.getString("label"), "Tamu");
             eq(b.getString("cleared"), "" + its); eq(b.getString("restored"), "" + uid); eq(b.getInt("starts"), 1);
-            eq(b.getInt("biasa"), 0); eq(b.getInt("kamera"), -1);
+            eq(b.getInt("biasa"), 0); eq(b.getInt("kontak"), -1);
             eq(android.os.Process.myUid(), uid); eq(Binder.getCallingUid(), uid); eq(getApplication().getPackageName(), getPackageName());
         });
         test("from the main thread it is another thread over there", () -> {

@@ -44,7 +44,7 @@ public class Rumah extends Application {
                     b.putInt("starts", c.getSharedPreferences("p", 0).getInt("n", 0));
                     long id = clearCallingIdentity(); b.putString("cleared", getCallingUid() + ""); restoreCallingIdentity(id); b.putString("restored", getCallingUid() + "");
                     b.putString("label", c.getApplicationInfo().loadLabel(c.getPackageManager()).toString());
-                    b.putInt("biasa", c.checkCallingPermission("id.tinydroid.tamu.BIASA")); b.putInt("kamera", c.checkCallingPermission("android.permission.CAMERA"));
+                    b.putInt("biasa", c.checkCallingPermission("id.tinydroid.tamu.BIASA")); b.putInt("kontak", c.checkCallingPermission("android.permission.READ_CONTACTS"));
                     r.writeNoException(); r.writeBundle(b); return true;
                 }
                 case 2: { // back while the other one waits

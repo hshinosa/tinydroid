@@ -195,8 +195,8 @@ class Kamera {
                 // what waits for its turn when everything is thrown away hears of it
                 c.turns.clear(); b.set(CaptureRequest.CONTROL_ZOOM_RATIO, 1f); List<CaptureRequest> many = new ArrayList<>(); for (int i = 0; i < 20; i++) many.add(b.build());
                 c.c.captureBurst(many, c.back, c.h); c.c.abortCaptures();
-                int failed = 0, done = 0; for (String x; !(x = soon(c.turns)).equals("all") && !x.equals("none"); ) if (x.startsWith("failed")) { eq(x, "failed " + CaptureFailure.REASON_FLUSHED); failed++; } else if (x.equals("done")) done++;
-                eq(failed + done, 20); eq(failed > 10, true);
+                int failed = 0, done = 0; for (String x; failed + done < 20; ) if ((x = soon(c.turns)).startsWith("failed")) { eq(x, "failed " + CaptureFailure.REASON_FLUSHED); failed++; } else if (x.equals("done")) done++;
+                eq(failed > 10, true); c.turns.clear();
             }
             // the browser says no: 960x540 is what the camera of the tests does not lend
             ImageReader no = ImageReader.newInstance(960, 540, ImageFormat.YUV_420_888, 2);
@@ -270,6 +270,12 @@ class Kamera {
                 eq(soon(said) + ", " + soon(said) + ", " + soon(said), "click, raw true, jpeg"); d = soon(photo); Bitmap b = BitmapFactory.decodeByteArray(d, 0, d.length); eq(b.getWidth() + "x" + b.getHeight(), "1280x720"); eq(corners(b), front ? FRONT : BACK); eq(exif(d), front ? 8 : 6);
                 // it stands still after a photo
                 q.clear(); c.setOneShotPreviewCallback((x, y) -> q.add(x)); eq(q.poll(300, TimeUnit.MILLISECONDS), null); c.startPreview(); soon(q);
+                // a film gets the pictures as the sensor has them, in its own size, and goes on when somebody takes a photo meanwhile
+                Class<?> k = Class.forName("tinydroid.Shutter"); java.lang.reflect.Method show = k.getDeclaredMethod("show", Object.class, Surface.class, int.class, int.class, int.class), leave = k.getDeclaredMethod("leave", Object.class, Surface.class); show.setAccessible(true); leave.setAccessible(true);
+                ImageReader film = ImageReader.newInstance(1280, 720, ImageFormat.YUV_420_888, 3); LinkedBlockingQueue<Image> fs = images(film, h);
+                show.invoke(null, c, film.getSurface(), 1280, 720, 30); Image i = soon(fs); eq(i.getWidth() + " " + corners(i), "1280 " + (front ? FRONT : BACK)); i.close();
+                c.takePicture(null, null, (x, y) -> photo.add(x)); soon(photo); while (!fs.isEmpty()) fs.poll().close(); for (int g = 0; g < 3; g++) soon(fs).close();
+                leave.invoke(null, c, film.getSurface()); Thread.sleep(200); while (!fs.isEmpty()) fs.poll().close(); eq(fs.poll(200, TimeUnit.MILLISECONDS), null); film.close();
                 c.stopPreview(); c.release(); try { c.startPreview(); eq(1, 2); } catch (RuntimeException e) { } c.release();
             }
             t.quitSafely(); s.runOnUiThread(l::finish);

@@ -133,8 +133,8 @@ class Ponsel {
         s.test("pages of the settings", () -> {
             android.content.pm.PackageManager m = s.getPackageManager(); String p = s.getPackageName(); PowerManager w = s.getSystemService(PowerManager.class);
             for (String a : new String[] { "WIFI_SETTINGS", "APP_NOTIFICATION_SETTINGS", "VOICE_INPUT_SETTINGS" }) { Intent i = new Intent("android.settings." + a); eq(i.resolveActivity(m) != null, true); eq(m.queryIntentActivities(i, 0).size(), 1); eq(page(s, i), "9 0"); }
-            // nobody can take a photo here, which an app hears before it asks and as the answer
-            Intent photo = new Intent(android.provider.MediaStore.ACTION_IMAGE_CAPTURE); eq(photo.resolveActivity(m), null); eq(page(s, photo), "9 0");
+            // nobody can film here, which an app hears before it asks and as the answer
+            Intent film = new Intent(android.provider.MediaStore.ACTION_VIDEO_CAPTURE); eq(film.resolveActivity(m), null); eq(page(s, film), "9 0");
             // later versions of Android have this one
             eq(new Intent("android.settings.APP_LOCALE_SETTINGS").resolveActivity(m), null); eq(m.isAutoRevokeWhitelisted(), true);
             Intent stay = new Intent("android.settings.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS", android.net.Uri.parse("package:" + p)), own = new Intent("android.intent.action.AUTO_REVOKE_PERMISSIONS", android.net.Uri.parse("package:" + p));
