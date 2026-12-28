@@ -32,10 +32,12 @@ jobs:
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with: { name: program, path: out, retention-days: 1, compression-level: 0 }
 
+  # Two kinds of computer, as there is not always one of a kind to be had
   start:
     needs: build
-    runs-on: macos-15-intel
-    timeout-minutes: 30
+    strategy: { fail-fast: false, matrix: { mac: [macos-26-intel, macos-15-intel] } }
+    runs-on: ${{ matrix.mac }}
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
@@ -43,14 +45,8 @@ jobs:
       - run: bash tests/macos.sh out shots
       - if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        with: { name: logs, path: shots, retention-days: 7, if-no-files-found: ignore }
-
-  units:
-    if: ${{ !github.event.repository.private }}
-    runs-on: macos-15-intel
-    timeout-minutes: 45
-    steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
-      - run: cargo test --profile quick -p tinydroid-core --lib
+        with: { name: 'logs-${{ matrix.mac }}', path: shots, retention-days: 7, if-no-files-found: ignore }
+      - if: always()
+        run: cargo test --profile quick -p tinydroid-core --lib
       - if: always()
         run: cargo test --profile quick -p tinydroid
