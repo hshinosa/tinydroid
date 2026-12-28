@@ -30,6 +30,19 @@ public final class Sys {
     static native String id(String of);
     /** Until this is said again with 0, this thread calls in the name of another user of the system: 1000 is the system itself. */
     static native void caller(int uid);
+    /** Whose code is it that asks? The number of a package: that of the app, or of a guest beside it (Guest). */
+    static native int who();
+    /** Such a guest: its number, and the class loader that its code comes from (null: not known yet) */
+    static native void guest(String pkg, int uid, ClassLoader l);
+    /** From now on this thread deals with a message from one package to another, and until `near` it works for the latter. */
+    static native void far(int from, int to);
+    static native void near();
+    /** In whose code did this begin? 0: in nobody's */
+    /** Which guests have pages here, each with its file: core/src/robot.rs */
+    static native void pages(String s);
+    /** The names of all providers of the app */
+    static native void ours(String s);
+    static native int whose(Throwable e);
     /** What has gone over the network: bytes received, packets received, bytes sent, packets sent */
     static native long[] traffic();
     /** Does another thread of the app have something to do right now? */

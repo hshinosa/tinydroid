@@ -14,9 +14,13 @@ import java.util.*;
 public abstract class Notes extends INotificationManager.Stub {
     private ArrayMap<String, NotificationChannel> chans; private ArrayMap<String, NotificationChannelGroup> groups;
 
-    private static File file() { return new File("/data/user_de/0/" + Pm.get().app.packageName, "channels"); }
+    /** Whose they are: those of the one who asked last */
+    private String of;
+    private File file() { return new File("/data/user_de/0/" + of, "channels"); }
     private void load() {
-        if (chans != null) return;
+        String me = Pm.me();
+        if (chans != null && me.equals(of)) return;
+        of = me;
         chans = new ArrayMap<>(); groups = new ArrayMap<>();
         File f = file();
         if (!f.exists()) return;
@@ -81,7 +85,7 @@ public abstract class Notes extends INotificationManager.Stub {
     private static final int MOST = 25;
     private static final ArrayList<StatusBarNotification> shown = new ArrayList<>();
     static List<StatusBarNotification> shown() { synchronized (shown) { return new ArrayList<>(shown); } }
-    private static int find(int id, String tag) { for (int i = 0; i < shown.size(); i++) if (shown.get(i).getId() == id && Objects.equals(shown.get(i).getTag(), tag)) return i; return -1; }
+    private static int find(String pkg, int id, String tag) { for (int i = 0; i < shown.size(); i++) if (shown.get(i).getId() == id && shown.get(i).getPackageName().equals(pkg) && Objects.equals(shown.get(i).getTag(), tag)) return i; return -1; }
     private static void changed() { Sys.host("notes " + shown.size()); new Handler(Looper.getMainLooper()).post(Shade::changed); }
     static void gone(StatusBarNotification s) { synchronized (shown) { if (!shown.remove(s)) return; } changed(); }
     /** From the runtime: somebody has pulled at the status bar */
@@ -89,30 +93,30 @@ public abstract class Notes extends INotificationManager.Stub {
     /** `flags`: what the notification is besides, one of a service in the foreground */
     static void put(String pkg, String op, String tag, int id, Notification n, int flags) {
         NotificationChannel c = ((Notes) Services.get("notification")).channel(n.getChannelId());
-        int target = Pm.get().app.applicationInfo.targetSdkVersion;
+        int target = Pm.get().load(pkg).applicationInfo.targetSdkVersion;
         if (c == null && target >= 26 && (flags & Notification.FLAG_FOREGROUND_SERVICE) == 0) { android.util.Log.e("NotificationService", "No Channel found for pkg=" + pkg + ", channelId=" + n.getChannelId() + ", id=" + id + ", tag=" + tag + ", opPkg=" + op); return; }
         if (c != null && c.getImportance() == NotificationManager.IMPORTANCE_NONE) return;
         n.flags = n.flags & ~Notification.FLAG_FOREGROUND_SERVICE | flags;
-        StatusBarNotification s = new StatusBarNotification(pkg, op, id, tag, Pm.UID, android.os.Process.myPid(), n.clone(), new UserHandle(0), null, System.currentTimeMillis());
+        StatusBarNotification s = new StatusBarNotification(pkg, op, id, tag, Pm.uid(pkg), android.os.Process.myPid(), n.clone(), new UserHandle(0), null, System.currentTimeMillis());
         synchronized (shown) {
-            int i = find(id, tag);
+            int i = find(pkg, id, tag);
             // an update of the one for a service still belongs to it
             if (i >= 0) { n = s.getNotification(); n.flags |= shown.get(i).getNotification().flags & Notification.FLAG_FOREGROUND_SERVICE; shown.set(i, s); }
-            else if (shown.size() >= MOST) { android.util.Log.e("NotificationService", "Package has already posted " + MOST + " notifications.  Not showing more.  package=" + pkg); return; }
+            else if (shown.stream().filter(x -> x.getPackageName().equals(pkg)).count() >= MOST) { android.util.Log.e("NotificationService", "Package has already posted " + MOST + " notifications.  Not showing more.  package=" + pkg); return; }
             else shown.add(s);
         }
         changed();
         if (n.getTimeoutAfter() > 0) new Handler(Looper.getMainLooper()).postDelayed(() -> gone(s), n.getTimeoutAfter());
     }
     /** `all`: also one that belongs to a service in the foreground, which the app itself cannot take away */
-    static void remove(String tag, int id, boolean all) { synchronized (shown) { int i = find(id, tag); if (i < 0 || !all && (shown.get(i).getNotification().flags & Notification.FLAG_FOREGROUND_SERVICE) != 0) return; shown.remove(i); } changed(); }
+    static void remove(String pkg, String tag, int id, boolean all) { synchronized (shown) { int i = find(pkg, id, tag); if (i < 0 || !all && (shown.get(i).getNotification().flags & Notification.FLAG_FOREGROUND_SERVICE) != 0) return; shown.remove(i); } changed(); }
     /** The service is no longer in the foreground, and its notification stays */
-    static void release(int id) { synchronized (shown) { int i = find(id, null); if (i >= 0) shown.get(i).getNotification().flags &= ~Notification.FLAG_FOREGROUND_SERVICE; } }
+    static void release(String pkg, int id) { synchronized (shown) { int i = find(pkg, id, null); if (i >= 0) shown.get(i).getNotification().flags &= ~Notification.FLAG_FOREGROUND_SERVICE; } }
     private synchronized NotificationChannel channel(String id) { return id == null ? null : find(id); }
     public void enqueueNotificationWithTag(String pkg, String op, String tag, int id, Notification n, int user) { put(pkg, op, tag, id, n, 0); }
-    public void cancelNotificationWithTag(String pkg, String op, String tag, int id, int user) { remove(tag, id, false); }
-    public void cancelAllNotifications(String pkg, int user) { synchronized (shown) { if (!shown.removeIf(s -> (s.getNotification().flags & Notification.FLAG_FOREGROUND_SERVICE) == 0)) return; } changed(); }
-    public ParceledListSlice getAppActiveNotifications(String pkg, int user) { ArrayList<StatusBarNotification> l = new ArrayList<>(); for (StatusBarNotification s : shown()) l.add(s.clone()); return new ParceledListSlice<>(l); }
+    public void cancelNotificationWithTag(String pkg, String op, String tag, int id, int user) { remove(pkg, tag, id, false); }
+    public void cancelAllNotifications(String pkg, int user) { synchronized (shown) { if (!shown.removeIf(s -> s.getPackageName().equals(pkg) && (s.getNotification().flags & Notification.FLAG_FOREGROUND_SERVICE) == 0)) return; } changed(); }
+    public ParceledListSlice getAppActiveNotifications(String pkg, int user) { ArrayList<StatusBarNotification> l = new ArrayList<>(); for (StatusBarNotification s : shown()) if (s.getPackageName().equals(pkg)) l.add(s.clone()); return new ParceledListSlice<>(l); }
 
     // ---- toasts: one after the other, as on a phone ----
     private static class Bread { IBinder t; int dur; Runnable show, hide; }

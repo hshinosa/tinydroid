@@ -72,13 +72,15 @@ public final class Boot {
         f.setAccessible(true);
         f.set(null, g.invoke(thread));
         Sync.begin();
-        Looper.loop();
+        // the main thread is that of the guests, too: if one of them falls, the app goes on
+        for (;;) try { Looper.loop(); break; } catch (Throwable e) { if (!Guest.fell(e)) throw e; }
     }
 
-    /** Pages and services of other packages (ours, "android") run in the process of the app. Their Application is made here, before LoadedApk.makeApplication would do it: that also takes
+    /** Pages and services of other packages run in the process of the app: those of an app as a guest (Guest), and ours, which belong to "android". Their Application is made here, before LoadedApk.makeApplication would do it: that also takes
      * their rules for the network for those of the process. If the app has rules for some domains it ended there, and otherwise it was left without its own: which certificates it trusts, and its pins. */
     static void beside(android.content.pm.ApplicationInfo i) {
         if (i.packageName.equals(Pm.get().app.packageName)) return;
+        if (!i.packageName.equals("android")) { Guest.call(i.packageName); return; }
         try {
             Object k = thread.getPackageInfoNoCheck(i, Am.compat());
             java.lang.reflect.Field f = k.getClass().getDeclaredField("mApplication");

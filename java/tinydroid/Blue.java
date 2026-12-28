@@ -47,6 +47,7 @@ final class Blue {
 
     /** Everything below is guarded by it. Nobody calls an app who holds it. */
     private static final Object LOCK = new Object();
+    static final File FILES = new File("/data/system/bluetooth");
     private static final class Dev { final App of; final String address; String id, name; boolean up, opening; /* which attempt to connect counts */ int turn, mtu; Dev(App o, String a) { of = o; address = a; } }
     /** One package: another one that lives beside the open app has devices and permissions of its own. */
     private static final class App {
@@ -65,7 +66,7 @@ final class Blue {
                 }
             } catch (IOException e) { }
         }
-        private File file() { return new File("/data/system/bluetooth", pkg); }
+        private File file() { return new File(FILES, pkg); }
         void save() {
             StringBuilder s = new StringBuilder();
             synchronized (LOCK) {
@@ -99,7 +100,7 @@ final class Blue {
     }
     private static final HashMap<String, App> apps = new HashMap<>();
     /** Whose code it is that asks. (What the framework does on our thread is about a scan or a connection, and these know it.) */
-    private static App me() { String p = Pm.get().app.packageName; synchronized (LOCK) { App a = apps.get(p); if (a == null) apps.put(p, a = new App(p)); return a; } }
+    private static App me() { String p = Pm.me(); synchronized (LOCK) { App a = apps.get(p); if (a == null) apps.put(p, a = new App(p)); return a; } }
     private static App me(String perm) { App a = me(); a.need(perm); return a; }
     /** Every package that has a device with this name in the browser: there is one connection for all */
     private static ArrayList<Dev> all(String id) { ArrayList<Dev> l = new ArrayList<>(); synchronized (LOCK) { for (App a : apps.values()) for (Dev d : a.devs.values()) if (id == null || id.equals(d.id)) l.add(d); } return l; }
@@ -169,6 +170,14 @@ final class Blue {
     static void none() { Log.w(TAG, "the browser that shows this device lends no Bluetooth: Chrome and Edge do, on a computer that has it"); Senses.ask("bt none " + me().label()); }
     /** Switched on, if the browser has it */
     static boolean on() { if (!has()) { none(); return false; } off = false; state(); return true; }
+    /** This package is no longer there: nobody looks for its devices, and what only it was connected to is free. */
+    static void left(String pkg) {
+        ArrayList<Scan> s = new ArrayList<>(); ArrayList<Link> l = new ArrayList<>();
+        synchronized (LOCK) { for (Scan x : scans) if (x.of.pkg.equals(pkg)) s.add(x); for (Link x : links) if (x.of.pkg.equals(pkg)) l.add(x); scans.removeAll(s); links.removeAll(l); for (Link x : l) x.wants = x.up = false; }
+        for (Scan x : s) end(x);
+        for (Link x : l) if (x.dev != null) leave(x.dev);
+        rest();
+    }
     private static BluetoothDevice device(Dev d) { return BluetoothAdapter.getDefaultAdapter().getRemoteDevice(d.address); }
 
     // ---- lines ----
