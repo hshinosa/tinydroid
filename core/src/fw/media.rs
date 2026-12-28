@@ -118,7 +118,7 @@ impl Track {
     fn hevc(&self) -> bool { matches!(&self.codec, b"hvc1" | b"hev1" | b"bvc1") && self.config.len() > 22 }
     fn vp9(&self) -> bool { &self.codec == b"vp09" && self.config.len() > 6 }
     /// Is there a decoder for these pictures? For H.265 and VP9 only with 8 bits, and colours for every second sample.
-    fn known(&self) -> bool { matches!(&self.codec, b"avc1" | b"avc3") && self.config.len() > 6 || self.vp9() && self.config[4] == 0 || self.hevc() && self.config[16] & 3 == 1 && (self.config[17] | self.config[18]) & 7 == 0 }
+    fn known(&self) -> bool { matches!(&self.codec, b"avc1" | b"avc3") && self.config.len() > 6 || self.vp9() && self.config[4] < 4 && self.config[6] >> 1 & 7 != 2 || self.hevc() && self.config[16] & 3 == 1 && (self.config[17] | self.config[18]) & 7 == 0 }
     /// Bytes that hold the length of a unit, and the parameter sets with start codes
     fn sets(&self) -> (usize, Vec<u8>) { if self.vp9() { (0, vec![]) } else if self.hevc() { h265::config(&self.config) } else { h264::config(&self.config) } }
 }

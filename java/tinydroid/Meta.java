@@ -92,7 +92,7 @@ final class Meta {
         Extract.Track t = video();
         // only of what somebody here can decode
         int sort = t == null ? -1 : Codec.film((String) t.format.get(MediaFormat.KEY_MIME));
-        if (sort < 0 || !Codec.eight(t.format)) return l;
+        if (sort < 0 || !Codec.known(t.format)) return l;
         if (us < 0) { us = telling(t); option = MediaMetadataRetriever.OPTION_PREVIOUS_SYNC; }
         boolean near = option == MediaMetadataRetriever.OPTION_CLOSEST;
         t.seek(us, near ? MediaExtractor.SEEK_TO_PREVIOUS_SYNC : option);

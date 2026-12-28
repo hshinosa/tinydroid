@@ -63,6 +63,28 @@ impl Drop for Px {
         if ASIDE.get() || !ghost::give(self.p.get()) { unsafe { drop(Box::from_raw(std::ptr::slice_from_raw_parts_mut(self.p.get() as *mut u8, self.n))); } }
     }
 }
+/// The samples of a picture as they are in the stream, if they have more than 8 bits or the colours are in full size: other pictures are made from these. What everybody looks at has 8 bits and half the
+/// colours, and is made from this once it is complete.
+pub struct Raw { pub bits: u32, /* the colours have half the size */ pub half: bool, pub w: usize, pub h: usize, pub px: Vec<u16> }
+impl Raw {
+    pub fn new(bits: u32, half: bool, w: usize, h: usize) -> Raw { Raw { bits, half, w, h, px: vec![0; if half { w * h * 3 / 2 } else { w * h * 3 }] } }
+    /// (offset, stride) of a plane
+    pub fn plane(&self, p: usize) -> (usize, usize) { let (y, k) = (self.w * self.h, self.half as usize); (if p == 0 { 0 } else { y + (p - 1) * (y >> 2 * k) }, if p == 0 { self.w } else { self.w >> k }) }
+    /// The same for `d`, which has 8 bits, half the colours and the same size
+    fn show(&self, d: &mut [u8]) {
+        let (n, more) = (self.w * self.h, self.bits - 8);
+        let less = |d: &mut [u8], s: &[u16]| { let half = 1u16 << more >> 1; for (d, s) in d.iter_mut().zip(s) { *d = (s + half >> more).min(255) as u8; } };
+        if self.half { return less(&mut d[..n * 3 / 2], &self.px); }
+        less(&mut d[..n], &self.px[..n]);
+        for p in 1..3 {
+            let (at, w) = self.plane(p);
+            for (y, d) in d[n + (p - 1) * n / 4..][..n / 4].chunks_exact_mut(w / 2).enumerate() {
+                let (a, b) = self.px[at + 2 * y * w..][..2 * w].split_at(w);
+                for (x, d) in d.iter_mut().enumerate() { *d = ((a[2 * x] + a[2 * x + 1] + b[2 * x] + b[2 * x + 1] + (2 << more) as u16) >> more + 2).min(255) as u8; }
+            }
+        }
+    }
+}
 /// A picture: luma, then the two chroma planes, whole macroblocks. Before `look` there may be nothing in it.
 #[derive(Default)]
 pub struct Frame {
@@ -81,6 +103,8 @@ pub struct Frame {
     pub(crate) done: Cell<bool>, /* how many `Shot`s there are */ pub(crate) given: Cell<u32>, pub(crate) core: Weak<RefCell<Core>>,
     /// motion, as later pictures need it to guess theirs: whatever the decoder keeps
     pub motion: OnceCell<Box<dyn Any>>,
+    /// more than `px` has room for
+    pub raw: OnceCell<Rc<Raw>>,
 }
 impl Frame {
     /// Somebody looks at this picture: it has to be there now, and the next ones are due soon.
@@ -121,6 +145,8 @@ impl Frame {
         f.px.open(&*f);
         f
     }
+    /// The samples are those of `r`, which has the same size.
+    pub fn made(&self, r: Rc<Raw>) { if (r.w, r.h, self.vu) == (self.w, self.h, false) && self.px.len() == r.w * r.h * 3 / 2 { r.show(&mut self.px.lend()); let _ = self.raw.set(r); } }
     /// All three planes, one after the other as they lie here
     pub fn fill(&self, d: &[u8]) { let n = d.len().min(self.px.n); unsafe { std::ptr::copy_nonoverlapping(d.as_ptr(), self.px.as_ptr() as *mut u8, n); } }
     /// V and U came in turns behind the brightness: each in its own plane

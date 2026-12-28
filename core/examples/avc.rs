@@ -17,7 +17,7 @@ fn slice(u: &[u8]) -> bool { if hevc() { u[0] >> 1 & 63 < 32 } else { matches!(u
 fn opens(u: &[u8]) -> bool { slice(u) && u.get(if hevc() { 2 } else { 1 }).is_some_and(|b| b & 128 != 0) }
 fn before(u: &[u8]) -> bool { if hevc() { matches!(u[0] >> 1 & 63, 32..=35 | 39) } else { matches!(u[0] & 31, 6..=9) } }
 fn spare(u: &[u8]) -> bool { slice(u) && if hevc() { u[0] >> 1 & 63 < 16 && u[0] >> 1 & 1 == 0 } else { u[0] & 96 == 0 } }
-fn hash(f: &Shot) -> u64 { f.look(); let mut h = std::collections::hash_map::DefaultHasher::new(); h.write(&f.px); h.finish() }
+fn hash(f: &Shot) -> u64 { f.look(); let mut h = std::collections::hash_map::DefaultHasher::new(); h.write(&f.px); if let Some(r) = f.raw.get() { for v in &r.px { h.write_u16(*v); } } h.finish() }
 /// The stream in access units: a new one starts with the first slice of a picture, or with what comes before it.
 fn units(d: &[u8]) -> Vec<&[u8]> {
     if vp9() {
@@ -181,6 +181,11 @@ fn main() {
             n += 1;
             if let Some(o) = &mut o {
                 let [l, t, w, h] = f.crop;
+                // more than 8 bits, or the colours in full size: as they are in the stream
+                if let Some(r) = f.raw.get() {
+                    for p in 0..3 { let k = (p > 0 && r.half) as usize; let (at, st) = r.plane(p); for y in t >> k..(t + h + k) >> k { for v in &r.px[at + y * st + (l >> k)..][..(w + k) >> k] { if r.bits > 8 { o.write_all(&v.to_le_bytes()).unwrap(); } else { o.write_all(&[*v as u8]).unwrap(); } } } }
+                    continue;
+                }
                 for p in 0..3 { let k = (p > 0) as usize; let (at, st) = f.plane(p); for y in t >> k..(t + h + k) >> k { o.write_all(&f.px[at + y * st + (l >> k)..][..(w + k) >> k]).unwrap(); } }
             }
         }

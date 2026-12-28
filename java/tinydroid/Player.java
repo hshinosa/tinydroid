@@ -380,7 +380,7 @@ public final class Player implements Runnable {
                 Tune.settle(ear);
                 rate = Tune.rate(ear); ch = Math.max(1, Tune.channels(ear));
             } else if (dec == 0) {
-                boolean ok = sort >= 0 && Codec.eight(p.format);
+                boolean ok = sort >= 0 && Codec.known(p.format);
                 if (v == null || ok) { v = new int[] { 0, 0, (Integer) p.format.get(MediaFormat.KEY_WIDTH), (Integer) p.format.get(MediaFormat.KEY_HEIGHT), 0, ok ? 1 : 0 }; seen = mime; }
                 if (!ok) { android.util.Log.w("MediaPlayer", "no decoder for " + mime); continue; }
                 film = p; dec = Codec.open(sort);

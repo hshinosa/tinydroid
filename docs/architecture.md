@@ -308,7 +308,9 @@ Games may use the graphics card of the PC: `--gl gpu`, or the settings. Without 
 
 ## Video and sound
 
-H.264, H.265 (8 bits, progressive) and VP9 (8 bits) are decoded in `core/src/h264`, `core/src/h265` and `core/src/vp9`, with common parts in `video.rs`. They are announced as codecs of the device (`Codec.java`). For AV1, apps have to bring a decoder of their own, which runs through the translator. Video with 10 bits is refused when the codec starts, so that the app can choose another decoder; for VP9 that takes an app or a file that says which profile it is.
+H.264, H.265 (8 bits, progressive) and VP9 are decoded in `core/src/h264`, `core/src/h265` and `core/src/vp9`, with common parts in `video.rs`. They are announced as codecs of the device (`Codec.java`). For AV1, apps have to bring a decoder of their own, which runs through the translator. H.265 with 10 bits is refused when the codec starts, so that the app can choose another decoder.
+
+Everything that shows pictures here takes 8 bits and colours of half the size. For VP9 with 10 or 12 bits, or with colours in full size, the decoder keeps the samples as they are beside such a picture (`Raw` in `video.rs`), because the next pictures are made from them. The code for both is the same, written for any `Sample`; for 8 bits the compiler leaves out what only the others need. Nothing translates the colours of HDR.
 
 A frame is a promise. The decoder first reads only the headers, to know which frames there are and in what order, and makes the contents just before somebody looks. A player that asks for eleven frames in advance gets eleven promises, not nine megabytes.
 
