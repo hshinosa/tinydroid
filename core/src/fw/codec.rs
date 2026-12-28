@@ -38,8 +38,7 @@ pub fn register(n: &mut Nats) {
     for s in ["native_init", "native_getCodecCount", "getCodecName", "getCanonicalName", "getAttributes", "getSupportedTypes", "findCodecByName", "native_getGlobalSettings", "getCodecCapabilities"] { n.n(s, java); }
     n.class("Landroid/media/MediaCodec;");
     for s in ["native_init", "native_setup", "native_finalize", "native_release", "native_reset", "native_setCallback", "native_enableOnFrameRenderedListener", "native_configure", "native_setSurface", "native_setInputSurface", "native_start", "native_stop", "native_flush",
-        "native_dequeueInputBuffer", "native_queueInputBuffer", "native_dequeueOutputBuffer", "releaseOutputBuffer(IZZJ)V", "getBuffer", "getBuffers", "getImage", "getFormatNative", "getOutputFormatNative", "native_getMetrics", "getOwnCodecInfo", "getCanonicalName"] { n.n(s, java); }
-    n.n("setParameters([Ljava/lang/String;[Ljava/lang/Object;)V", |_, _| Ok(0));
+        "native_dequeueInputBuffer", "native_queueInputBuffer", "native_dequeueOutputBuffer", "releaseOutputBuffer(IZZJ)V", "getBuffer", "getBuffers", "getImage", "getFormatNative", "getOutputFormatNative", "native_getMetrics", "getOwnCodecInfo", "getCanonicalName", "setParameters([Ljava/lang/String;[Ljava/lang/Object;)V", "signalEndOfInputStream"] { n.n(s, java); }
     n.n("setVideoScalingMode", |_, _| Ok(0));
 
     n.class("Landroid/media/MediaPlayer;");
