@@ -97,7 +97,7 @@ public class Rumah extends Application {
                     r.writeNoException(); r.writeBundle(b); return true;
                 }
                 case 14: r.writeNoException(); r.writeString(Rumah.ear()); return true;
-                case 16: { android.content.Intent i = Intent.CREATOR.createFromParcel(d); r.writeNoException(); r.writeString(Rumah.screen(Rumah.me, i)); return true; }
+                case 17: { android.content.Intent i = Intent.CREATOR.createFromParcel(d); r.writeNoException(); r.writeString(Rumah.screen(Rumah.me, i)); return true; }
                 case 15: r.writeNoException(); r.writeString(Rumah.eye(Rumah.me)); return true;
                 case 12: new Thread(() -> { throw new Error("in a thread"); }, "jatuh").start(); r.writeNoException(); return true;
             }

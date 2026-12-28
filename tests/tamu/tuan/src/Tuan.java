@@ -208,7 +208,7 @@ public class Tuan extends Activity {
         test("and the screen", () -> {
             android.media.projection.MediaProjectionManager m = getSystemService(android.media.projection.MediaProjectionManager.class); startActivityForResult(m.createScreenCaptureIntent(), 5); press("Start now"); Object[] o = results.poll(20, TimeUnit.SECONDS); yes(o != null, "no answer"); eq(o[1], RESULT_OK); Intent yes = (Intent) o[2];
             getSystemService(NotificationManager.class).createNotificationChannel(new NotificationChannel("r", "r", 2)); startForegroundService(new Intent(this, Rekam.class)); yes(Rekam.there.await(10, TimeUnit.SECONDS), "no service");
-            eq(ask(k[0], 16, p -> yes.writeToParcel(p, 0)).readString(), "The screen was not given to " + T + ", setVideoSource failed.");
+            eq(ask(k[0], 17, p -> yes.writeToParcel(p, 0)).readString(), "The screen was not given to " + T + ", setVideoSource failed.");
             android.media.projection.MediaProjection p = m.getMediaProjection(RESULT_OK, yes); android.media.ImageReader i = android.media.ImageReader.newInstance(90, 160, 1, 2); android.hardware.display.VirtualDisplay d = p.createVirtualDisplay("tuan", 90, 160, 160, 0, i.getSurface(), null, null); eq(d.getDisplay().getName(), "tuan");
             android.media.Image x = null; for (int n = 0; n < 500 && (x = i.acquireLatestImage()) == null; n++) Thread.sleep(10); yes(x != null, "no picture"); x.close(); p.stop(); i.close(); stopService(new Intent(this, Rekam.class));
         });
