@@ -1,6 +1,7 @@
 //! 2D graphics without a GPU or HWUI: one row of coverage at a time, straight
 //! into the only framebuffer there is.
 pub mod again;
+pub mod apple;
 pub mod bidi;
 pub mod breaks;
 pub mod hyphen;

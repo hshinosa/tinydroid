@@ -247,7 +247,7 @@ public final class Apps {
         try { if (android.system.OsConstants.S_ISLNK(android.system.Os.lstat(f.getPath()).st_mode)) { f.delete(); return; } } catch (android.system.ErrnoException e) { return; }
         File[] l = f.listFiles(); if (l != null) for (File x : l) rm(x); f.delete(); }
     /** Forget everything an app has stored. */
-    public static void clear(App a) { Later.forget(a.pkg); rm(new File("/data/user/0/" + a.pkg)); rm(new File("/data/user_de/0/" + a.pkg)); rm(state(a.pkg)); new File(Blue.FILES, a.pkg).delete(); }
+    public static void clear(App a) { Later.forget(a.pkg); Notes.forget(a.pkg); rm(new File("/data/user/0/" + a.pkg)); rm(new File("/data/user_de/0/" + a.pkg)); rm(state(a.pkg)); new File(Blue.FILES, a.pkg).delete(); }
     /** What is known about a file is not true any more. */
     static void forget(App a) { lost(a.file); }
     /** What is known about an app that is not there any more, or not as it was */

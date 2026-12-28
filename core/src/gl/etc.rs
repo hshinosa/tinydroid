@@ -81,3 +81,24 @@ pub fn eleven(b: &[u8], signed: bool, out: &mut [f32; 16]) {
         out[(k & 3) * 4 + (k >> 2)] = if signed { x.clamp(-1023, 1023) as f32 / 1023. } else { x.clamp(0, 2047) as f32 / 2047. };
     }
 }
+/// A whole picture for a card that does not know these formats (0x9270 to 0x9279, 0x8d64): RGBA with 8 bits, or one or two channels with 16 bits. None: too short
+pub fn picture(f: u32, w: usize, h: usize, d: &[u8]) -> Option<Vec<u8>> {
+    let n = size(f, 4, 4);
+    if d.len() < size(f, w, h) { return None; }
+    // how many channels with eleven bits
+    let few = match f { 0x9270 | 0x9271 => 1, 0x9272 | 0x9273 => 2, _ => 0 };
+    let z = if few > 0 { few * 2 } else { 4 };
+    let mut o = vec![0u8; w * h * z];
+    let (mut c, mut e) = ([0u32; 16], [[0f32; 16]; 2]);
+    for (k, b) in d.chunks_exact(n).take(w.div_ceil(4) * h.div_ceil(4)).enumerate() {
+        let (x, y) = (k % w.div_ceil(4) * 4, k / w.div_ceil(4) * 4);
+        if few > 0 { for (b, e) in b.chunks_exact(8).zip(&mut e) { eleven(b, f & 1 != 0, e); } } else { colour(&b[n - 8..], matches!(f, 0x9276 | 0x9277), &mut c); if n == 16 { alpha(b, &mut c); } }
+        for j in 0..4.min(h - y) { for i in 0..4.min(w - x) {
+            let (o, p) = (&mut o[((y + j) * w + x + i) * z..][..z], j * 4 + i);
+            if few == 0 { o.copy_from_slice(&c[p].to_le_bytes()); } else { for (o, e) in o.chunks_exact_mut(2).zip(&e) { o.copy_from_slice(&if f & 1 != 0 { ((e[p] * 32767.).round() as i16).to_le_bytes() } else { ((e[p] * 65535.).round() as u16).to_le_bytes() }); } }
+        } }
+    }
+    Some(o)
+}
+/// How many bytes such a picture has
+pub fn size(f: u32, w: usize, h: usize) -> usize { w.div_ceil(4) * h.div_ceil(4) * if matches!(f, 0x9272 | 0x9273 | 0x9278 | 0x9279) { 16 } else { 8 } }

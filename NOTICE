@@ -185,7 +185,7 @@ that begin with java, host, lang, apps or tools are complete.
     Licence: [Unicode]; parts from before ICU 58: [ICU]
 
   HarfBuzz: gfx/forms.rs and gfx/layout.rs (the patterns of syllables, the order of features and
-    signs, what lookups pass over)
+    signs, what lookups pass over), gfx/apple.rs (the machines of the table morx)
       Copyright (c) 2010-2019 Google, Inc.
       Copyright (c) 2019 Facebook, Inc.
       Copyright (c) 2012 Mozilla Foundation

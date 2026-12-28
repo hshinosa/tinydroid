@@ -2,7 +2,7 @@
 //! (window.js says what is different in there). The device is another process, started by this one: it goes on as it does without a window, and may replace itself by the next app (`again`),
 //! after which macOS would have closed any window that it had. docs/architecture.md has more about that. Everything here happens on the main thread, so the state is static.
 use super::objc::*;
-use super::{blue, place};
+use super::{blue, glass, note, place};
 use crate::{os, Opt};
 use std::ffi::CStr;
 use std::os::fd::AsRawFd;
@@ -115,6 +115,7 @@ fn start(say: Option<String>) {
 fn gone(code: Option<i32>) {
     let t = s();
     t.pid = 0;
+    glass::off();
     if std::mem::take(&mut t.again) { return start(None); }
     let long = t.since.is_some_and(|s| s.elapsed().as_secs() > 30);
     let why = match code {
@@ -138,7 +139,7 @@ pub fn js(code: &str) { let t = s(); unsafe { if !t.web.is_null() { send!(t.web,
 /// A text as the page writes it
 pub fn quoted(x: &str) -> String { let mut o = String::from("\""); for c in x.chars() { match c { '"' | '\\' => { o.push('\\'); o.push(c); } c if c < ' ' || c == '\u{2028}' || c == '\u{2029}' => o += &format!("\\u{:04x}", c as u32), c => o.push(c) } } o.push('"'); o }
 /// A line for the device, as the page sends them (serve.rs). It waits until there is somebody.
-fn tell(line: &str) { let t = s(); if t.up { js(&format!("say({})", quoted(line))); } else { t.wait.push(line.into()); } }
+pub fn tell(line: &str) { let t = s(); if t.up { js(&format!("say({})", quoted(line))); } else { t.wait.push(line.into()); } }
 /// A key of the device, with Ctrl or without. (What stands in the field that takes letters has nothing to do with it any more)
 fn key(code: i32, ctrl: bool) { js(&format!("$('t').value = last = ''; key({code}, {})", if ctrl { 0x3000 } else { 0 })); }
 /// What the page says (window.js): the first word is what it is about
@@ -147,7 +148,7 @@ fn heard(m: &str) {
     let (k, v) = m.split_once(' ').unwrap_or((m, ""));
     if !t.shot.is_empty() && k != "mem" { note(m); }
     match k {
-        "up" => { t.up = true; for l in std::mem::take(&mut t.wait) { tell(&l); } }
+        "up" => { t.up = true; glass::again(); for l in std::mem::take(&mut t.wait) { tell(&l); } }
         "down" => t.up = false,
         "shape" => if let Some((w, h)) = v.split_once(' ').and_then(|(w, h)| Some((w.parse().ok()?, h.parse().ok()?))) { unsafe { shape(w, h) } },
         // (once in a second)
@@ -158,7 +159,8 @@ fn heard(m: &str) {
         "reveal" => unsafe { show(v) },
         "language" => { lang::speak(v); unsafe { bar(); buttons(); } }
         "place" => place::ask(v),
-        "settings" => unsafe { send!(send!(class(c"NSWorkspace"), c"sharedWorkspace"), c"openURL:", url("x-apple.systempreferences:com.apple.preference.security?Privacy_LocationServices") => Id; i8); },
+        "settings" => unsafe { let p = if v == "note" { "notifications" } else { "security?Privacy_LocationServices" }; send!(send!(class(c"NSWorkspace"), c"sharedWorkspace"), c"openURL:", url(&format!("x-apple.systempreferences:com.apple.preference.{p}")) => Id; i8); },
+        "note" => note::ask(v),
         "blue" => blue::ask(v),
         _ => {}
     }
@@ -261,7 +263,7 @@ unsafe fn open() {
     send!(t.web, c"setNavigationDelegate:", t.me => Id; ());
     // what is behind the page is seen until there is one
     if knows(t.web, c"_setDrawsBackground:") { send!(t.web, c"_setDrawsBackground:", 0 => i8; ()); }
-    send!(t.wnd, c"setContentView:", t.web => Id; ());
+    send!(t.wnd, c"setContentView:", glass::behind(t.web, size) => Id; ());
     send!(t.wnd, c"makeFirstResponder:", t.web => Id; i8);
     let old = send!(t.wnd, c"setFrameUsingName:", text("Tinydroid") => Id; i8) != 0;
     send!(t.wnd, c"setFrameAutosaveName:", text("Tinydroid") => Id; i8);
@@ -421,7 +423,7 @@ const METHODS: &[(&CStr, *const (), &CStr)] = &[
     (c"webView:createWebViewWithConfiguration:forNavigationAction:windowFeatures:", outside as *const (), c"@@:@@@@"),
     (c"webView:decidePolicyForNavigationAction:decisionHandler:", go as *const (), c"v@:@@@?"), (c"webViewWebContentProcessDidTerminate:", broken as *const (), c"v@:@"),
 ];
-extern "C" fn began(_: Id, _: Id, _: Id) { unsafe { stay(); open(); start(None); picture(); } }
+extern "C" fn began(_: Id, _: Id, _: Id) { unsafe { /* (before this is over, or macOS does not say which notification it was started for) */ note::begin(); stay(); open(); start(None); picture(); } }
 /// macOS slows down a program whose window nobody sees ("App Nap"): its timers come late by minutes, and maybe those of the device, which is a child of this one. But then is when an alarm has to go off.
 /// The Mac itself may go to sleep all the same: the number is NSActivityUserInitiatedAllowingIdleSystemSleep.
 unsafe fn stay() {
@@ -444,7 +446,11 @@ extern "C" fn quit(_: Id, _: Id, _: Id) -> usize {
     }
     1
 }
-extern "C" fn reopen(_: Id, _: Id, _: Id, _: i8) -> i8 { unsafe { let w = s().wnd; send!(w, c"deminiaturize:", NIL => Id; ()); send!(w, c"makeKeyAndOrderFront:", NIL => Id; ()); } 0 }
+extern "C" fn reopen(_: Id, _: Id, _: Id, _: i8) -> i8 { front(); 0 }
+/// Whatever covers it, it is to be seen now.
+pub fn front() { unsafe { let w = s().wnd; send!(w, c"deminiaturize:", NIL => Id; ()); send!(w, c"makeKeyAndOrderFront:", NIL => Id; ()); send!(s().app, c"activateIgnoringOtherApps:", 1 => i8; ()); } }
+/// Does somebody look at it and work with it?
+pub fn seen() -> bool { unsafe { send!(s().app, c"isActive"; i8) != 0 && send!(s().wnd, c"isVisible"; i8) != 0 && send!(s().wnd, c"isMiniaturized"; i8) == 0 } }
 extern "C" fn sure(_: Id, _: Id, _: Id) -> i8 { 1 }
 extern "C" fn files(_: Id, _: Id, _: Id, l: Id) { unsafe { take(l) } }
 extern "C" fn close(_: Id, _: Id, _: Id) -> i8 { unsafe { if leave() { send!(s().app, c"terminate:", NIL => Id; ()); } } 0 }
@@ -517,6 +523,7 @@ fn picture() {
     later(ms, || unsafe {
         let t = s();
         js("tiny.check()");
+        note(&glass::check(&format!("{}/glass.ppm", t.shot)));
         send!(t.web, c"takeSnapshotWithConfiguration:completionHandler:", NIL => Id, block(page as *const ()) => Id; ());
         let v = send!(send!(t.wnd, c"contentView"), c"superview");
         let b = rect(v, c"bounds");

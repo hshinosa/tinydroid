@@ -322,6 +322,7 @@ public abstract class Am extends IActivityManager.Stub {
             }
         }
         say(l);
+        Notes.left(pkg);
     }
     public void publishService(IBinder t, Intent i, IBinder o) { ArrayList<Say> l = new ArrayList<>(); synchronized (svcs) { Svc s = (Svc) t; Bind b = s.bind(i); b.b = o; b.got = true; for (Conn k : b.conns) l.add(new Say(k.c, s.n, o, false)); } say(l); }
     public boolean unbindService(IServiceConnection c) {
@@ -386,13 +387,15 @@ public abstract class Am extends IActivityManager.Stub {
     static class Pending extends IIntentSender.Stub {
         int type, code, flags; Intent[] is; IBinder token; String pkg; boolean dead;
         public void send(int rc, Intent fill, String t, IBinder wl, IIntentReceiver done, String perm, Bundle opts) { fire(rc, fill, null, 0, null, 0, 0, opts); if (done != null) try { done.performReceive(is[is.length - 1], 0, null, null, false, false, 0); } catch (RemoteException e) { } }
+        /** For whoever sends it himself; null: it cannot be sent any more */
+        Pending take() { synchronized (get().pend) { if (dead) return null; if ((flags & PendingIntent.FLAG_ONE_SHOT) != 0) { dead = true; get().pend.remove(this); } return this; } }
         int fire(int rc, Intent fill, IBinder to, int req, String who, int mask, int vals, Bundle opts) {
             // what it does is done by whoever has made it
             int by = Pm.uid(pkg);
             if (Sys.who() != by) { int[] r = new int[1]; Atm t = Atm.get(); Thread was = t.sender; t.sender = Thread.currentThread(); try { Far.as(by, () -> r[0] = fire(rc, fill, to, req, who, mask, vals, opts)); } finally { t.sender = was; } return r[0]; }
             Am am = get();
             // one that works once is used up now, not when it has arrived: somebody else may send it meanwhile
-            synchronized (am.pend) { if (dead) return -96; if ((flags & PendingIntent.FLAG_ONE_SHOT) != 0) { dead = true; am.pend.remove(this); } }
+            if (take() == null) return -96;
             Intent i = new Intent(is[is.length - 1]);
             if (fill != null && (flags & PendingIntent.FLAG_IMMUTABLE) == 0) i.fillIn(fill, 0);
             switch (type) {

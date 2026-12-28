@@ -34,6 +34,8 @@ fn font(vm: &mut Vm, d: &'static [u8], ttc: usize, path: &str, w: Option<u16>, i
     let mut f = Font::open(d, ttc, path, vm.ext.fw.font_id)?;
     if let Some(w) = w { f.weight = w; }
     if let Some(i) = it { f.italic = i; }
+    // (the second is what Android calls it: the storage has the one of this computer under that name)
+    if matches!(path, "emoji" | "/system/fonts/NotoColorEmoji.ttf") && !f.emoji() { return None; }
     let f = Rc::new(f);
     vm.ext.fw.fonts.push((key, f.clone()));
     Some(f)
@@ -123,7 +125,7 @@ fn metrics(vm: &mut Vm, p: &Paint) -> (f32, f32, f32, f32, f32) {
 }
 fn inked(r: &Run, p: &Paint) -> Rect {
     let mut b = Rect::new(0., 0., 0., 0.);
-    for g in &r.gs { let mut o = r.fonts[g.f()].0.outline(g.g); if o.p.is_empty() { continue; } o.transform(&Matrix::translate(g.x, g.y() * p.size).mul(&Matrix::scale(p.size * p.sx, p.size))); b = b.union(&o.bounds()); }
+    for g in &r.gs { let f = &r.fonts[g.f()].0; if let Some(q) = f.frame(g.g) { b = b.union(&Matrix::translate(g.x, 0.).mul(&Matrix::scale(p.size * p.sx, p.size)).map_rect(&q)); continue; } let mut o = f.outline(g.g); if o.p.is_empty() { continue; } o.transform(&Matrix::translate(g.x, g.y() * p.size).mul(&Matrix::scale(p.size * p.sx, p.size))); b = b.union(&o.bounds()); }
     b
 }
 fn bounds(r: &Run, p: &Paint) -> IRect { let b = inked(r, p); if b.empty() { IRect::default() } else { IRect::of(&b) } }
@@ -293,7 +295,7 @@ pub fn register(n: &mut Nats) {
     // instance methods: `this` comes first
     n.n("nGetTextRunCursor(JLjava/lang/String;IIIII)I", |vm, a| { let s = vm.str_to16(a.r(3)); cursor(vm, a.j(1), &s, a.u(4) as usize, a.u(5) as usize, a.i(6) == 1, a.i(7), a.i(8)) });
     n.n("nGetTextRunCursor(J[CIIIII)I", |vm, a| { let s = chars(vm, a.r(3)); cursor(vm, a.j(1), s, a.u(4) as usize, (a.i(4) + a.i(5)) as usize, a.i(6) == 1, a.i(7), a.i(8)) });
-    n.n("nHasGlyph", |vm, a| { let s = vm.str_to16(a.r(3)); if s[..] == [32] || s[..] == [0xa0] { return Ok(1); } let r = shape(vm, &s, &pt(a.j(0)).p, None); Ok((r.gs.len() == 1 && r.gs[0].g != 0) as u64) });
+    n.n("nHasGlyph", |vm, a| { let s = vm.str_to16(a.r(3)); if s[..] == [32] || s[..] == [0xa0] { return Ok(1); } let r = shape(vm, &s, &pt(a.j(0)).p, None); Ok((r.gs.len() == 1 && r.gs[0].g != 0 && !(s.contains(&0xfe0e) && r.fonts[r.gs[0].f()].0.is_color())) as u64) });
     fn tpath(vm: &mut Vm, p: i64, flags: i32, t: &[u16], x: f32, y: f32, out: i64) { let q = pt(p).p.clone(); let r = shape_as(vm, t, 0..t.len(), &q, None, way(flags)); let x = match q.align { 1 => x - r.width / 2., 2 => x - r.width, _ => x }; let mut o = Path::default(); for g in &r.gs { o.add(&r.fonts[g.f()].0.outline(g.g), &Matrix::translate(x + g.x, y + g.y() * q.size).mul(&Matrix([q.size * q.sx, q.skew * -q.size, 0., 0., q.size, 0., 0., 0., 1.]))); } *path(out) = o; }
     n.n("nGetTextPath(JILjava/lang/String;IIFFJ)V", |vm, a| { let s = vm.str_to16(a.r(3)); tpath(vm, a.j(0), a.i(2), &s[a.u(4) as usize..a.u(5) as usize], a.f(6), a.f(7), a.j(8)); Ok(0) });
     n.n("nGetTextPath(JI[CIIFFJ)V", |vm, a| { let s = chars(vm, a.r(3)); let o = a.u(4) as usize; tpath(vm, a.j(0), a.i(2), &s[o..o + a.u(5) as usize], a.f(6), a.f(7), a.j(8)); Ok(0) });

@@ -1286,6 +1286,27 @@ Bluetooth mati, atau komputer ini tidak punya.
 macOS does not let Tinydroid use Bluetooth. That can be changed in System Settings, Privacy and Security, Bluetooth.
 macOS tidak mengizinkan Tinydroid memakai Bluetooth. Itu bisa diubah di Pengaturan Sistem, Privasi dan Keamanan, Bluetooth.
 
+New notification
+Notifikasi baru
+
+Notifications
+Notifikasi
+
+Notifications on the desktop
+Notifikasi di desktop
+
+Notifications of apps also appear among those of this computer. A click on one opens its app here.
+Notifikasi aplikasi juga muncul di antara notifikasi komputer ini. Klik salah satunya untuk membuka aplikasinya di sini.
+
+Turn off notifications
+Matikan notifikasi
+
+Turn on notifications
+Nyalakan notifikasi
+
+macOS does not let Tinydroid show the notifications of apps. That can be changed in System Settings, Notifications.
+macOS tidak mengizinkan Tinydroid menampilkan notifikasi aplikasi. Ini bisa diubah di Pengaturan Sistem, Notifikasi.
+
 macOS does not let Tinydroid know the location. That can be changed in System Settings, Privacy and Security, Location Services.
 macOS tidak mengizinkan Tinydroid mengetahui lokasi. Itu bisa diubah di Pengaturan Sistem, Privasi dan Keamanan, Layanan Lokasi.
 

@@ -84,7 +84,8 @@ impl Plan {
             (l.unwrap_or(0), Some(n))
         };
         let ((gs, name), (gp, _)) = (find(t.subst), find(t.place));
-        let kind = kind(s, name);
+        // a font of Apple's does itself what the rules of a script want
+        let kind = if f.morx != 0 { Kind::Plain } else { kind(s, name) };
         let mut m = Maker { wants: vec![], then: vec![] };
         m.add(b"rvrn", true, true, true, false);
         m.pause(Then::Nothing);
@@ -215,11 +216,12 @@ pub fn shape(f: &Font, c: &[(u32, u32)], s: &Script, lang: u8, back: bool, user:
         for l in &st.looks { w.run(*l, false); }
         match st.then { Then::Nothing => {} Then::Clear => for g in &mut w.v { g.syl = 0; }, t => after(&plan, &mut w, t) }
     }
+    if f.morx != 0 { super::apple::run(f, &mut w.v, back_now); }
     // widths, and then positions
     w.p = w.v.iter().map(|g| { let a = (f.advance(g.g) * f.upem).round() as i32; Place { adv: a, base: a, ..Default::default() } }).collect();
     let early = matches!(plan.kind, Kind::Burmese | Kind::All);
     let late = matches!(plan.kind, Kind::Plain | Kind::Arabic | Kind::Hebrew | Kind::Thai);
-    let shift = plan.place.is_empty() && !back_now;
+    let shift = plan.place.is_empty() && !back_now && f.morx == 0;
     let flat = |w: &mut Work| for i in 0..w.v.len() { if w.v[i].is(MARK) { let q = &mut w.p[i]; if shift { q.x -= q.adv; } q.adv = 0; q.base = 0; } };
     if early { flat(&mut w); }
     for l in &plan.place { w.run(*l, true); }
@@ -227,7 +229,7 @@ pub fn shape(f: &Font, c: &[(u32, u32)], s: &Script, lang: u8, back: bool, user:
     if late { flat(&mut w); }
     for (g, q) in w.v.iter().zip(&mut w.p) { if g.unseen() { (q.adv, q.base, q.x, q.y) = (0, 0, 0, 0); } }
     w.settle();
-    if !plan.marks && matches!(plan.kind, Kind::Plain | Kind::Arabic | Kind::Hebrew) { over(f, &mut w); }
+    if !plan.marks && f.morx == 0 && matches!(plan.kind, Kind::Plain | Kind::Arabic | Kind::Hebrew) { over(f, &mut w); }
     let mut o: Vec<Shaped> = w.v.iter().zip(&w.p).map(|(g, q)| Shaped { g: if g.unseen() { u16::MAX } else { g.g }, cl: g.cl, adv: q.adv, base: q.base, x: q.x, y: q.y }).collect();
     if back_now { o.reverse(); }
     o

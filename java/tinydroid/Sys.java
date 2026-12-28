@@ -102,7 +102,8 @@ public final class Sys {
     /** Have these APKs (a:b:c) no native libraries, or some for our processor? */
     static native boolean fits(String apks);
     static native void loader(ClassLoader l);
-    /** Takes the live objects out of a parcel, so that its bytes can go to a file; null if there are open files in it. unseal puts others in their places. */
-    static native Object[] seal(android.os.Parcel p);
+    /** Takes the live objects out of a parcel, so that its bytes can go to a file; null if there are open files in it, or bitmaps that nobody wants. With `pictures` these are among the objects as byte[]. unseal puts all of
+     *  them, or others, in their places. */
+    static native Object[] seal(android.os.Parcel p, boolean pictures);
     static native void unseal(android.os.Parcel p, Object[] live);
 }

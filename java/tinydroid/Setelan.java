@@ -61,6 +61,14 @@ public final class Setelan {
     /** May microG, if somebody has installed it, stand in for Google's Play services? (Micro) */
     public static boolean microg() { return get("microg", "0").equals("1"); }
     public static void microg(boolean on) { put("microg", on ? "1" : null); }
+    /** Do notifications of apps appear on the desktop of the computer, too? (Notes) */
+    public static boolean desktop() { return !get("desktop", "1").equals("0"); }
+    public static void desktop(boolean on) { put("desktop", on ? null : "0"); Notes.desktop(); }
+    /** Is there such a desktop? */
+    public static boolean desk() { return Notes.desk(); }
+    /** May this app have notifications at all? */
+    public static boolean says(String pkg) { return Notes.may(pkg); }
+    public static void says(String pkg, boolean on) { Notes.may(pkg, on); }
     /** From the host: the other one of on and off */
     static void meter(String s) { meter(!meter()); }
 
