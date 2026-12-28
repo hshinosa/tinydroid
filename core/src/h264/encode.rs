@@ -17,11 +17,11 @@ pub struct Setup {
     /// keep close to the bit rate all the time, not only in the long run
     pub steady: bool,
     pub full: bool, pub bt709: bool,
+    /// the parameter sets are in front of each picture that starts the stream anew
+    pub sets: bool,
 }
 /// What a bit costs, in the unit of `sad` and `satd`: about 0.85 * 2^((qp - 12) / 6) under a root
 const PRICE: [u32; 52] = [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 4, 4, 4, 5, 6, 6, 7, 8, 9, 10, 11, 13, 14, 16, 18, 20, 23, 25, 29, 32, 36, 40, 45, 51, 57, 64, 72, 81, 91];
-/// With coarser steps than this the way back needs 32 bits.
-const COARSE: usize = 40;
 /// So far may a block stick out of the picture that it comes from
 const OUT: i32 = 24;
 type Mv = [i16; 2];
@@ -142,7 +142,7 @@ impl Encoder {
         while !self.work(usize::MAX) {}
         if self.run > 0 { self.b.ue(self.run); }
         self.out.clear();
-        if self.key { for s in self.sets() { self.out.extend(s); } }
+        if self.key && self.set.sets { for s in self.sets() { self.out.extend(s); } }
         self.b.unit(if self.key { 0x65 } else { 0x61 }, &mut self.out);
         std::mem::swap(&mut self.old, &mut self.p.f);
         self.known = true;
@@ -176,9 +176,9 @@ impl Encoder {
             let n = satd::<16>(At { d: &self.src.px, o, st }, At { d: &self.p.f.px, o, st }, 16) + price * [3, 3, 1, 5][m as usize];
             if n < best.0 { best = (n, m); }
         }
-        // block by block, which needs many more bits to say how
+        // block by block, which needs many more bits to say how; it does not save half of all
         let mut modes = [2i8; 16];
-        let four = best.0 > 24 * price && self.four(mb, best.0.min(limit), &mut modes);
+        let four = best.0 > 24 * price && best.0 / 3 * 2 < limit && self.four(mb, best.0.min(limit), &mut modes);
         if !four && best.0 >= limit { swap_top(&mut self.p, x, y); return false; }
         if !four { modes = [2; 16]; intra16(&mut self.p.f.px, o, st, best.1, av.0, av.1); self.sixteen(mb); }
         // chroma
@@ -243,14 +243,12 @@ impl Encoder {
             let q = o + by * 4 * st + bx * 4;
             let e = edges::<4>(&self.p.f.px, q, st, w);
             let g = self.guess(mb, modes, bx, by);
-            let src: [[u8; 4]; 4] = std::array::from_fn(|y| *row::<4>(&self.src.px, q + y * st));
-            let mut t = [[[0u8; 4]; 4]; 10];
-            let mut make = |m: i8| directional::<4>(t[m as usize].as_flattened_mut(), 0, 4, m, &e, (w.0, w.1));
+            let src: Small = std::array::from_fn(|y| *row::<4>(&self.src.px, q + y * st));
+            let t = ways(&e, (w.0, w.1));
             let mut best = (u32::MAX, 2);
             // those that look at samples which are not there are not allowed
-            let ways: &[i8] = match (w.0, w.1, w.2) { (true, true, true) => &[2, 0, 1, 3, 4, 5, 6, 7, 8, 8], (_, true, _) if !w.0 => &[2, 0, 3, 7], (true, true, _) => &[2, 0, 1, 3, 7, 8], (true, _, _) => &[2, 1, 8, 8], _ => &[2, 2] };
-            for m in ways { make(*m); }
-            for m in ways.chunks_exact(2) {
+            let some: &[i8] = match (w.0, w.1, w.2) { (true, true, true) => &[2, 0, 1, 3, 4, 5, 6, 7, 8, 8], (true, true, _) => &[2, 0, 1, 3, 7, 8], (_, true, _) => &[2, 0, 3, 7], (true, _, _) => &[2, 1, 8, 8], _ => &[2, 2] };
+            for m in some.chunks_exact(2) {
                 let n = pair(&src, &t[m[0] as usize], &t[m[1] as usize]);
                 for i in 0..2 { let n = n[i] + if m[i] == g { price } else { 4 * price }; if n < best.0 { best = (n, m[i]); } }
             }
@@ -265,7 +263,7 @@ impl Encoder {
                 self.l.on |= 1 << (by * 4 + bx);
                 self.l.y[by * 4 + bx] = c;
                 worth(&mut c, s);
-                back(&mut b, 0, 8, [&c, &[0; 16]], self.want > COARSE);
+                back(&mut b, 0, 8, [&c, &[0; 16]], self.want > COARSEST);
                 for y in 0..4 { self.p.f.px[q + y * st..][..4].copy_from_slice(&b[y * 8..][..4]); }
             }
         }
@@ -301,7 +299,7 @@ impl Encoder {
         for k in (0..16).step_by(2) {
             if l.on >> k & 3 == 0 && dc[k] | dc[k + 1] == 0 { continue; }
             let c = [0, 1].map(|i| { let mut c = if l.on >> (k + i) & 1 != 0 { l.y[k + i] } else { [0; 16] }; worth(&mut c, s); c[0] = dc[k + i] as i16; c });
-            back(&mut self.p.f.px, o + k / 4 * 4 * st + k % 4 * 4, st, [&c[0], &c[1]], self.want > COARSE);
+            back(&mut self.p.f.px, o + k / 4 * 4 * st + k % 4 * 4, st, [&c[0], &c[1]], self.want > COARSEST);
         }
         if l.on != 0 { for k in 0..16 { if l.on >> k & 1 == 0 { l.y[k] = [0; 16]; } } }
     }
@@ -340,7 +338,7 @@ impl Encoder {
             for k in [0, 2] {
                 if on[c] >> k & 3 == 0 && dcs[c][k] | dcs[c][k + 1] == 0 { continue; }
                 let b = [0, 1].map(|i| { let mut b = l.c[c][k + i]; worth(&mut b, s); b[0] = dcs[c][k + i] as i16; b });
-                back(&mut self.p.f.px, o + k * 2 * st, st, [&b[0], &b[1]], qp > COARSE);
+                back(&mut self.p.f.px, o + k * 2 * st, st, [&b[0], &b[1]], qp > COARSEST);
             }
         }
     }
@@ -416,7 +414,7 @@ impl Encoder {
         for k in (0..16).step_by(2) {
             if l.on >> k & 3 == 0 { continue; }
             let c = [0, 1].map(|i| if l.on >> (k + i) & 1 != 0 { let mut c = l.y[k + i]; worth(&mut c, s); c } else { [0; 16] });
-            back(&mut self.p.f.px, o + k / 4 * 4 * st + k % 4 * 4, st, [&c[0], &c[1]], self.want > COARSE);
+            back(&mut self.p.f.px, o + k / 4 * 4 * st + k % 4 * 4, st, [&c[0], &c[1]], self.want > COARSEST);
         }
     }
     fn skip(&mut self, mb: &Mb, v: Mv) {
@@ -452,8 +450,12 @@ impl Encoder {
         let mut best = view.refine::<16>(mvp, whole.0);
         let mut parts = [best.0; 4];
         let mut shape = 0;
+        // if this leaves nothing to write, nothing else can be better
+        self.fetch(mb, 0, 0, 0, 4, 4, best.0);
+        let mut left = self.rest(mb);
+        let mut there = true;
         // in quarters, and in halves if two of them agree
-        if best.1 > 40 * price {
+        if left && best.1 > 100 * price {
             let mut cost = 9 * price;
             let mut got = [[0i16; 2]; 4];
             set(&mut self.p, mb, 0, 0, 0, 4, 4, 0, 0, best.0);
@@ -471,11 +473,12 @@ impl Encoder {
                 if cost >= best.1 { break; }
                 set(&mut self.p, mb, 0, bx * 2, by * 2, 2, 2, 0, 0, v.0);
             }
-            if cost < best.1 { best.1 = cost; parts = got; shape = if got[0] == got[1] && got[2] == got[3] { 1 } else if got[0] == got[2] && got[1] == got[3] { 2 } else { 3 }; if got == [got[0]; 4] { shape = 0; } }
+            if cost < best.1 { there = false; best.1 = cost; parts = got; shape = if got[0] == got[1] && got[2] == got[3] { 1 } else if got[0] == got[2] && got[1] == got[3] { 2 } else { 3 }; if got == [got[0]; 4] { shape = 0; } }
         }
         // something new came into the picture
-        if best.1 > 48 * price {
+        if left && best.1 > 120 * price {
             no_motion(&mut self.p, mb);
+            there = false;
             if self.intra(mb, best.1) { self.mvs[mb.m] = [0; 2]; return; }
         }
         // write it, with the vectors as differences from what a decoder expects
@@ -488,10 +491,11 @@ impl Encoder {
             let v = parts[k];
             diff[i] = [v[0] as i32 - p[0] as i32, v[1] as i32 - p[1] as i32];
             set(&mut self.p, mb, 0, bx, by, w, h, 0, 0, v);
-            for c in 0..3 { self.fetch(mb, c, bx, by, w, h, v); }
+            for c in there as usize..3 { self.fetch(mb, c, bx, by, w, h, v); }
         }
         self.mvs[mb.m] = parts[0];
-        if self.rest(mb) { self.add(mb); }
+        if !there { left = self.rest(mb); }
+        if left { self.add(mb); }
         self.chroma(mb, true);
         let l = &self.l;
         let mut cbp = l.chroma << 4;
@@ -544,7 +548,7 @@ impl View<'_> {
             if n < best.1 { best = (v, n); }
         }
         let ring = |best: &mut ([i32; 2], u32), r: &[[i32; 2]]| { let c = best.0; for d in r { let v = [c[0] + d[0], c[1] + d[1]]; if inside(v) != v { continue; } let n = cost(v); if n < best.1 { *best = (v, n); } } best.0 != c };
-        if best.1 > 2 * W as u32 * self.price { for _ in 0..12 { if !ring(&mut best, &[[-2, 0], [2, 0], [-1, -2], [1, -2], [-1, 2], [1, 2]]) { break; } } }
+        if best.1 > 2 * W as u32 * self.price && W == 16 { for _ in 0..12 { if !ring(&mut best, &[[-2, 0], [2, 0], [-1, -2], [1, -2], [-1, 2], [1, 2]]) { break; } } }
         for _ in 0..2 { if !ring(&mut best, &[[0, -1], [0, 1], [-1, 0], [1, 0]]) { break; } }
         best
     }
@@ -584,5 +588,81 @@ impl View<'_> {
         let mut best = ([0; 2], cost([0; 2]));
         for step in [2, 1] { let c = best.0; for d in [[0, -step], [0, step], [-step, 0], [step, 0]] { let d = [c[0] + d[0], c[1] + d[1]]; let n = cost(d); if n < best.1 { best = (d, n); } } }
         ([(v[0] * 4 + best.0[0]) as i16, (v[1] * 4 + best.0[1]) as i16], best.1)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn setup(w: usize, h: usize, rate: u32) -> Setup { Setup { w, h, rate, fps: 30., gap: 0, steady: false, full: false, bt709: false, sets: true } }
+    /// A picture with a bit of everything: a slope, stripes, a square that moves, and something like chance in a corner
+    fn draw(e: &mut Encoder, t: usize, w: usize, h: usize) {
+        for (c, (d, st)) in e.source().into_iter().enumerate() {
+            let k = (c > 0) as usize;
+            for y in 0..h >> k { for x in 0..w >> k {
+                let (x, y) = (x << k, y << k);
+                let mut v = x + y / 2 + c * 30;
+                if y > h / 2 && x / 8 % 2 == 0 { v += 60; }
+                if (t * 3..t * 3 + 24).contains(&x) && (20..44).contains(&y) { v = 200 - c * 40; }
+                if x > w - 24 && y > h - 24 { v = (x * 7919 + y * 104729 + t * 1299709 >> 3) & 255; }
+                d[(y >> k) * st + (x >> k)] = v.min(255) as u8;
+            } }
+        }
+    }
+    fn sum(d: &[u8]) -> u32 { d.iter().fold(0x811c9dc5, |h, b| (h ^ *b as u32).wrapping_mul(0x01000193)) }
+    #[test]
+    fn a_decoder_sees_what_the_encoder_thinks() {
+        // sizes that are no whole macroblocks, too, down to the smallest one
+        for (w, h, rate) in [(98, 66, 200_000), (16, 16, 20_000), (64, 64, 3_000_000), (176, 144, 10_000)] {
+            let mut e = Encoder::new(setup(w, h, rate)).unwrap();
+            let mut d = Decoder::new();
+            for t in 0..12 {
+                draw(&mut e, t, w, h);
+                e.begin(t as i64 * 33333, t == 7);
+                while !e.work(5) {}
+                let (o, key) = e.finish();
+                assert_eq!(key, t == 0 || t == 7);
+                d.push(&o, t as i64);
+                let f = d.frame().expect("a picture for each");
+                f.look();
+                assert_eq!((f.crop, f.key, f.full, f.bt709, f.pts), ([0, 0, w, h], key, false, false, t as i64));
+                assert!(f.px[..] == e.result().px[..], "{w}x{h}: picture {t} is another one");
+            }
+            assert_eq!(d.bad(), 0);
+        }
+    }
+    #[test]
+    fn it_writes_the_same_everywhere() {
+        // what tests/avcenc.sh has found right: processors with and without vectors have to agree
+        let mut e = Encoder::new(setup(98, 66, 200_000)).unwrap();
+        let mut o = vec![];
+        for t in 0..12 { draw(&mut e, t, 98, 66); e.begin(t as i64 * 33333, false); o.extend(e.finish().0); }
+        assert_eq!((o.len(), sum(&o)), (12742, 3053377417));
+    }
+    #[test]
+    fn it_keeps_to_its_rate() {
+        // from easy to something that is another picture every time
+        for steady in [false, true] {
+            let (w, h) = (320, 240);
+            let mut e = Encoder::new(Setup { steady, ..setup(w, h, 500_000) }).unwrap();
+            let mut n = vec![];
+            for t in 0..120 {
+                if t < 40 { draw(&mut e, t, w, h); } else { for (d, _) in e.source() { for (i, d) in d.iter_mut().enumerate() { *d = 128 + (((i % 320 / 4 + i / 320 / 4 * 80 + t * 777).wrapping_mul(2654435761) >> 20) & 31) as u8; } } }
+                if t == 80 { e.at_rate(1_000_000); }
+                e.begin(t as i64 * 33333, false);
+                n.push(e.finish().0.len() * 8);
+            }
+            let of = |r: std::ops::Range<usize>| n[r.clone()].iter().sum::<usize>() * 30 / r.len() / 1000;
+            assert!((250..650).contains(&of(0..80)), "{} kbit/s", of(0..80));
+            assert!((800..1250).contains(&of(90..120)), "{} kbit/s", of(90..120));
+            // no picture may stop everything
+            let most = *n.iter().max().unwrap();
+            assert!(most < if steady { 400_000 } else { 700_000 }, "a picture of {most} bits");
+        }
+    }
+    #[test]
+    fn what_cannot_be_is_refused() {
+        for (w, h) in [(0, 0), (15, 16), (33, 32), (32, 5000)] { assert!(Encoder::new(setup(w, h, 1000)).is_none()); }
+        assert_eq!([(176, 144), (1280, 720), (1920, 1080)].map(|(w, h)| Encoder::new(setup(w, h, 2_000_000)).unwrap().level), [20, 31, 40]);
     }
 }

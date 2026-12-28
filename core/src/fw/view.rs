@@ -643,8 +643,9 @@ pub fn queue_at(vm: &mut Vm, s: &SurfRc, b: Rc<Bmp>, stamp: i64) {
     vm.hurry(-8);
     if let Some(f) = &b.yuv { f.look(); }
     let now = vm.host.now();
-    let reader = { let mut m = s.borrow_mut(); m.stamp = stamp; m.frames += 1; m.line.as_mut().map(|l| { l.add(b.clone(), stamp); l.weak }) };
-    if let Some(w) = reader { return tell(vm, w, "Landroid/media/ImageReader;", "postEventFromNative(Ljava/lang/Object;)V", "mListenerHandler"); }
+    let reader = { let mut m = s.borrow_mut(); m.stamp = stamp; m.frames += 1; m.line.as_mut().map(|l| { l.add(b.clone(), stamp); (l.weak, l.waits) }) };
+    if let Some((0, t)) = reader { return super::film::wake(vm, t); }
+    if let Some((w, _)) = reader { return tell(vm, w, "Landroid/media/ImageReader;", "postEventFromNative(Ljava/lang/Object;)V", "mListenerHandler"); }
     let st = { let mut m = s.borrow_mut(); m.c = Content::Buf(b); m.dirty = true; m.at = now; if m.st != 0 { vm.ext.fw.pictures += 1; } if m.w == 0 { if let Content::Buf(b) = &m.c { let (w, h) = (b.w, b.h); m.w = w; m.h = h; } } m.st };
     if st != 0 { tell(vm, st, "Landroid/graphics/SurfaceTexture;", "postEventFromNative(Ljava/lang/ref/WeakReference;)V", "mOnFrameAvailableHandler"); } else { rt_schedule(vm); }
 }

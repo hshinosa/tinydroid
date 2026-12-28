@@ -85,9 +85,34 @@ pub fn satd<const W: usize>(a: At, b: At, h: usize) -> u32 {
 }
 /// The same for two blocks of 4x4 at once, compared with `s`
 #[inline(always)]
-pub fn pair(s: &[[u8; 4]; 4], a: &[[u8; 4]; 4], b: &[[u8; 4]; 4]) -> [u32; 2] {
+pub fn pair(s: &Small, a: &Small, b: &Small) -> [u32; 2] {
     let two = |a: [u8; 4], b: [u8; 4]| V::from(((u32::from_le_bytes(b) as u64) << 32 | u32::from_le_bytes(a) as u64).to_le_bytes());
     waves(std::array::from_fn(|k| two(s[k], s[k]) - two(a[k], b[k]))).sums().map(|v| v as u32)
+}
+
+pub type Small = [[u8; 4]; 4];
+/// All nine ways to make a 4x4 block from its `edges`, as `directional` does them one by one. Most of them are pieces of the same few lines.
+pub fn ways(e: &[i32; 28], avail: (bool, bool)) -> [Small; 9] {
+    const C: usize = 5;
+    let (mut a, mut f, mut s) = ([0u8; 16], [0u8; 16], [0u8; 16]);
+    for i in 0..16 { s[i] = e[i] as u8; a[i] = ((e[i] + e[i + 1] + 1) >> 1) as u8; }
+    for i in 1..16 { f[i] = ((e[i - 1] + 2 * e[i] + e[i + 1] + 2) >> 2) as u8; }
+    let four = |t: &[u8; 16], i: usize| *row::<4>(t, i);
+    let mut dc = [[0; 4]; 4];
+    directional::<4>(dc.as_flattened_mut(), 0, 4, 2, e, avail);
+    let down = [a[C - 4], f[C - 3], a[C - 3], f[C - 2], a[C - 2], f[C - 1], a[C - 1], f[C], f[C + 1], f[C + 2], 0, 0, 0, 0, 0, 0];
+    let up = [a[C - 2], f[C - 2], a[C - 3], f[C - 3], a[C - 4], f[C - 4], s[1], s[1], s[1], s[1], 0, 0, 0, 0, 0, 0];
+    [
+        [four(&s, C + 1); 4],
+        [4, 3, 2, 1].map(|i| [s[i]; 4]),
+        dc,
+        [2, 3, 4, 5].map(|i| four(&f, C + i)),
+        [0, 1, 2, 3].map(|i| four(&f, C - i)),
+        [four(&a, C), four(&f, C), [f[C - 1], a[C], a[C + 1], a[C + 2]], [f[C - 2], f[C], f[C + 1], f[C + 2]]],
+        [6, 4, 2, 0].map(|i| four(&down, i)),
+        [four(&a, C + 1), four(&f, C + 2), four(&a, C + 2), four(&f, C + 3)],
+        [0, 2, 4, 6].map(|i| four(&up, i)),
+    ]
 }
 
 // ---- transform ----
@@ -153,6 +178,8 @@ pub fn round_dc(v: i32, s: &Step, inter: bool) -> i32 { let n = ((v.abs() as i64
 /// Levels become coefficients again.
 #[inline(always)]
 pub fn worth(c: &mut Co, s: &Step) { let (v, w) = (halves(c), halves(&s.worth)); keep([v[0] * w[0], v[1] * w[1]], c); }
+/// With coarser steps than this the way back needs 32 bits.
+pub const COARSEST: usize = 40;
 /// Add what two blocks side by side contain. With coarse steps the numbers on the way may need more than 16 bits.
 #[inline(always)]
 pub fn back(d: &mut [u8], o: usize, st: usize, c: [&Co; 2], coarse: bool) {
@@ -175,4 +202,46 @@ pub fn between<const W: usize>(a: At, b: At, h: usize) -> Block {
         for x in 0..W { d[x] = ((r[x] as u16 + q[x] as u16 + 1) >> 1) as u8; }
     }
     t
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    /// Numbers that look like chance, always the same ones
+    fn noise(n: usize, mut s: u32) -> Vec<u8> { (0..n).map(|_| { s = s.wrapping_mul(1664525).wrapping_add(1013904223); (s >> 24) as u8 }).collect() }
+    #[test]
+    fn all_ways_at_once_are_as_one_by_one() {
+        for k in 0..50 {
+            let d = noise(256, k);
+            let e = edges::<4>(&d, 5 * 16 + 5, 16, (true, true, true, k % 2 == 0));
+            let all = ways(&e, (true, true));
+            for m in 0..9 { let mut t = [[0; 4]; 4]; directional::<4>(t.as_flattened_mut(), 0, 4, m as i8, &e, (true, true)); assert_eq!(all[m], t, "mode {m}"); }
+        }
+    }
+    #[test]
+    fn the_way_back_is_that_of_the_decoder() {
+        for q in 12..=COARSEST {
+            let (a, b) = (noise(32, q as u32), noise(32, 99 + q as u32));
+            let mut c = forward(At { d: &a, o: 0, st: 8 }, At { d: &b, o: 0, st: 8 });
+            let mut o = [b.clone(), b.clone()];
+            for c in &mut c { round(c, &STEPS[q], q & 1 == 0); worth(c, &STEPS[q]); }
+            for (i, o) in o.iter_mut().enumerate() { back(o, 0, 8, [&c[0], &c[1]], i == 0); }
+            assert_eq!(o[0], o[1]);
+            // and near the picture that it is made of: no sample is off by more than a few steps
+            let far = o[0].iter().zip(&a).map(|(x, y)| x.abs_diff(*y) as f32).sum::<f32>() / 32.;
+            assert!(far < 0.7 * 2f32.powf(q as f32 / 6.), "{q}: {far}");
+        }
+    }
+    #[test]
+    fn differences_are_measured_as_written_in_books() {
+        let (a, b) = (noise(256, 1), noise(256, 2));
+        let (x, y) = (At { d: &a, o: 0, st: 16 }, At { d: &b, o: 0, st: 16 });
+        assert_eq!(sad::<16>(x, y, 16), a.iter().zip(&b).map(|(a, b)| a.abs_diff(*b) as u32).sum::<u32>());
+        let mut n = 0;
+        for k in 0..16 {
+            let d: Vec<i32> = (0..16).map(|i| { let o = k / 4 * 64 + k % 4 * 4 + i / 4 * 16 + i % 4; a[o] as i32 - b[o] as i32 }).collect();
+            for u in 0..4usize { for v in 0..4usize { let mut s = 0; for i in 0..16usize { let sign = ((i % 4 & u).count_ones() + (i / 4 & v).count_ones()) & 1; s += if sign == 1 { -d[i] } else { d[i] }; } n += s.unsigned_abs(); } }
+        }
+        assert_eq!(satd::<16>(x, y, 16), n / 2);
+    }
 }

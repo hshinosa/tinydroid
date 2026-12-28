@@ -178,8 +178,8 @@ impl std::ops::Sub for V { type Output = V; #[inline(always)] fn sub(self, o: V)
 impl std::ops::Mul for V { type Output = V; #[inline(always)] fn mul(self, o: V) -> V { V(std::array::from_fn(|i| self.0[i].wrapping_mul(o.0[i]))) } }
 impl V {
     /// Samples; of a block that is less than 8 wide only those that it has
-    #[inline(always)] pub(super) fn load<const W: usize>(s: &[u8], o: usize) -> V { let mut t = [0; 8]; let n = W.min(8); t[..n].copy_from_slice(&s[o..o + n]); V::from(t) }
-    #[inline(always)] pub(super) fn store<const W: usize>(self, d: &mut Out, x: usize, y: usize) { let n = W.min(8); let o = d.o + y * d.st + x; d.d[o..o + n].copy_from_slice(&self.bytes()[..n]); }
+    #[inline(always)] pub(super) fn load<const W: usize>(s: &[u8], o: usize) -> V { if W >= 8 { return V::from(*row::<8>(s, o)); } let mut t = [0; 8]; let n = W.min(8); t[..n].copy_from_slice(&s[o..o + n]); V::from(t) }
+    #[inline(always)] pub(super) fn store<const W: usize>(self, d: &mut Out, x: usize, y: usize) { let n = W.min(8); let o = d.o + y * d.st + x; if W >= 8 { *<&mut [u8; 8]>::try_from(&mut d.d[o..o + 8]).unwrap() = self.bytes(); return; } d.d[o..o + n].copy_from_slice(&self.bytes()[..n]); }
 }
 
 // ---- interpolation ----

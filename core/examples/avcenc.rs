@@ -10,7 +10,7 @@ fn main() {
     let num = |n: &str, d: f32| get(n).map_or(d, |v| v.parse().unwrap());
     let fps = num("fps=", 30.);
     let d = std::fs::read(&a[0]).unwrap();
-    let mut e = Encoder::new(Setup { w, h, rate, fps, gap: num("gap=", 0.) as u32, steady: a.iter().any(|v| v == "cbr"), full: false, bt709: false }).unwrap();
+    let mut e = Encoder::new(Setup { w, h, rate, fps, gap: num("gap=", 0.) as u32, steady: a.iter().any(|v| v == "cbr"), full: false, bt709: false, sets: true }).unwrap();
     let mut out = std::fs::File::create(&a[4]).unwrap();
     let mut pic = a.get(5).filter(|n| n.ends_with(".yuv")).map(|n| std::io::BufWriter::new(std::fs::File::create(n).unwrap()));
     let (mut time, mut n, mut bytes, mut worst, mut most) = (0., 0, 0, 0f64, 0);

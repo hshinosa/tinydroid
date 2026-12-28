@@ -8,6 +8,7 @@ pub mod codec;
 pub mod decoder;
 pub mod device;
 pub mod effects;
+pub mod film;
 pub mod gl;
 pub mod glmath;
 pub mod media;
@@ -113,6 +114,7 @@ pub fn register(n: &mut Nats) {
     audio::register(n);
     tunes::register(n);
     codec::register(n);
+    film::register(n);
     script::register(n);
     effects::register(n);
     crate::a64::mediandk::register(n);
