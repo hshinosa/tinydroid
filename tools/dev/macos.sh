@@ -1,5 +1,5 @@
 #!/bin/bash
-# macos.sh <out.tar.xz>: the program for Intel Macs, built on Linux, with the image. NOBODY HAS RUN IT ON A MAC YET. For whoever wants to be the first; everybody else takes tools/mac.sh.
+# macos.sh <out.tar.xz>: the program for Intel Macs, built on Linux, with the image. tools/mac.sh --package <it> starts it on the Mac. It has run on one, by tests/macos.sh.
 # Zig brings what the linker has to know about macOS: pip install --require-hashes -r tools/dev/zig.txt, and rustup target add x86_64-apple-darwin
 set -e
 O=$(realpath -m "${1:?where to?}"); cd "$(dirname "$0")/../.."; [ -f image/system/framework/tinydroid.dex ] || bash tools/dev/java.sh

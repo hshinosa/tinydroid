@@ -39,7 +39,8 @@ class Teks {
             // a sign on a letter, a family, two flags, one end of a line, a syllable in three parts
             eq(cuts(c, "e\u0301👨‍👩‍👧🇮🇩🇲🇾\r\n\u1112\u1161\u11abz"), Arrays.asList(2, 10, 14, 18, 20, 23, 24));
             TextPaint p = new TextPaint(); p.setTextSize(20);
-            eq(p.getTextRunCursor("a👍🏽b", 0, 6, false, 1, Paint.CURSOR_AFTER), 5); eq(p.getOffsetForAdvance("nnnn", 0, 4, 0, 4, false, wide(p, "nn") + 1), 2);
+            // (without a font that has them it is two)
+            if (p.hasGlyph("👍")) eq(p.getTextRunCursor("a👍🏽b", 0, 6, false, 1, Paint.CURSOR_AFTER), 5); eq(p.getOffsetForAdvance("nnnn", 0, 4, 0, 4, false, wide(p, "nn") + 1), 2);
             // "-" is followed by a new line if need be, and spaces at the end of a line take no room
             StaticLayout y = StaticLayout.Builder.obtain("naik-turun   kelas", 0, 18, p, (int) Math.ceil(wide(p, "turun")) + 1).build();
             eq(y.getLineCount(), 3); eq(y.getLineStart(1), 5); eq(y.getLineStart(2), 13); eq(y.getLineMax(1), wide(p, "turun"));

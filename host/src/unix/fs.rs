@@ -390,6 +390,9 @@ use super::mac::{mmap, mremap};
 unsafe fn mmap(a: *mut libc::c_void, n: usize, prot: i32, flags: i32, fd: i32, o: i64) -> *mut libc::c_void { libc::mmap(a, n, prot, flags | libc::MAP_NORESERVE, fd, o) }
 #[cfg(not(target_os = "macos"))]
 unsafe fn mremap(a: *mut libc::c_void, o: usize, n: usize, f: i32, t: usize) -> *mut libc::c_void { libc::mremap(a, o, n, f, t) }
+/// Is a private mapping of a file a picture of that moment, whatever others write to the file later? On Linux they are seen until one writes oneself: there who only reads may have it private,
+/// which `exact` wants.
+const APART: bool = cfg!(target_os = "macos");
 /// The guest does not need the contents of [a, a + n) any more, and what is private memory of nobody has to be zeros then. Who may use it stays the same.
 #[cfg(target_os = "macos")]
 fn empty(a: usize, n: usize) { let t = MAPS.lock().unwrap(); for (k, m) in t.range(..=a).next_back().into_iter().chain(t.range(a + 1..a + n)) { let (b, e) = ((*k).max(a), m.end.min(a + n)); if b < e && m.anon && m.private { unsafe { super::mac::empty(b, e - b, m.prot & 3); } } } }
@@ -525,7 +528,7 @@ impl Fs for HostFs {
     fn map(&mut self, h: u32, off: u64, len: usize, write: bool, shared: bool) -> Result<*mut u8, i32> {
         let pg = off & 4095;
         if write && shared { if let Some(Some(f)) = self.fds.get_mut(h as usize) { f.mapped = true; } }
-        let p = unsafe { libc::mmap(std::ptr::null_mut(), len + pg as usize, libc::PROT_READ | if write { libc::PROT_WRITE } else { 0 }, /* only reading looks the same either way, and `exact` wants it private */ if shared && write { libc::MAP_SHARED } else { libc::MAP_PRIVATE }, self.fd(h)?, (off - pg) as i64) };
+        let p = unsafe { libc::mmap(std::ptr::null_mut(), len + pg as usize, libc::PROT_READ | if write { libc::PROT_WRITE } else { 0 }, if shared && (write || APART) { libc::MAP_SHARED } else { libc::MAP_PRIVATE }, self.fd(h)?, (off - pg) as i64) };
         if p == libc::MAP_FAILED { return Err(last()); }
         // Random access: no read-ahead, so untouched pages never become resident
         if !write { note(p as usize, len + pg as usize); }
@@ -543,7 +546,7 @@ impl Fs for HostFs {
         if let (3, 1, Some(h)) = (prot, flags & 3, h) { if let Some(Some(f)) = self.fds.get_mut(h as usize) { f.mapped = true; } }
         // a fixed address must lie in what the guest has, or in empty space
         // sharing what nobody can write to is the same as having it private
-        let flags = if h.is_some() && flags & 3 == 1 && prot & 2 == 0 && unsafe { libc::fcntl(fd, libc::F_GETFL) } & 3 == 0 { flags & !1 | 2 } else { flags };
+        let flags = if !APART && h.is_some() && flags & 3 == 1 && prot & 2 == 0 && unsafe { libc::fcntl(fd, libc::F_GETFL) } & 3 == 0 { flags & !1 | 2 } else { flags };
         let fixed = flags & 0x10_0010 != 0;
         let flags = flags & !0x10_0000 | if flags & 0x10 != 0 && !ours(a as usize, a as usize + up(n)) { 0x10_0000 } else { 0 };
         let place = if fixed || n == 0 { None } else { find(up(n)) };

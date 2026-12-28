@@ -1,5 +1,5 @@
-//! What is different on macOS, for Intel Macs. It is compiled and linked on Linux (docs/building.md), and nobody has run it on a Mac yet: what it says about macOS is what its manuals and
-//! sources say.
+//! What is different on macOS, for Intel Macs. It is compiled and linked on Linux (docs/building.md) and has run on one Mac, with macOS 15.7, for as long as tests/macos.sh takes. What it says
+//! about macOS is what its manuals and sources say.
 pub mod one;
 pub mod page;
 use libc::{c_int, c_void};
@@ -52,12 +52,14 @@ pub unsafe fn mremap(a: *mut c_void, o: usize, n: usize, f: c_int, t: usize) -> 
     libc::munmap(a, o);
     to
 }
-/// KiB in memory; what of that is pages of files the system does not say here
-pub fn resident() -> u64 {
-    unsafe { let mut t: libc::proc_taskinfo = std::mem::zeroed(); let n = size_of_val(&t) as i32; if libc::proc_pidinfo(libc::getpid(), libc::PROC_PIDTASKINFO, 0, &raw mut t as *mut _, n) == n { t.pti_resident_size >> 10 } else { 0 } }
-}
+fn used() -> libc::rusage_info_v4 { unsafe { let mut u: libc::rusage_info_v4 = std::mem::zeroed(); if libc::proc_pid_rusage(libc::getpid(), libc::RUSAGE_INFO_V4, &raw mut u as *mut _) != 0 { u = std::mem::zeroed(); } u } }
 /// Bytes that this process has made the system write to a disk
-pub fn written() -> u64 { unsafe { let mut u: libc::rusage_info_v4 = std::mem::zeroed(); if libc::proc_pid_rusage(libc::getpid(), libc::RUSAGE_INFO_V4, &raw mut u as *mut _) == 0 { u.ri_diskio_byteswritten } else { 0 } } }
+pub fn written() -> u64 { used().ri_diskio_byteswritten }
+/// The most that this process had for itself at any time, in KiB
+pub fn most() -> u64 { used().ri_lifetime_max_phys_footprint >> 10 }
+/// Resident, for itself (the "Memory" of the Activity Monitor, which also counts what the system has packed or moved to a disk) and the same again, as only that cannot be released, and pages that
+/// are only resident, which are those of files; in KiB
+pub fn usage() -> (u64, u64, u64, u64) { let u = used(); let (r, own) = (u.ri_resident_size >> 10, u.ri_phys_footprint >> 10); (r, own, own, r.saturating_sub(own)) }
 /// The numbers in code.rs, which has no libc, against what libc says
 #[cfg(target_arch = "x86_64")]
 const _: () = {
