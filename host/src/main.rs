@@ -420,6 +420,8 @@ fn run(mut o: Opt, raw: Vec<String>) -> Result<(), String> {
     let under = o.under;
     #[cfg(windows)]
     let under: Option<(i32, i32)> = None;
+    // the window of Tinydroid.app has a desktop around it (unix/mac/note.rs)
+    if under.is_some() { o.cfg.props.push(("tinydroid.desk".into(), "true".into())); }
     let page = match o.serve { Some(p) => Some(match o.fds.as_deref().and_then(serve::Serve::resume) { Some(w) => w, None => match under.and_then(|u| serve::Serve::resume(&u.0.to_string())) { Some(w) => w, None => { println!("http://localhost:{p}/"); serve::Serve::new(p)? } } }), None => None };
     let page = page.map(|mut w| { w.data = o.data.clone(); w.own = under.is_some(); std::rc::Rc::new(std::cell::RefCell::new(w)) });
     let view = match &page { Some(w) => View::Page(w.clone(), (o.cfg.w, o.cfg.h)), #[cfg(windows)] None if o.window => View::Window, None => View::Nowhere };

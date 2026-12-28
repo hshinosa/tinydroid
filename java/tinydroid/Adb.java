@@ -256,7 +256,7 @@ final class Adb {
             case "force-stop": case "kill": case "crash": case "stop-app": {
                 String p = a[a.length - 1];
                 if (a.length < 3) return fail("Error: Argument expected after \"" + c + "\"");
-                if (!c.equals("kill")) Apps.rm(Apps.state(p));
+                if (!c.equals("kill")) { Apps.rm(Apps.state(p)); Notes.forget(p); }
                 if (p.equals(cur) && !Pm.get().home() && !c.equals("kill")) Sys.host("home");
                 return 0;
             }

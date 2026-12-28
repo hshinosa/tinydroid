@@ -48,6 +48,8 @@
     // (nothing is held back here: a service that is missing is one that the device does not have)
     if (S.ear) { const f = S.ear; S.ear = async a => { state('before the microphone is ' + a[0]); await f(a); state('after the microphone is ' + a[0]); }; }
     if (S.gatt) { const f = S.gatt; S.gatt = a => { if (a[1] === 'miss') say(`sense gatt ${a[0]} ok 0`); else return f(a); }; S.gatt.off = f.off; }
+    // (note.rs; without a word from the device another app is there now)
+    S.note = a => tell('note ' + a.join(' ')); S.note.off = () => say('sense desk yes');
     addEventListener('contextmenu', e => e.preventDefault());
     c.focus();
   });
@@ -63,12 +65,13 @@
   tiny.place = (latitude, longitude, accuracy, altitude, altitudeAccuracy, speed, heading, timestamp) => { fix = { coords: { latitude, longitude, accuracy, altitude, altitudeAccuracy, speed, heading }, timestamp }; for (const w of [...seen.values()]) w.ok(fix); };
   // (once for each reason is enough: whoever closes it knows)
   const refused = new Set();
-  tiny.refused = on => {
-    if (refused.has(on)) return; refused.add(on);
+  const refuse = (key, text, page) => {
+    if (refused.has(key)) return; refused.add(key);
     const d = document.createElement('div'), p = document.createElement('p'), b = (t, f, c) => { const x = document.createElement('button'); x.textContent = t; x.className = c; x.onclick = () => { d.remove(); f(); $('c').focus(); }; d.append(x); };
-    p.textContent = on ? `[[macOS does not let Tinydroid know the location. That can be changed in System Settings, Privacy and Security, Location Services.]]` : `[[Location Services are turned off on this Mac, so apps get no location. They can be turned on in System Settings, Privacy and Security, Location Services.]]`;
-    d.className = 'place'; d.append(p); b(`[[Open System Settings]]`, () => tell('settings'), 'go'); b(`[[Close]]`, () => { }, ''); $('b').append(d);
+    p.textContent = text; d.className = page; d.append(p); b(`[[Open System Settings]]`, () => tell('settings ' + page), 'go'); b(`[[Close]]`, () => { }, ''); $('b').append(d);
   };
+  tiny.refused = on => refuse(on, on ? `[[macOS does not let Tinydroid know the location. That can be changed in System Settings, Privacy and Security, Location Services.]]` : `[[Location Services are turned off on this Mac, so apps get no location. They can be turned on in System Settings, Privacy and Security, Location Services.]]`, 'place');
+  tiny.unheard = () => refuse('note', `[[macOS does not let Tinydroid show the notifications of apps. That can be changed in System Settings, Notifications.]]`, 'note');
   tiny.lost = code => { for (const w of [...seen.values()]) if (w.no) w.no({ code, message: '' }); };
   Object.defineProperty(Navigator.prototype, 'geolocation', { get: () => place, configurable: true });
   // ---- Bluetooth: `navigator.bluetooth` as the page knows it from Chrome, made of what CoreBluetooth says (blue.rs). The list to choose from is our own, and every service can be used ----

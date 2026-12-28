@@ -74,6 +74,7 @@ public abstract class Ops extends IAppOpsService.Stub {
             save();
             if (old == mode(op, p)) return;
         }
+        if (op == AppOpsManager.OP_POST_NOTIFICATION && !Notes.may(p)) Notes.forget(p);
         int uid = uid(p);
         for (int i = 0; i < AppOpsManager._NUM_OP; i++) if (AppOpsManager.opToSwitch(i) == s) { int o = i; tell(IAppOpsCallback.class, i, p, e -> ((IAppOpsCallback) e).opChanged(o, uid, p)); }
     }

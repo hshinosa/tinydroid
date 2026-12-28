@@ -64,6 +64,8 @@ public final class Boot {
         thread = k.newInstance();
         java.lang.reflect.Method m = ActivityThread.class.getDeclaredMethod("attach", boolean.class, long.class);
         m.setAccessible(true);
+        // (the app may be opened because of one of them)
+        Notes.begin();
         m.invoke(thread, false, 0L);
         // what ActivityThread.main would do now: others post to the main thread through this
         java.lang.reflect.Method g = ActivityThread.class.getDeclaredMethod("getHandler");
