@@ -3,6 +3,7 @@
 pub mod blue;
 pub mod gl;
 pub mod glass;
+pub mod note;
 pub mod objc;
 pub mod one;
 pub mod page;

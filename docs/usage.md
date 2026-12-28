@@ -342,7 +342,8 @@ To measure yourself, build Tinydroid and run `python3 tests/memori.py`, or `tool
 
 ## Limitations
 
-- One app at a time. Nothing goes on in the background: jobs and alarms run while their app is open. So does what it notifies about: a dot beside the clock says that there is something, and pulling at the status bar shows it.
+- One app at a time. Nothing goes on in the background: jobs and alarms run while their app is open.
+- Notifications stay when their app is closed: a dot beside the clock says that there is something, and pulling at the status bar shows it, on the home screen and in every app. What shows progress, plays something or belongs to a service in the foreground goes with its app. In Tinydroid.app they are also among the notifications of macOS, which asks once whether that is wanted: with buttons and answers, but without those that only say how something is getting on, and without those that an app wants to keep off a locked screen (`VISIBILITY_SECRET`). "Notifications on the desktop" in Settings turns that off; the menu of an app on the home screen (hold its icon) turns off all of its notifications.
 - An app has one process. A service that its manifest puts into a second one is not started; if the app binds to it, it runs in the same process.
 - An app can use services, providers and receivers of another installed one that are meant for others. That one is loaded beside it then, and goes away with it. If it fails, it is gone until the app is opened again. It cannot ask for permissions there: open it itself and allow them.
 - Native code only for arm64-v8a.

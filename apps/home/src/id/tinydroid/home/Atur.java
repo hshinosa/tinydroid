@@ -76,6 +76,10 @@ public class Atur extends Activity {
         row(l, tr("Language and time"), tr("Language, region, time zone and clock. Until you choose something, they are the same as on this computer."), false, null, () -> startActivity(new android.content.Intent().setClassName("android", "tinydroid.Tempat")));
         TextView[] at = { null };
         at[0] = row(l, tr("Location"), where(), false, null, () -> locate(at[0]));
+        if (Setelan.desk()) {
+            section(l, tr("Notifications"));
+            row(l, tr("Notifications on the desktop"), tr("Notifications of apps also appear among those of this computer. A click on one opens its app here."), false, Setelan::desktop, () -> Setelan.desktop(!Setelan.desktop()));
+        }
         section(l, tr("Status bar"));
         row(l, tr("Show FPS"), tr("How many frames were really shown in the last second."), false, Setelan::meter, () -> Setelan.meter(!Setelan.meter()));
         // a device in a browser has no disk

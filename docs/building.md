@@ -81,6 +81,24 @@ That is an ad hoc signature: it needs no account at Apple, and says only that no
 
 The program for tests (`FOR=tests bash tools/dev/macos.sh …`) can take pictures of itself and end: `open -n Tinydroid.app --args --shot $HOME/pictures,9000`. In the folder are then the page, the window, and `check.txt` with what the page has said; if there is a file `do.js` in it before, the page runs that after three seconds. Start it with `open`, as macOS asks about the camera and so on in the name of whoever has started a program.
 
+Whether macOS takes notifications shows `tests/kabar/do.js`. Allow them when macOS asks, within 15 seconds:
+
+    mkdir -p /tmp/kabar && cp tests/kabar/do.js /tmp/kabar/ && open -n -W Tinydroid.app --args --data /tmp/kabar/data --shot /tmp/kabar,45000; grep notifications: /tmp/kabar/data/window.log
+
+A banner "Tinydroid" with a red picture and the buttons Read and Reply comes at the top right, and this is printed:
+
+    notifications: allowed
+    notifications: check-1 is there
+    notifications: permission 2 (0 nobody was asked, 1 no, 2 yes), banners 2, list 2, sound 2 (1 no, 2 yes)
+    notifications: macOS shows 1: check-1
+    notifications: check-1 is there
+    notifications: permission 2 (0 nobody was asked, 1 no, 2 yes), banners 2, list 2, sound 2 (1 no, 2 yes)
+    notifications: macOS shows 1: check-1
+    notifications: permission 2 (0 nobody was asked, 1 no, 2 yes), banners 2, list 2, sound 2 (1 no, 2 yes)
+    notifications: macOS shows 0: 
+
+On macOS 11 the second "is there" is missing. `not allowed: UNErrorDomain 1` means that macOS does not let this program have any: somebody has said no before, or the signature does not fit, or macOS does not know the app in this place. Then `codesign -v Tinydroid.app`, and System Settings, Notifications, Tinydroid.
+
 It has run on Intel Macs with macOS 15.7 and 26, its window only on the first. `tests/macos.sh` has these tests; it wants a folder with what the workflow `macos.yml` builds. If it does not get to the home screen, please send what it prints, and what `--no-jit` changes. What it lacks compared with Linux: unused memory is not packed, web pages of apps that come back from your browser by a name of their own. What is different is in `host/src/unix/mac/` and in `mod macos` of `host/src/unix/code.rs`.
 
 There is none for Apple silicon: the translators make code for x86-64. Rosetta may run the one for Intel, which nobody has tried. `tools/mac.sh` without a package builds the program for Linux in a Linux machine, on both kinds of Mac.

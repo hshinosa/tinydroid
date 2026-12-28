@@ -131,7 +131,13 @@ impl Serve {
     }
     pub fn tell(&mut self, s: &str) { if let Some(c) = &mut self.c { if c.up { c.send(1, s.as_bytes()); } } }
     /// A line for its camera, its microphone and so on (core/src/fw/senses.rs)
-    pub fn sense(&mut self, s: &str) { let known = |l: &String| l.split(' ').next() == s.split(' ').next(); self.asked.retain(|l| !known(l)); /* (what is said to a device by Bluetooth is for this moment, and a trembling is over soon) */ if !s.ends_with(" off") && !s.starts_with("gatt ") && !s.starts_with("buzz ") { self.asked.push(s.into()); } self.tell(&format!("sense {s}")); }
+    pub fn sense(&mut self, s: &str) { if s.starts_with("note ") { return self.note(s); } let known = |l: &String| l.split(' ').next() == s.split(' ').next(); self.asked.retain(|l| !known(l)); /* (what is said to a device by Bluetooth is for this moment, and a trembling is over soon) */ if !s.ends_with(" off") && !s.starts_with("gatt ") && !s.starts_with("buzz ") { self.asked.push(s.into()); } self.tell(&format!("sense {s}")); }
+    /// Something about a notification: said once, and as long as the window is not there yet it waits, but not without end
+    fn note(&mut self, s: &str) {
+        if self.c.as_ref().is_some_and(|c| c.up && !c.new) { return self.tell(&format!("sense {s}")); }
+        self.asked.push(s.into());
+        if self.asked.iter().filter(|l| l.starts_with("note ")).count() > 25 { let i = self.asked.iter().position(|l| l.starts_with("note ")).unwrap(); self.asked.remove(i); }
+    }
     /// Does somebody want to hear it? Browsers make no sound before the first click.
     pub fn listening(&self) -> bool { self.c.as_ref().map_or(false, |c| c.up && c.sound) }
     /// 48 kHz stereo. Pictures start with their width, sound starts with 0.
@@ -148,7 +154,7 @@ impl Serve {
             if n.up { self.c = Some(n); }
         }
         let c = match &mut self.c { Some(c) => c, None => return };
-        if std::mem::take(&mut c.new) { c.send(1, format!("fps {}", m.vm.ext.fw.pulse.rate).as_bytes()); m.expose(IRect::new(0, 0, i32::MAX >> 1, i32::MAX >> 1)); /* an app asks what the device can do before the page answers */ if c.blue { m.sensed("bluetooth yes 0"); } /* whoever was there before is not needed any more */ c.send(1, b"sense"); for s in &self.asked { c.send(1, format!("sense {s}").as_bytes()); } }
+        if std::mem::take(&mut c.new) { c.send(1, format!("fps {}", m.vm.ext.fw.pulse.rate).as_bytes()); m.expose(IRect::new(0, 0, i32::MAX >> 1, i32::MAX >> 1)); /* an app asks what the device can do before the page answers */ if c.blue { m.sensed("bluetooth yes 0"); } /* whoever was there before is not needed any more */ c.send(1, b"sense"); for s in &self.asked { c.send(1, format!("sense {s}").as_bytes()); } self.asked.retain(|s| !s.starts_with("note ")); }
         let mut ok = c.flow();
         while let Some((op, d)) = c.next() {
             if op == 8 { ok = false; break; }

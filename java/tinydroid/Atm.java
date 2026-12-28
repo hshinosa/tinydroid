@@ -167,6 +167,7 @@ public abstract class Atm extends IActivityTaskManager.Stub {
         Apps.write(new java.io.File(Apps.DIR, Apps.key(Boot.file) + ".ram"), String.valueOf(m[1] != 0 ? m[1] : m[0]).getBytes());
         save(Apps.state(pkg));
         Jobs.save();
+        Notes.keep();
         Sync.leave();
         Sys.host(c);
     }
@@ -238,18 +239,23 @@ public abstract class Atm extends IActivityTaskManager.Stub {
      * are written, too; with any other one there is nothing to write.
      */
     private static boolean put(Parcel p, Bundle b) {
+        if (b == null) { p.writeByteArray(null); return false; }
         Parcel q = Parcel.obtain();
-        try {
-            q.writeBundle((Bundle) fit(b));
-            Object[] live = b == null ? null : Sys.seal(q);
-            boolean ok = live != null;
-            if (ok) for (Object o : live) ok &= o instanceof Am.Pending;
-            p.writeByteArray(ok ? q.marshall() : null);
-            if (!ok) return false;
-            p.writeInt(live.length);
-            for (Object o : live) { Am.Pending x = (Am.Pending) o; p.writeInt(x.type); p.writeInt(x.code); p.writeInt(x.flags); p.writeString(x.pkg); p.writeInt(x.is.length); for (Intent i : x.is) put(p, i); }
-            return true;
-        } finally { q.recycle(); }
+        try { q.writeBundle((Bundle) fit(b)); return keep(p, q, false); } finally { q.recycle(); }
+    }
+    /** The same with whatever stands in `q`; `pictures`: with its bitmaps, too */
+    static boolean keep(Parcel p, Parcel q, boolean pictures) {
+        Object[] live = Sys.seal(q, pictures);
+        boolean ok = live != null;
+        if (ok) for (Object o : live) ok &= o instanceof Am.Pending || o instanceof byte[];
+        p.writeByteArray(ok ? q.marshall() : null);
+        if (!ok) return false;
+        p.writeInt(live.length);
+        for (Object o : live) {
+            if (o instanceof byte[]) { p.writeInt(-1); p.writeByteArray((byte[]) o); continue; }
+            Am.Pending x = (Am.Pending) o; p.writeInt(x.type); p.writeInt(x.code); p.writeInt(x.flags); p.writeString(x.pkg); p.writeInt(x.is.length); for (Intent i : x.is) put(p, i);
+        }
+        return true;
     }
     /** An intent loses those extras that end with this process. */
     private static void put(Parcel p, Intent i) {
@@ -263,20 +269,22 @@ public abstract class Atm extends IActivityTaskManager.Stub {
         p.setDataPosition(at);
         put(p, b);
     }
-    private static Bundle bundle(Parcel p) {
+    private static Bundle bundle(Parcel p) { Parcel q = kept(p); if (q == null) return null; Bundle r = q.readBundle(); q.recycle(); return r; }
+    /** What `keep` has written, as it was; null if there was nothing to write */
+    static Parcel kept(Parcel p) {
         byte[] b = p.createByteArray();
         if (b == null) return null;
         Object[] live = new Object[p.readInt()];
         for (int k = 0; k < live.length; k++) {
-            int type = p.readInt(), code = p.readInt(), flags = p.readInt() & ~(PendingIntent.FLAG_NO_CREATE | PendingIntent.FLAG_CANCEL_CURRENT | PendingIntent.FLAG_UPDATE_CURRENT); String pkg = p.readString(); Intent[] is = new Intent[p.readInt()];
+            int type = p.readInt();
+            if (type < 0) { live[k] = p.createByteArray(); continue; }
+            int code = p.readInt(), flags = p.readInt() & ~(PendingIntent.FLAG_NO_CREATE | PendingIntent.FLAG_CANCEL_CURRENT | PendingIntent.FLAG_UPDATE_CURRENT); String pkg = p.readString(); Intent[] is = new Intent[p.readInt()];
             for (int i = 0; i < is.length; i++) is[i] = intent(p);
             live[k] = Am.get().getIntentSender(type, pkg, null, null, code, is, null, flags, null, 0);
         }
         Parcel q = Parcel.obtain();
         q.unmarshall(b, 0, b.length); Sys.unseal(q, live); q.setDataPosition(0);
-        Bundle r = q.readBundle();
-        q.recycle();
-        return r;
+        return q;
     }
     private static Intent intent(Parcel p) { Intent i = Intent.CREATOR.createFromParcel(p); i.replaceExtras(bundle(p)); return i; }
     private static final int FORMAT = 0x4d34;
@@ -371,6 +379,8 @@ public abstract class Atm extends IActivityTaskManager.Stub {
 
     /** Start the installed app: where it was left, at its main activity, or with an intent from somebody else. */
     void begin(String uri) {
+        Am.Pending p = Notes.opened(uri);
+        if (p != null) { touched(p); return; }
         Intent i = null;
         if (!uri.isEmpty()) try { i = Share.arrived(Intent.parseUri(uri, Intent.URI_INTENT_SCHEME)); } catch (java.net.URISyntaxException e) { }
         boolean plain = i == null || Intent.ACTION_MAIN.equals(i.getAction());
@@ -379,6 +389,16 @@ public abstract class Atm extends IActivityTaskManager.Stub {
         if ((plain || answer) && restore(Apps.state(Pm.get().app.packageName))) { if (answer) start(i, null, null, -1); return; }
         if (i != null && start(i, null, null, -1) >= 0) return;
         home();
+    }
+    /**
+     * Somebody has touched a notification while its app was not there. It is as it was left, and on top of that comes what the notification leads to. As on a phone, what only names the page that the app
+     * began with brings the app to the front, and nothing else.
+     */
+    private void touched(Am.Pending p) {
+        boolean was = restore(Apps.state(p.pkg));
+        final int AGAIN = Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TASK;
+        if (!was || p.is.length > 1 || (p.is[0].getFlags() & AGAIN) != 0 || stack.get(0).info.launchMode != ActivityInfo.LAUNCH_MULTIPLE || !new Intent(stack.get(0).intent).setPackage(null).filterEquals(new Intent(p.is[0]).setPackage(null))) for (Intent i : p.is) start(new Intent(i), i.getType(), null, -1);
+        if (stack.isEmpty() && leaving == null) home();
     }
     /** Start the main activity of the installed app. */
     void home() {

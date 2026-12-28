@@ -12,6 +12,7 @@ import android.view.*;
 import android.widget.*;
 import java.util.*;
 import tinydroid.Apps;
+import tinydroid.Setelan;
 import tinydroid.Sys;
 
 import static tinydroid.Sys.tr;
@@ -130,9 +131,11 @@ public class Home extends Activity {
         final List<String> l = new ArrayList<>();
         l.add(tr("Open"));
         l.add(tr("Clear data"));
+        boolean says = Setelan.says(a.pkg);
+        l.add(says ? tr("Turn off notifications") : tr("Turn on notifications"));
         if (!a.system) l.add(tr("Uninstall"));
         new AlertDialog.Builder(this).setTitle(a.label + " " + a.version).setItems(l.toArray(new String[0]), (d, i) -> {
-            if (i == 0) open(a); else if (i == 1) { Apps.clear(a); Toast.makeText(this, tr("Cleared the data of {0}", a.label), 0).show(); } else { Apps.remove(a); reload(); }
+            if (i == 0) open(a); else if (i == 1) { Apps.clear(a); Toast.makeText(this, tr("Cleared the data of {0}", a.label), 0).show(); } else if (i == 2) Setelan.says(a.pkg, !says); else { Apps.remove(a); reload(); }
         }).show();
     }
 

@@ -10,6 +10,8 @@
 //!                                                      - for what is not known), "place no <why>"
 //!   buzz <from> <ms> <ms> .., buzz off                 it is to vibrate for so long, then to be still for so long, and so on; then again from the one with this number on, -1: no
 //!   bt ..., gatt ...                                   Bluetooth: java/tinydroid/Blue.java
+//!   note post <JSON>, note gone <name>, note all <name>..   a notification for the desktop, one that is not there any more, and all that there are: java/tinydroid/Notes.java. Only Tinydroid.app has something to do
+//!                                                      with them. It says "desk yes" when it begins to show a device or the next app, and "note tap <name>", "note drop <name>" and "note do <name> <button> <text>"
 //! and others for others.
 use crate::video::{Frame, Shot};
 use crate::vm::*;
