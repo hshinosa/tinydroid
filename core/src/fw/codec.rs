@@ -12,6 +12,7 @@ fn java(vm: &mut Vm, a: A) -> NRes { ours(vm, a, "Ltinydroid/Codec;") }
 fn player(vm: &mut Vm, a: A) -> NRes { ours(vm, a, "Ltinydroid/Player;") }
 fn extract(vm: &mut Vm, a: A) -> NRes { ours(vm, a, "Ltinydroid/Extract;") }
 fn mux(vm: &mut Vm, a: A) -> NRes { ours(vm, a, "Ltinydroid/Muxer;") }
+fn recorder(vm: &mut Vm, a: A) -> NRes { ours(vm, a, "Ltinydroid/Recorder;") }
 fn meta(vm: &mut Vm, a: A) -> NRes { ours(vm, a, "Ltinydroid/Meta;") }
 pub fn ours(vm: &mut Vm, a: A, class: &str) -> NRes {
     let m = vm.cm;
@@ -54,6 +55,13 @@ pub fn register(n: &mut Nats) {
 
     n.class("Landroid/media/MediaMuxer;");
     for s in ["nativeSetup", "nativeRelease", "nativeStart", "nativeStop", "nativeAddTrack", "nativeSetOrientationHint", "nativeSetLocation", "nativeWriteSampleData"] { n.n(s, mux); }
+
+    n.class("Landroid/media/MediaRecorder;");
+    for s in ["native_init", "native_enableDeviceCallback", "native_getActiveMicrophones"] { n.n(s, |_, _| Ok(0)); }
+    for s in ["native_setPreferredMicrophoneDirection", "native_setPreferredMicrophoneFieldDimension"] { n.n(s, |_, _| Ok(-3i64 as u64)); }
+    n.n("native_setInputDevice", |_, _| Ok(1));
+    for s in ["native_setup", "native_reset", "native_finalize", "release", "setParameter(Ljava/lang/String;)V", "setAudioSource", "setVideoSource", "setOutputFormat", "setAudioEncoder", "setVideoEncoder", "setVideoSize", "setVideoFrameRate", "setMaxDuration", "setMaxFileSize", "_setOutputFile", "_setNextOutputFile", "getMaxAmplitude",
+        "setPrivacySensitive", "isPrivacySensitive", "_prepare", "start", "stop", "pause", "resume", "getSurface", "native_getPortId", "native_getRoutedDeviceId", "native_getMetrics"] { n.n(s, recorder); }
 
     n.class("Landroid/media/MediaMetadataRetriever;");
     n.n("native_init", |_, _| Ok(0));
