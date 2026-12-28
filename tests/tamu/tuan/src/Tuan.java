@@ -193,6 +193,10 @@ public class Tuan extends Activity {
             android.webkit.CookieManager.getInstance().removeAllCookies(null);
         });
         test("and what is not for the other one", () -> eq(ask(k[0], 9, null).readString(), "refused"));
+        test("Bluetooth, too", () -> {
+            android.bluetooth.BluetoothAdapter a = getSystemService(android.bluetooth.BluetoothManager.class).getAdapter(); eq(a.getBondedDevices().size(), 0);
+            eq(ask(k[0], 16, null).readString(), "true refused 0");
+        });
         test("the microphone is for the one who has been allowed", () -> {
             android.media.AudioRecord a = new android.media.AudioRecord(1, 16000, 16, 2, 4096); eq(a.getState(), 1); a.release();
             eq(ask(k[0], 14, null).readString(), "refused");

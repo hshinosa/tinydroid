@@ -1,6 +1,6 @@
 #!/bin/bash
 # semua.sh [which ...]: the tests, one after the other, because a computer has one device: a line for each, and what went wrong. Without names all of them.
-#   one suite adb bagian tamu tautan pergi             look at the clock, so they run first and nothing else runs with them
+#   one suite adb bagian tamu tautan biru pergi        look at the clock, so they run first and nothing else runs with them
 #   plain                                         suite with a program as in a package, which has no options for tests
 #   suite2 suite3 mati rusak simpan simpan-rusak tambal (translated Java from files) services acak gc              suite2: with several hands, which come and go as often as they can; suite3: many collections, and a look at every reference, and classes in other places (near.rs); both: pages of the Java heap are packed with a dictionary from the start (pack/heap.rs); acak: random programs; gc: a few, with a collection after every object
 #   lang (the texts and their translations), mac (tools/mac.sh on a made-up Mac), jit, and making the programs of acak and gc   need no device, so they run beside those
@@ -20,6 +20,7 @@ want adb && run adb env -u P bash tests/adb.sh $B $SYS
 want bagian && run bagian bash tests/bagian.sh
 want tamu && run tamu bash tests/tamu.sh
 want tautan && run tautan bash tests/tautan.sh $B $SYS
+want biru && run biru bash tests/biru.sh $B $SYS
 want pergi && run pergi bash tests/pergi.sh $B $SYS
 want jit && run jit cargo test -j2 --profile $P -p tinydroid-core jit &
 { want acak && MAKE=1 bash tests/acak.sh $F $N; want gc && MAKE=1 bash tests/acak.sh $((F + 100000)) 3; } > $O/programs.log 2>&1 & M=$!

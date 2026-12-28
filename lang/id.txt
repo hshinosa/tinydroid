@@ -1125,3 +1125,32 @@ Mikrofon tidak bisa dipakai
 
 The recording can't be saved
 Rekaman tidak bisa disimpan
+
+# ---- Bluetooth, on the page of --serve ----
+
+Choose a device
+Pilih perangkat
+
+{0} is looking for Bluetooth devices.
+{0} sedang mencari perangkat Bluetooth.
+
+{0} has stopped looking for Bluetooth devices. If you choose one now, it finds it the next time.
+{0} sudah berhenti mencari perangkat Bluetooth. Jika Anda memilih satu sekarang, aplikasi itu akan menemukannya lain kali.
+
+{0} wants to use Bluetooth. This browser can't lend it. Chrome and Edge can, Safari and Firefox can't.
+{0} ingin memakai Bluetooth. Browser ini tidak bisa meminjamkannya. Chrome dan Edge bisa, Safari dan Firefox tidak.
+
+{0} wants to use Bluetooth, but this computer has none, or it is turned off.
+{0} ingin memakai Bluetooth, tetapi komputer ini tidak memilikinya, atau Bluetooth dimatikan.
+
+{0} wants to connect to {1}, which was chosen earlier. The browser wants you to choose it again.
+{0} ingin terhubung ke {1}, yang dipilih sebelumnya. Browser meminta Anda memilihnya lagi.
+
+{0} wants to connect to a Bluetooth device. Choose it here.
+{0} ingin terhubung ke perangkat Bluetooth. Pilih di sini.
+
+{0} looks for a service of {1} that the browser has not released: {2}. It releases only those that were named when the device was chosen. Choose it again, and it is among them. Then {0} has to connect again.
+{0} mencari layanan {1} yang tidak dibuka oleh browser: {2}. Browser hanya membuka layanan yang disebutkan saat perangkat dipilih. Pilih lagi, dan layanan itu akan disertakan. Setelah itu {0} harus terhubung lagi.
+
+The browser says: {0}
+Browser mengatakan: {0}

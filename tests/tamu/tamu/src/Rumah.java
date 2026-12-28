@@ -14,6 +14,8 @@ import java.util.concurrent.*;
 public class Rumah extends Application {
     /** May this package use the microphone? */
     static String ear() { android.media.AudioRecord a = new android.media.AudioRecord(1, 16000, 16, 2, 4096); try { return a.getState() == 1 ? "hears" : "refused"; } finally { a.release(); } }
+    /** What this package hears about Bluetooth: whether it may ask, and what it knows */
+    static String blue(Context c) { android.bluetooth.BluetoothAdapter a = c.getSystemService(android.bluetooth.BluetoothManager.class).getAdapter(); try { a.getBondedDevices(); } catch (SecurityException e) { return a.isEnabled() + " refused " + a.getRemoteDevice("C0:11:22:AA:BB:CC").getType(); } return a.isEnabled() + " may"; }
     /** And the camera? Both ways to it ask the same thing. */
     static String eye(Context c) {
         try { android.hardware.Camera.open(0).release(); return "sees"; } catch (RuntimeException e) { }
@@ -86,6 +88,7 @@ public class Rumah extends Application {
                     r.writeNoException(); r.writeString(ok + " " + Tugas.who); return true;
                 }
                 case 11: { PendingIntent p = PendingIntent.getBroadcast(c, 1, new Intent("id.tinydroid.tamu.KABAR").setPackage(c.getPackageName()).putExtra("from", "pending"), 0); r.writeNoException(); p.writeToParcel(r, 0); return true; }
+                case 16: r.writeNoException(); r.writeString(blue(c)); return true;
                 case 13: { // what belongs to each app alone
                     Bundle b = new Bundle(); b.putString("id", android.provider.Settings.Secure.getString(c.getContentResolver(), "android_id"));
                     NotificationManager m = c.getSystemService(NotificationManager.class); m.createNotificationChannel(new NotificationChannel("t", "T", 3)); b.putInt("channels", m.getNotificationChannels().size());
