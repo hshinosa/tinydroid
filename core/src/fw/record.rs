@@ -311,17 +311,22 @@ pub fn register(n: &mut Nats) {
     });
     n.n("mute", |vm, a| { let on = a.z(0); if std::mem::replace(&mut vm.ext.fw.record.deaf, on) != on { changed(vm); } Ok(0) });
 
-    fn enc(h: i64) -> &'static mut crate::sound::aac::Encoder { unsafe { &mut *(h as usize as *mut crate::sound::aac::Encoder) } }
-    n.class("Ltinydroid/Aac;");
-    n.n("open", |_, a| Ok(crate::sound::aac::Encoder::new(a.u(0), a.u(1) as usize, a.u(2)).map_or(0, crate::handle)));
-    n.n("close(J)V", |_, a| { unsafe { drop(Box::from_raw(enc(a.j(0)))) } Ok(0) });
+    use crate::sound::{aac, opus::encode as opus, Packs};
+    fn enc(h: i64) -> &'static mut dyn Packs { unsafe { &mut **(h as usize as *mut Box<dyn Packs>) } }
+    n.class("Ltinydroid/Tones;");
+    n.n("open", |_, a| {
+        let (rate, ch, bits) = (a.u(1), a.u(2) as usize, a.u(3));
+        let e: Option<Box<dyn Packs>> = if a.z(0) { opus::Encoder::new(rate, ch, bits).map(|e| Box::new(e) as _) } else { aac::Encoder::new(rate, ch, bits).map(|e| Box::new(e) as _) };
+        Ok(e.map_or(0, crate::handle))
+    });
+    n.n("close(J)V", |_, a| { unsafe { drop(Box::from_raw(a.j(0) as usize as *mut Box<dyn Packs>)) } Ok(0) });
     n.n("push", |_, a| {
         let (e, n) = (enc(a.j(0)), a.i(4).max(0) as usize);
         let d = if n == 0 { &[][..] } else { unsafe { std::slice::from_raw_parts(a.j(2) as usize as *const u8, n) } };
-        if a.z(5) { e.push(d.chunks_exact(4).map(|b| f32::from_le_bytes([b[0], b[1], b[2], b[3]]) * 32768.), a.z(6)); } else { e.push(d.chunks_exact(2).map(|b| i16::from_le_bytes([b[0], b[1]]) as f32), a.z(6)); }
+        if a.z(5) { e.push(&mut d.chunks_exact(4).map(|b| f32::from_le_bytes([b[0], b[1], b[2], b[3]]) * 32768.), a.z(6)); } else { e.push(&mut d.chunks_exact(2).map(|b| i16::from_le_bytes([b[0], b[1]]) as f32), a.z(6)); }
         Ok(e.waiting() as u64)
     });
-    n.n("size", |_, a| Ok(enc(a.j(0)).next().map_or(0, |p| p.len()) as u64));
+    n.n("size", |_, a| Ok(enc(a.j(0)).next() as u64));
     n.n("take", |_, a| { if let Some(p) = enc(a.j(0)).pop() { unsafe { std::ptr::copy_nonoverlapping(p.as_ptr(), a.j(2) as usize as *mut u8, p.len()); } } Ok(0) });
     n.n("flush(J)V", |_, a| { enc(a.j(0)).flush(); Ok(0) });
     n.n("setup", |vm, a| { let s = enc(a.j(0)).setup(); Ok(vm.arr_bytes(&s) as u64) });

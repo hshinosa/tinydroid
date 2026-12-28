@@ -15,11 +15,11 @@ import java.util.Arrays;
 import java.util.HashMap;
 
 /**
- * MediaMuxer: puts samples that are compressed already into an MP4 or WebM file. Its native methods end up here, in static methods of the same name. Samples go to the file as they
+ * MediaMuxer: puts samples that are compressed already into an MP4, WebM or Ogg file. Its native methods end up here, in static methods of the same name. Samples go to the file as they
  * come; of each only its size and its time stay in memory until the end, when the tables are written.
  */
 final class Muxer {
-    private static final int MP4 = 0, WEBM = 1, GP3 = 2;
+    private static final int MP4 = 0, WEBM = 1, GP3 = 2, OGG = 4;
     /** Bytes in the order of these files */
     private static final class Out extends ByteArrayOutputStream {
         Out n(long v, int bytes) { for (int i = bytes - 1; i >= 0; i--) write((int) (v >> 8 * i)); return this; }
@@ -43,7 +43,7 @@ final class Muxer {
         final ArrayList<long[]> chunks = new ArrayList<>(); long next = -1, end = -1;
         Track(HashMap<String, Object> f) {
             this.f = f; mime = (String) f.get(MediaFormat.KEY_MIME); video = mime.startsWith("video/"); nal = mime.equals(MediaFormat.MIMETYPE_VIDEO_AVC) || mime.equals(MediaFormat.MIMETYPE_VIDEO_HEVC);
-            scale = video ? 90000 : num(MediaFormat.KEY_SAMPLE_RATE, 44100); csd0 = bytes("csd-0"); csd1 = bytes("csd-1"); csd2 = bytes("csd-2");
+            scale = video ? 90000 : num(MediaFormat.KEY_SAMPLE_RATE, 44100); csd0 = bytes("csd-0"); csd1 = bytes("csd-1"); csd2 = bytes("csd-2"); if (mime.equals(MediaFormat.MIMETYPE_AUDIO_OPUS)) csd0 = Tones.Opus.head(csd0);
         }
         int num(String k, int other) { Object o = f.get(k); return o instanceof Number ? ((Number) o).intValue() : other; }
         private byte[] bytes(String k) { Object o = f.get(k); if (!(o instanceof ByteBuffer)) return null; ByteBuffer b = ((ByteBuffer) o).duplicate(); b.rewind(); byte[] r = new byte[b.remaining()]; b.get(r); return r; }
@@ -164,7 +164,7 @@ final class Muxer {
     private static Muxer of(long h) { synchronized (all) { Muxer m = all.get(h); if (m == null) throw new IllegalStateException("Muxer is not initialized."); return m; } }
 
     static long nativeSetup(FileDescriptor fd, int format) throws IOException {
-        if (format != MP4 && format != WEBM && format != GP3) throw new IllegalArgumentException("Failed to initialize muxer: this format is not supported");
+        if (format != MP4 && format != WEBM && format != GP3 && format != OGG) throw new IllegalArgumentException("Failed to initialize muxer: this format is not supported");
         Muxer m = new Muxer(fd, format);
         synchronized (all) { all.put(++last, m); return last; }
     }
@@ -174,7 +174,7 @@ final class Muxer {
     static int nativeAddTrack(long h, String[] keys, Object[] values) {
         Muxer m = of(h); HashMap<String, Object> f = new HashMap<>();
         for (int i = 0; i < keys.length; i++) f.put(keys[i], values[i]);
-        String mime = String.valueOf(f.get(MediaFormat.KEY_MIME)), can = m.format == WEBM ? " video/x-vnd.on2.vp8 video/x-vnd.on2.vp9 audio/opus audio/vorbis " : " video/avc video/hevc video/3gpp video/mp4v-es audio/mp4a-latm audio/3gpp audio/amr-wb ";
+        String mime = String.valueOf(f.get(MediaFormat.KEY_MIME)), can = m.format == OGG ? m.tracks.isEmpty() ? " audio/opus " : "" : m.format == WEBM ? " video/x-vnd.on2.vp8 video/x-vnd.on2.vp9 audio/opus audio/vorbis " : " video/avc video/hevc video/3gpp video/mp4v-es audio/mp4a-latm audio/3gpp audio/amr-wb ";
         if (!can.contains(" " + mime + " ")) throw new IllegalStateException("Failed to add the track to the muxer");
         m.tracks.add(m.new Track(f)); return m.tracks.size() - 1;
     }
@@ -188,7 +188,7 @@ final class Muxer {
                 m.put(new Out().i(0x18538067).n(0x01ffffffffffffffL, 8).toByteArray()); m.body = m.at;
                 m.put(el(0x1549A966, new Out().b(el(0x2AD7B1, 1000000)).b(el(0x4D80, "Tinydroid")).b(el(0x5741, "Tinydroid")).b(el(0x4489, new byte[8])).toByteArray()));
                 Out t = new Out(); for (int i = 0; i < m.tracks.size(); i++) t.b(m.tracks.get(i).about(i + 1)); m.put(el(0x1654AE6B, t.toByteArray()));
-            } else {
+            } else if (m.format != OGG) {
                 m.put(m.format == GP3 ? box("ftyp", new Out().t("3gp4").i(0).t("isom3gp4")) : box("ftyp", new Out().t("mp42").i(0).t("isommp42")));
                 m.body = m.at; m.put(new Out().i(1).t("mdat").n(16, 8).toByteArray());
             }
@@ -201,11 +201,12 @@ final class Muxer {
             // what MediaExtractor puts behind the packets of Vorbis is not theirs
             if (MediaFormat.MIMETYPE_AUDIO_VORBIS.equals(t.mime) && size > 4 && b.getInt(offset + size - 4) == -1) size -= 4;
             byte[] d = new byte[size]; ByteBuffer s = b.duplicate(); s.clear(); s.position(offset); s.get(d);
-            if ((flags & MediaCodec.BUFFER_FLAG_CODEC_CONFIG) != 0) { if (t.csd0 == null) t.csd0 = d; if (t.nal && t.csd1 == null) t.csd1 = d; return; }
+            if ((flags & MediaCodec.BUFFER_FLAG_CODEC_CONFIG) != 0) { if (t.csd0 == null) t.csd0 = m.format == WEBM || m.format == OGG ? Tones.Opus.head(d) : d; if (t.nal && t.csd1 == null) t.csd1 = d; return; }
             if (size == 0) { if ((flags & MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0) t.end = us; return; }
             if (m.first == Long.MAX_VALUE) m.first = us;
             boolean sync = (flags & MediaCodec.BUFFER_FLAG_KEY_FRAME) != 0 || !t.video;
             try {
+                if (m.format == OGG) { m.packet(t, d); t.add(size, us, sync, 0); return; }
                 if (m.format == WEBM) { m.block(t, track, d, us, sync); t.add(size, us, sync, 0); return; }
                 if (us < m.first) m.first = us;
                 if (t.nal) { Out o = new Out(); for (byte[] u : units(d)) o.i(u.length).b(u); d = o.toByteArray(); }
@@ -219,6 +220,34 @@ final class Muxer {
         if (cluster == Long.MIN_VALUE || t.video && sync && ms > cluster || Math.abs(ms - cluster) > 5000) { cluster = ms; put(new Out().i(0x1F43B675).n(0x01ffffffffffffffL, 8).b(el(0xE7, ms)).toByteArray()); }
         put(new Out().n(0xA3, 1).n(1L << 56 | d.length + 4, 8).n(0x80 | id + 1, 1).s((int) (ms - cluster)).n(sync ? 0x80 : 0, 1).b(d).toByteArray());
     }
+
+    // ---- Ogg ----
+    /** Packets of one page, how long each is in pieces of 255 bytes, and samples of 48000 a second until its end */
+    private final Out page = new Out(), laces = new Out(); private int pages; private long moments, before;
+    /** Numbers there begin with the lowest byte. */
+    private static byte[] low(long v, int n) { byte[] b = new byte[n]; for (int i = 0; i < n; i++) b[i] = (byte) (v >> 8 * i); return b; }
+    /** @param kind 2 the first page, 4 the last one, 0 those in between */
+    private void page(int kind) throws IOException {
+        if (pages == 0 && kind != 2) return;
+        byte[] b = new Out().t("OggS").n(0, 1).n(kind, 1).b(low(moments, 8)).b(low(serial, 4)).b(low(pages++, 4)).i(0).n(laces.size(), 1).b(laces.toByteArray()).b(page.toByteArray()).toByteArray(); int c = 0;
+        for (byte v : b) { c ^= v << 24; for (int k = 0; k < 8; k++) c = c << 1 ^ (c < 0 ? 0x04c11db7 : 0); }
+        System.arraycopy(low(c, 4), 0, b, 22, 4); put(b); page.reset(); laces.reset(); before = moments;
+    }
+    private final int serial = (int) System.nanoTime();
+    /** (a page of about a second: whoever jumps lands on one) */
+    private void lay(byte[] d, int time) throws IOException {
+        if (laces.size() + d.length / 255 + 1 > 255 || moments - before >= 48000) page(0);
+        page.b(d); for (int n = d.length; n >= 0; n -= 255) laces.n(Math.min(n, 255), 1); moments += time;
+    }
+    private void packet(Track t, byte[] d) throws IOException {
+        if (pages == 0) {
+            byte[] h = t.csd0; if (h == null) throw new IllegalStateException("no csd-0");
+            lay(h, 0); page(2); lay(new Out().t("OpusTags").b(low(9, 4)).t("Tinydroid").i(0).toByteArray(), 0); page(0);
+        }
+        // the first byte says how long the frames in a packet are, and how many there are
+        int c = (d[0] & 255) >> 3, one = c < 12 ? new int[] { 480, 960, 1920, 2880 }[c & 3] : c < 16 ? 480 << (c & 1) : 120 << (c & 3), many = (d[0] & 3) == 0 ? 1 : (d[0] & 3) < 3 ? 2 : d.length > 1 ? d[1] & 63 : 0;
+        lay(d, one * many);
+    }
     static void nativeStop(long h) {
         Muxer m = of(h);
         synchronized (m) {
@@ -226,6 +255,7 @@ final class Muxer {
             for (Track t : m.tracks) if (t.n > 0) { any = true; ms = Math.max(ms, t.last()); }
             if (!any) throw new IllegalStateException("Failed to stop the muxer");
             try {
+                if (m.format == OGG) { m.page(4); return; }
                 if (m.format == WEBM) { long end = m.at; m.at = m.body + el(0x1549A966, new Out().b(el(0x2AD7B1, 1000000)).b(el(0x4D80, "Tinydroid")).b(el(0x5741, "Tinydroid")).toByteArray()).length + 10; m.put(new Out().n(Double.doubleToLongBits(ms), 8).toByteArray()); m.at = end; return; }
                 long end = m.at; m.at = m.body + 8; m.put(new Out().n(end - m.body, 8).toByteArray()); m.at = end;
                 ArrayList<byte[]> l = new ArrayList<>(); for (int i = 0; i < m.tracks.size(); i++) if (m.tracks.get(i).n > 0) l.add(m.tracks.get(i).trak(i + 1));
