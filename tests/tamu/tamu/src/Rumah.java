@@ -12,6 +12,13 @@ import java.util.concurrent.*;
 
 /** The app that another one talks to: tests/tamu.sh. What it hears and does it writes into the answer, and the other one looks at it. */
 public class Rumah extends Application {
+    /** It listens to how the device is held, and never stops. How often it has heard something everybody in this process can read. */
+    static void feel(Context c) {
+        android.hardware.SensorManager m = c.getSystemService(android.hardware.SensorManager.class);
+        m.registerListener(new android.hardware.SensorEventListener() { int n; public void onSensorChanged(android.hardware.SensorEvent e) { System.setProperty("tamu.felt", "" + ++n); } public void onAccuracyChanged(android.hardware.Sensor s, int a) { } }, m.getDefaultSensor(1), 10000, new Handler(Looper.getMainLooper()));
+    }
+    /** May this package know where the device is? */
+    static String place(android.content.Context c) { try { c.getSystemService(android.location.LocationManager.class).getLastKnownLocation("gps"); return "knows"; } catch (SecurityException e) { return "refused"; } }
     /** May this package use the microphone? */
     static String ear() { android.media.AudioRecord a = new android.media.AudioRecord(1, 16000, 16, 2, 4096); try { return a.getState() == 1 ? "hears" : "refused"; } finally { a.release(); } }
     /** What this package hears about Bluetooth: whether it may ask, and what it knows */
@@ -97,6 +104,8 @@ public class Rumah extends Application {
                     r.writeNoException(); r.writeBundle(b); return true;
                 }
                 case 14: r.writeNoException(); r.writeString(Rumah.ear()); return true;
+                case 19: Rumah.feel(c); r.writeNoException(); return true;
+                case 18: r.writeNoException(); r.writeString(Rumah.place(c)); return true;
                 case 17: { android.content.Intent i = Intent.CREATOR.createFromParcel(d); r.writeNoException(); r.writeString(Rumah.screen(Rumah.me, i)); return true; }
                 case 15: r.writeNoException(); r.writeString(Rumah.eye(Rumah.me)); return true;
                 case 12: new Thread(() -> { throw new Error("in a thread"); }, "jatuh").start(); r.writeNoException(); return true;

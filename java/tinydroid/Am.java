@@ -421,6 +421,8 @@ public abstract class Am extends IActivityManager.Stub {
     public String getPackageForIntentSender(IIntentSender s) { return ((Pending) s).pkg; }
     public int getUidForIntentSender(IIntentSender s) { return Pm.uid(((Pending) s).pkg); }
     public boolean isIntentSenderAnActivity(IIntentSender s) { return ((Pending) s).type == 2; }
+    // (as strange as it is there: one that names a class is none, one that names nothing is)
+    public boolean isIntentSenderTargetedToPackage(IIntentSender s) { if (!(s instanceof Pending)) return false; for (Intent i : ((Pending) s).is) if (i.getPackage() != null && i.getComponent() != null) return false; return true; }
 
     // ---- questions about the system ----
     public Configuration getConfiguration() { return new Configuration(Boot.config()); }

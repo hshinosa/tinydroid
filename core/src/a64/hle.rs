@@ -27,6 +27,7 @@ fn reg() -> &'static Reg {
         super::mediandk::functions(&mut r);
         super::pict::functions(&mut r);
         super::activity::functions(&mut r);
+        super::sensor::functions(&mut r);
         super::sound::functions(&mut r);
         super::gl::functions(&mut r);
         super::ff::functions(&mut r);

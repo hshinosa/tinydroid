@@ -185,7 +185,7 @@ that begin with java, host, lang, apps or tools are complete.
     Licence: [Apache-2.0]
 
   Android Open Source Project, single messages: Am, Blue, Bundles, Codec, Encoder, Extract, Jobs, Loud, Meta, Mic,
-    Mirror, Misc, Muxer, Notes, Ops, People, Player, Probe, Recorder, Safe, Shortcuts, Small and Vpn in
+    Mirror, Misc, Muxer, Notes, Ops, People, Place, Player, Probe, Recorder, Safe, Shortcuts, Small and Vpn in
     java/tinydroid;
     loader.rs, natives/mh.rs, natives/dump.rs, fw/audio.rs, fw/device.rs, fw/graphics.rs, fw/record.rs,
     fw/view.rs

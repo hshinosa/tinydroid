@@ -94,9 +94,4 @@ pub fn register(n: &mut Nats) {
     for s in ["execv", "execve"] { n.n(s, |vm, _| errno(vm, "execve", EACCES)); }
     n.n("waitpid", |vm, _| errno(vm, "waitpid", 10));
     n.n("getpgid", |_, _| Ok(4321));
-
-    // no sensors: the first one is not there
-    n.class("Landroid/hardware/SystemSensorManager;");
-    for s in ["nativeClassInit", "nativeGetSensorAtIndex", "nativeGetDynamicSensors", "nativeIsDataInjectionEnabled", "nativeDestroyDirectChannel"] { n.n(s, |_, _| Ok(0)); }
-    n.n("nativeCreate", |_, _| Ok(1));
 }

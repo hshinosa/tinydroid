@@ -1,9 +1,9 @@
-//! A camera, a microphone and a device with Bluetooth that nobody needs to have, for the tests (TINYDROID_SENSES=1): colours whose place is known, a tone, and a heart that beats. Otherwise they are those of the browser that shows the
-//! device (serve.html).
+//! A camera, a microphone, a device with Bluetooth and so on that nobody needs to have, for the tests (TINYDROID_SENSES=1): colours whose place is known, a tone, a heart that beats, a place that moves to the east, and somebody who holds
+//! the device upright, turns with it, and shakes it after a second. Otherwise all of them are those of the browser that shows the device (serve.html).
 use tinydroid_core::machine::Machine;
 
 #[derive(Default)]
-pub struct Fake { eye: Option<(usize, usize, u64, u32)>, /* which picture is next, and when */ n: u64, next: u64, ear: bool, /* samples so far, and since when */ k: u64, since: u64, say: Vec<String>, blue: Blue }
+pub struct Fake { eye: Option<(usize, usize, u64, u32)>, /* which picture is next, and when */ n: u64, next: u64, ear: bool, /* samples so far, and since when */ k: u64, since: u64, say: Vec<String>, /* since when it is asked for, and how often it has said something */ place: Option<(u64, u64)>, motion: Option<(u64, u64)>, blue: Blue }
 pub fn wanted() -> bool { cfg!(feature = "trace") && std::env::var_os("TINYDROID_SENSES").is_some() }
 impl Fake {
     pub fn ask(&mut self, cmd: &str) -> bool {
@@ -16,6 +16,8 @@ impl Fake {
             ("eye", id) => { self.eye = Some((f(2) as usize & !1, f(3) as usize & !1, f(4).max(1), f(5) as u32)); self.next = 0; self.say.push(format!("eye ok {id}")); }
             ("ear", "on") => { (self.ear, self.k, self.since) = (true, 0, 0); self.say.push("ear ok".into()); }
             ("ear", _) => self.ear = false,
+            ("place", v) => self.place = (v == "on").then_some((0, 0)),
+            ("motion", v) => self.motion = (v == "on").then_some((0, 0)),
             ("bt" | "gatt", _) => self.blue.ask(&w),
             _ => {}
         }
@@ -34,6 +36,28 @@ impl Fake {
             let all = (now - self.since) * 48 / 1_000_000;
             if all >= self.k + 480 { let v: Vec<i16> = (self.k..all).map(|i| ((i as f64 * 440. * std::f64::consts::TAU / 48000.).sin() * 8000.) as i16).collect(); m.heard(&v); self.k = all; }
             wait = wait.min(10_000_000);
+        }
+        // twice a second 0.0001 degrees, eleven metres, further
+        if let Some((since, n)) = &mut self.place {
+            if *since == 0 { *since = now; }
+            if now >= *since + *n * 500_000_000 {
+                let ms = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis());
+                m.sensed(&format!("place at -6.2 {:.4} 5 10 22 90 {ms}", 106.8 + *n as f64 * 0.0001));
+                *n += 1;
+            }
+            wait = wait.min((*since + *n * 500_000_000).saturating_sub(now));
+        }
+        // a quarter of a turn to the left each second
+        if let Some((since, n)) = &mut self.motion {
+            if *since == 0 { *since = now; }
+            if now >= *since + *n * 50_000_000 {
+                let (s, c) = (*n as f64 * 0.05 * std::f64::consts::FRAC_PI_4).sin_cos();
+                let h = std::f64::consts::FRAC_1_SQRT_2;
+                m.sensed(&format!("motion at {} {} {} {}", h * c, h * s, h * s, h * c));
+                if *n == 20 { m.sensed("motion shake 1"); }
+                *n += 1;
+            }
+            wait = wait.min((*since + *n * 50_000_000).saturating_sub(now));
         }
         wait
     }

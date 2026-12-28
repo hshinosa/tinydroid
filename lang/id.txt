@@ -209,6 +209,24 @@ Bahasa dan waktu
 Language, region, time zone and clock. Until you choose something, they are the same as on this computer.
 Bahasa, wilayah, zona waktu, dan format jam. Selama tidak dipilih, semuanya seperti komputer ini.
 
+Always {0}. Apps are told that it was entered by hand.
+Selalu {0}. Aplikasi diberi tahu bahwa ini dimasukkan secara manual.
+
+The same as this computer.
+Sama dengan komputer ini.
+
+None. Enter one here if an app needs it.
+Tidak ada. Masukkan di sini jika diperlukan aplikasi.
+
+Latitude and longitude. If this is empty, apps get the location of this computer. Applies from the next app you open.
+Lintang dan bujur. Jika kosong, aplikasi mendapat lokasi komputer ini. Berlaku mulai aplikasi berikutnya yang dibuka.
+
+Latitude and longitude. If this is empty, apps get no location. Applies from the next app you open.
+Lintang dan bujur. Jika kosong, aplikasi tidak mendapat lokasi. Berlaku mulai aplikasi berikutnya yang dibuka.
+
+Latitude, then longitude, such as {0}
+Lintang, lalu bujur, misalnya {0}
+
 Status bar
 Bilah status
 
@@ -1008,6 +1026,21 @@ Ketik
 
 Rotate
 Putar
+
+Tilt
+Miringkan
+
+Drag to tilt the device
+Seret untuk memiringkan perangkat
+
+Compass
+Kompas
+
+Shake
+Guncang
+
+Reset
+Reset
 
 Frames per second
 Gambar per detik

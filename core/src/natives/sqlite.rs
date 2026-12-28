@@ -597,6 +597,15 @@ mod tests {
         fn map(&mut self, h: u32, o: u64, n: usize, w: bool, s: bool) -> Result<*mut u8, i32> { self.of.map(h, o, n, w, s) }
         fn unmap(&mut self, p: *mut u8, n: usize) { self.of.unmap(p, n) }
     }
+    /// What a statement needs of the system itself, such as the rules of a time zone, is there at once, or the answer would be another one.
+    #[test]
+    fn a_file_in_the_middle_of_a_statement() {
+        let mut f = Files::new(Box::new(Scanned { of: MemFs::new(), who: None }));
+        let h = f.open("/rules", 2 | O_CREAT, 0o600).unwrap();
+        f.close(h).unwrap();
+        f.fs.patience(1);
+        assert!(f.map_file("/rules").is_some());
+    }
     /// The end of a transaction deletes the journal, and that cannot be asked for again: it waits instead of failing.
     #[test]
     fn a_journal_that_somebody_looks_at() {

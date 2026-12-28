@@ -364,6 +364,12 @@ When several activities take an intent equally well, `Pm.resolveIntent` answers 
 - Permissions are asked for once for each group (`Ask.java`). After two refusals nobody asks again; the page of the app in the settings changes them. What is granted is in `data/system/grants`. The telephone does not exist, so it is refused without a question; the same goes for the camera and the microphone if no browser lends them.
 - The app runs in the same process as the services, and so does another app that it uses. Permissions are checked by the providers (`Table.need`); they do not protect files against an app that opens their path itself. Tinydroid is not a sandbox for malware. See "What an app can reach".
 
+### Location and motion
+
+- `Place.java` is the location manager. A place comes from the page of `--serve` (`navigator.geolocation`), from the settings of the device, or from a test provider; the last two are marked as mock. The page is asked only while somebody listens. A computer that does not move says so once, so that place is repeated as often as the app wants to hear it. Whoever may only know about where he is gets the middle of a square of two kilometres, every ten minutes. The satellites are none, and that is what `GnssStatus` says.
+- `core/src/fw/motion.rs` has all sensors. The page says how the device is held, as a quaternion: from `DeviceOrientationEvent` if the browser feels something, otherwise from the panel "Tilt". Between two words the device turns evenly, so gyroscope, gravity and compass agree with each other. How the screen is turned is added there. Events are computed when they are due, on the timers of the looper that listens; when nobody does, the page is told to be silent. `a64/sensor.rs` gives the same queues to native code.
+- Without such a page there are no sensors, no features for them, and no provider of a place, unless one is set by hand.
+
 ### Notifications, printing, the start of an app
 
 - `Notes.java` keeps the channels of an app for good, and its notifications while it runs: a dot beside the clock, and a list when somebody pulls at the status bar (`Shade.java`). A service in the foreground runs as long as its app does.

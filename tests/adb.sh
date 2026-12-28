@@ -158,6 +158,9 @@ is "back home" "4321" a shell pidof id.tinydroid.home
 like "monkey" "Events injected: 1" a shell monkey -p org.billthefarmer.editor 1
 for i in $(seq 40); do [ "$(a shell pidof org.billthefarmer.editor 2> /dev/null)" = 4321 ] && break; sleep 0.5; done
 is "monkey opened it" "4321" a shell pidof org.billthefarmer.editor
+is "a place for tests" "" a shell "cmd location providers add-test-provider gps && cmd location providers set-test-provider-enabled gps true && cmd location providers set-test-provider-location gps --location -6.2,106.8 --accuracy 7 && cmd location providers remove-test-provider gps"
+like "no place on earth" "must be in the form of" a shell cmd location providers set-test-provider-location gps --location 100,2
+like "a provider that is none" "provider doesn't exist: gps" a shell cmd location providers set-test-provider-enabled gps true
 like "uninstall" "^Success" a uninstall org.billthefarmer.editor
 for i in $(seq 40); do [ "$(a shell pidof id.tinydroid.home 2> /dev/null)" = 4321 ] && break; sleep 0.5; done
 is "gone" "" a shell "pm list packages org.billthefarmer; ls -d /data/user/0/org.billthefarmer.editor 2> /dev/null"

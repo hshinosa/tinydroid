@@ -39,12 +39,38 @@ final class Adb {
             case "svc": return a.length > 1 && (a[1].equals("wifi") || a[1].equals("data") || a[1].equals("power")) ? fail("svc: " + a[1] + " is up to the computer that Tinydroid runs on") : fail("Available commands:\n    power\n    data\n    wifi");
             case "ime": o.append("tinydroid/.Ime\n"); return 0;
             case "appops": return ops(a);
+            case "location": return where(a);
             case "content": Sys.caller(android.os.Process.SHELL_UID); try { return content(a); } finally { Sys.caller(0); }
             case "uiautomator": return look(a);
             default: return fail(a[0] + ": not in Tinydroid");
         }
     }
     static String shown(Intent i) { return i.toString(); }
+
+    /** `cmd location providers`, as Android 12 has it: a place for an app that is being tried */
+    private int where(String[] a) {
+        String what = a.length > 3 && a[1].equals("providers") ? a[2] : "", n = what.isEmpty() ? "" : a[3];
+        Place p = Place.get();
+        switch (what) {
+            case "add-test-provider": p.add(n, new com.android.internal.location.ProviderProperties(false, false, false, false, true, true, true, android.location.Criteria.POWER_LOW, android.location.Criteria.ACCURACY_FINE)); return 0;
+            case "remove-test-provider": p.remove(n); return 0;
+            case "set-test-provider-enabled": if (a.length < 5) break; p.enable(n, a[4].equals("true")); return 0;
+            case "set-test-provider-location": {
+                android.location.Location l = new android.location.Location(n); l.setTime(System.currentTimeMillis()); l.setElapsedRealtimeNanos(SystemClock.elapsedRealtimeNanos()); l.setAccuracy(100);
+                boolean at = false;
+                for (int i = 4; i + 1 < a.length; i += 2) switch (a[i]) {
+                    case "--location": { double[] v = Setelan.point(a[i + 1]); if (v == null) throw new IllegalArgumentException("Location argument must be in the form of \"<LATITUDE>,<LONGITUDE>\", not " + a[i + 1]); l.setLatitude(v[0]); l.setLongitude(v[1]); at = true; break; }
+                    case "--accuracy": l.setAccuracy(Float.parseFloat(a[i + 1])); break;
+                    case "--time": l.setTime(Long.parseLong(a[i + 1])); break;
+                    default: throw new IllegalArgumentException("Unknown option: " + a[i]);
+                }
+                if (!at) throw new IllegalArgumentException("Option \"--location\" is required");
+                p.at(n, l);
+                return 0;
+            }
+        }
+        return fail("Location service (location) commands:\n  providers add-test-provider <PROVIDER>\n  providers remove-test-provider <PROVIDER>\n  providers set-test-provider-enabled <PROVIDER> true|false\n  providers set-test-provider-location <PROVIDER> --location <LATITUDE>,<LONGITUDE> [--accuracy <ACCURACY>] [--time <TIME>]");
+    }
 
     // ---- app operations ----
     private static int op(String s) {

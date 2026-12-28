@@ -45,9 +45,27 @@ final class Small {
         public android.net.Uri[] getPinnedSlices(String pkg) { return new android.net.Uri[0]; }
         public int checkSlicePermission(android.net.Uri u, String pkg, String auth, int pid, int uid, String[] auto) { return uid == Pm.UID ? 0 : -1; }
     }
-    /** Nothing here can shake: whoever asks about effects gets an answer for each */
+    /** The page that shows the device shakes it there, and the computer, too, if it can. Whoever asks about effects hears that there are none, and gets the usual ones of the platform instead. */
     public abstract static class Shake extends IVibratorService.Stub {
-        public boolean hasVibrator() { return false; }
+        private long until;
+        public boolean hasVibrator() { return Senses.there(); }
+        public void vibrate(int uid, String pkg, VibrationEffect e, VibrationAttributes a, String why, IBinder t) {
+            if (e == null || !Senses.there()) return;
+            StringBuilder s = new StringBuilder("buzz "); long sum = 0;
+            if (e instanceof VibrationEffect.Waveform) {
+                VibrationEffect.Waveform w = (VibrationEffect.Waveform) e;
+                long[] ms = w.getTimings(); int[] how = w.getAmplitudes(); int again = -1, n = 0; boolean on = true;
+                StringBuilder l = new StringBuilder();
+                // on and off take turns there, here two of the same may follow each other
+                for (int i = 0; i < ms.length; i++) { if (on != (how[i] != 0)) { l.append(" 0"); n++; } if (i == w.getRepeatIndex()) again = n; l.append(' ').append(ms[i]); n++; on = how[i] == 0; sum += ms[i]; }
+                if (again >= 0) sum = Long.MAX_VALUE / 2;
+                s.append(again).append(l);
+            } else { sum = e instanceof VibrationEffect.OneShot ? e.getDuration() : 25; s.append("-1 ").append(sum); }
+            synchronized (this) { until = SystemClock.uptimeMillis() + sum; }
+            Senses.ask(s.toString());
+        }
+        public void cancelVibrate(IBinder t) { synchronized (this) { if (until < SystemClock.uptimeMillis()) return; until = 0; } Senses.ask("buzz off"); }
+        public synchronized boolean isVibrating() { return until > SystemClock.uptimeMillis(); }
         public int[] areEffectsSupported(int[] e) { int[] r = new int[e.length]; Arrays.fill(r, Vibrator.VIBRATION_EFFECT_SUPPORT_NO); return r; }
         public boolean[] arePrimitivesSupported(int[] p) { return new boolean[p.length]; }
     }

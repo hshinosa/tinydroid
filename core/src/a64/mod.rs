@@ -19,6 +19,7 @@ pub mod ndk;
 pub mod parts;
 pub mod pict;
 pub mod proc;
+pub mod sensor;
 pub mod signal;
 pub mod simd;
 pub mod sound;

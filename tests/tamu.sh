@@ -14,8 +14,8 @@ bash tests/bagian/build.sh $T/s >> $T/apk.log 2>&1; cp $T/s/base.apk $A/lain.apk
 home() { timeout 60 $M --sys $S --data $T/d --log 4 --script "until tinydroid.home 20000; wait 2500" > $T/home.log 2>&1; }
 open() { local s=$1; shift; timeout 120 $M --sys $S --data $T/d --log 4 --open "/data/app/tuan.apk $1" --script "until Tuan 20000; $s; wait 200" > $T/one 2>&1; cat $T/one >> $T/log; }
 is() { if [ "$2" = "$3" ]; then N=$((N + 1)); echo "tamu: $1: ok"; else F=$((F + 1)); echo "tamu: $1: FAILED: $2, and not $3"; fi; }
-# only one of the two may use the microphone and the camera
-export TINYDROID_SENSES=1; mkdir -p $T/d/data/system/grants; printf 'android.permission.RECORD_AUDIO\nandroid.permission.CAMERA\n' > $T/d/data/system/grants/id.tinydroid.tuan
+# only one of the two may use the microphone and the camera, and know the place
+export TINYDROID_SENSES=1; mkdir -p $T/d/data/system/grants; printf 'android.permission.RECORD_AUDIO\nandroid.permission.CAMERA\nandroid.permission.ACCESS_FINE_LOCATION\n' > $T/d/data/system/grants/id.tinydroid.tuan
 home; open "suite 60000"
 grep -A6 'Suite: .*FAILED\|panick' $T/log | cut -c1-220
 N=$(grep -c 'Suite: .*: ok' $T/log); F=$(grep -c 'Suite: .*FAILED' $T/log); grep -q 'Suite: done' $T/log || { echo "the end: FAILED, it did not get there"; F=$((F + 1)); }

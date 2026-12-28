@@ -4,11 +4,6 @@ use crate::natives::lang::err;
 use crate::vm::*;
 
 pub fn register(n: &mut Nats) {
-    n.class("Landroid/hardware/SystemSensorManager;");
-    for s in ["nativeCreateDirectChannel", "nativeConfigDirectChannel"] { n.n(s, |_, _| Ok(0)); }
-    n.n("nativeSetOperationParameter", |_, _| Ok(-1i32 as u32 as u64));
-    n.class("Landroid/hardware/SystemSensorManager$BaseEventQueue;");
-    for s in ["nativeInitBaseEventQueue", "nativeEnableSensor", "nativeDisableSensor", "nativeDestroySensorEventQueue", "nativeFlushSensor", "nativeInjectSensorData"] { n.n(s, |_, _| Ok(0)); }
     // none: which volume belongs to what sounds is then said by the usual table (AudioAttributes)
     n.class("Landroid/media/audiopolicy/AudioProductStrategy;"); n.n("native_list_audio_product_strategies", |_, _| Ok(0));
     n.class("Landroid/media/audiopolicy/AudioVolumeGroup;"); n.n("native_list_audio_volume_groups", |_, _| Ok(0));

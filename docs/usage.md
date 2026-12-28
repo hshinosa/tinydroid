@@ -9,6 +9,7 @@
 - [Options](#options)
 - [Frame rate](#frame-rate)
 - [Rotation, full screen and keys](#rotation-full-screen-and-keys)
+- [Location and motion](#location-and-motion)
 - [Game mode and graphics](#game-mode-and-graphics)
 - [Web pages in apps](#web-pages-in-apps)
 - [Files, disk and memory](#files-disk-and-memory)
@@ -133,6 +134,7 @@ Android Studio, Gradle, Flutter and React Native find the device as soon as `adb
 | Tests | `am instrument`, if the test is signed with the same key as the app |
 | Input and views | `input`, `monkey`, `uiautomator dump`, `UiAutomation`, for debuggable apps |
 | Ports | `forward` and `reverse`. As in the official emulator, an app reaches the computer as `10.0.2.2`, and a name server that runs on the computer itself as `10.0.2.3` |
+| Location | `cmd location providers add-test-provider`, `set-test-provider-enabled`, `set-test-provider-location gps --location 52.5,13.4`, as in Android 12 |
 | Looking | `logcat`, `dumpsys`, `screencap`, `settings`, `wm`, `top`, and about a hundred Unix commands |
 
 `screencap` leaves windows black that forbid pictures, as on a phone.
@@ -215,6 +217,12 @@ In the window of a Mac these are in the menus, with the keys that a Mac has for 
 
 The keyboard types into the text field that has the focus. If there is none, apps get the keys themselves, which games use (arrows, WASD, Space, Enter).
 
+## Location and motion
+
+With `--serve`, an app that is allowed to know the location gets the one of your computer. The browser asks you first, and in Tinydroid.app macOS does; on a Mac, Location Services have to be on for either. "Location" in Settings sets a fixed one instead, which also works without a page. Apps are told that such a location was entered by hand, and some refuse it. Test providers of apps under development work as on a phone.
+
+"Tilt" below the screen opens a panel for the sensors: drag the small phone to tilt the device, turn it with the compass, or shake it. In a browser that feels motion itself, such as that of a tablet, the device moves with it until you use the panel; "Reset" goes back to that. When an app vibrates, the phone on the page trembles.
+
 ## Game mode and graphics
 
 Game mode removes the limit on memory, packs nothing, uses all cores for drawing and keeps 60 frames per second. It turns itself on for apps that declare themselves as games, that use a known engine (Unity, Cocos, Godot, libGDX, SDL and others) or that draw the whole screen with OpenGL, and it ends with the game. Settings, `--game` and `--no-game`, or `game on|off|auto` in the console override it.
@@ -249,7 +257,7 @@ An app that needs more than its budget of memory gets it. It is only asked to gi
 
 From then on microG may show other apps the signature that it asks for, as its [documentation](https://github.com/microg/GmsCore/wiki/Signature-Spoofing) wants it from a system. Every byte of its files is checked against microG's key first. No other app can do this, whatever it is called.
 
-What works: apps find Google Play services in the right version, maps are drawn (by MapLibre, with maps of microG's providers), and the page to sign in opens. Questions for the location go to microG, which takes it from this device, as far as that has one. What does not: messages could arrive only while the app that wants them is open, checks like Play Integrity and SafetyNet are not passed, and there is no store, no purchase and no licence.
+What works: apps find Google Play services in the right version, maps are drawn (by MapLibre, with maps of microG's providers), and the page to sign in opens. Questions for the location go to microG, which takes it from this device ([Location and motion](#location-and-motion)). What does not: messages could arrive only while the app that wants them is open, checks like Play Integrity and SafetyNet are not passed, and there is no store, no purchase and no licence.
 
 microG runs in the process of the app that needs it, so it adds to its memory, and native code of that app could read what microG has in memory. If that worries you, do not sign in with an account that matters to you.
 
@@ -338,7 +346,8 @@ To measure yourself, build Tinydroid and run `python3 tests/memori.py`, or `tool
 - An app has one process. A service that its manifest puts into a second one is not started; if the app binds to it, it runs in the same process.
 - An app can use services, providers and receivers of another installed one that are meant for others. That one is loaded beside it then, and goes away with it. If it fails, it is gone until the app is opened again. It cannot ask for permissions there: open it itself and allow them.
 - Native code only for arm64-v8a.
-- No location, sensors or telephone.
+- No telephone.
+- Location, motion and vibration need the page of `--serve` or the window of Tinydroid.app, except for a location that you enter yourself. There are no satellites, no addresses (`Geocoder`), and no sensors for light, proximity or steps. Pages in a WebView are not told where the device is.
 - Bluetooth is that of the browser that shows the page of `--serve`, or of the Mac in Tinydroid.app, and only as a central device for Bluetooth Low Energy. [What that means](#bluetooth)
 - The camera is one of the browser which shows the page of `--serve`; without such a page there is none. An app sees two, one at the back and one in front. Both are whatever camera the browser hands out: a computer with one has the same picture in both, and the browser may ask you first. It has no flash and a fixed focus. The camera for native code (`ACameraManager`) is not there; an app hears that there is none.
 - The microphone is that of the browser which shows the page of `--serve`; without such a page there is none. Recordings are AAC-LC: an app that asks for AMR in an MP4 or 3GP file gets AAC, and AMR files or Opus do not work.

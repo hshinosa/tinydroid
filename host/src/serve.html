@@ -3,14 +3,21 @@
 <style>
 *{box-sizing:border-box}body{margin:0;min-height:100vh;display:grid;place-content:center;justify-items:center;gap:12px;background:#0b2a6f;color:#fff;font:16px/1.5 system-ui,sans-serif}
 #p{background:#0a0f1c;border-radius:42px;padding:14px 14px 8px;box-shadow:0 0 0 2px #27375f,0 30px 60px -20px #040d26}
-canvas{display:block;height:min(calc(100vh - 150px),960px);object-fit:contain;border-radius:28px;touch-action:none;outline:0;background:#0b2a6f}
+canvas{display:block;margin:0 auto;height:min(calc(100vh - 150px),960px);object-fit:contain;border-radius:28px;touch-action:none;outline:0;background:#0b2a6f}
 canvas.lie{height:auto;width:min(calc(100vw - 48px),calc((100vh - 150px) * var(--a)),1280px)}canvas:fullscreen{width:100vw;height:100vh;border-radius:0;background:#000}
 #k{display:grid;grid-template-columns:repeat(5,1fr)}#k button{height:46px;border:0;border-radius:12px;background:none;color:#dbe7ff;font:inherit;cursor:pointer}#k button:hover{background:#182443}
 #s select{margin-left:12px;padding:4px 8px;border:1px solid #3a5aa8;border-radius:8px;background:#12337d;color:#fff;font:inherit}#t{position:fixed;width:240px;padding:0;border:0;font-size:16px;opacity:0;pointer-events:none}#s{color:#cfe0fb}
+#tb{margin-left:12px;padding:4px 12px;border:1px solid #3a5aa8;border-radius:8px;background:#12337d;color:#fff;font:inherit;cursor:pointer}#tb[aria-expanded=true]{background:#2a56b8}
+#tilt{position:fixed;right:24px;bottom:24px;width:228px;padding:12px;border-radius:24px;background:#0a0f1c;color:#dbe7ff;font-size:14px;box-shadow:0 0 0 2px #27375f,0 30px 60px -20px #040d26}#tilt[hidden]{display:none}#tilt.below{position:static}
+#hold{height:168px;display:grid;place-content:center;border-radius:14px;background:#182443;perspective:420px;cursor:grab;touch-action:none}#hold:active{cursor:grabbing}#hold i{display:block;border:3px solid #dbe7ff;border-radius:11px;background:linear-gradient(#5b8bea,#12337d 55%);pointer-events:none}
+#tilt label{display:flex;align-items:center;gap:8px;padding:10px 4px 6px}#tilt input{flex:1;min-width:0;accent-color:#5b8bea}#tilt output{width:34px;text-align:end}
+#tilt div+label+div{display:grid;grid-template-columns:1fr 1fr}#tilt button{height:40px;border:0;border-radius:12px;background:none;color:inherit;font:inherit;cursor:pointer;touch-action:none}#tilt button:hover{background:#182443}
+@keyframes buzz{25%{translate:-3px 1px}75%{translate:3px -1px}}.buzz{animation:buzz 70ms linear infinite}@media(prefers-reduced-motion:reduce){.buzz{animation:none;opacity:.85}}
 #b{position:fixed;top:16px;right:16px;width:min(320px,calc(100vw - 32px));display:grid;gap:10px;font-size:15px}#b div{padding:14px 16px;border-radius:14px;background:#fff;color:#14213d;box-shadow:0 12px 32px #040d2680}#b p{margin:0 0 10px;overflow-wrap:anywhere}#b button{margin-right:8px;padding:7px 14px;border:0;border-radius:9px;background:#e5ebf8;color:#14213d;font:inherit;cursor:pointer}#b button.go{background:#1a56db;color:#fff}
 </style></head><body>
 <div id="p"><canvas id="c" tabindex="0"></canvas><input id="t" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="[[Keyboard]]"><div id="k"><button data-k="4">[[Back]]</button><button data-k="3">[[Home]]</button><button id="kb">[[Keyboard]]</button><button id="r">[[Rotate]]</button><button id="w">[[Full screen]]</button></div></div>
-<div id="s"><span id="m">[[Connecting]]</span><select id="f" aria-label="[[Frames per second]]"><option value="0">[[Dynamic FPS]]</option><option value="30">30 FPS</option><option value="60">60 FPS</option><option value="90">90 FPS</option><option value="120">120 FPS</option></select></div>
+<div id="s"><span id="m">[[Connecting]]</span><select id="f" aria-label="[[Frames per second]]"><option value="0">[[Dynamic FPS]]</option><option value="30">30 FPS</option><option value="60">60 FPS</option><option value="90">90 FPS</option><option value="120">120 FPS</option></select><button id="tb" aria-expanded="false" aria-controls="tilt">[[Tilt]]</button></div>
+<div id="tilt" hidden><div id="hold" tabindex="0" role="application" aria-label="[[Drag to tilt the device]]"><i></i></div><label>[[Compass]]<input id="head" type="range" min="0" max="359" value="0"><output>0°</output></label><div><button id="shake">[[Shake]]</button><button id="level">[[Reset]]</button></div></div>
 <div id="b" role="status"></div>
 <script>
 const $ = i => document.getElementById(i), c = $('c'), g = c.getContext('2d', { alpha: false });
@@ -34,7 +41,7 @@ function open() {
     // u16 screen w, h, then x, y, w, h of the changed part; rows of runs (count, colour)
     if (!new Uint16Array(e.data, 0, 1)[0]) return hear(new Int16Array(e.data, 4));
     const h = new Uint16Array(e.data, 0, 6), d = new Uint32Array(e.data, 12), [W, H, x, y, w, n] = h;
-    if (c.width !== W || c.height !== H || !img) { c.width = W; c.height = H; c.style.aspectRatio = W + '/' + H; c.style.setProperty('--a', W / H); c.classList.toggle('lie', W > H); img = g.createImageData(W, H); px = new Uint32Array(img.data.buffer); }
+    if (c.width !== W || c.height !== H || !img) { c.width = W; c.height = H; c.style.aspectRatio = W + '/' + H; c.style.setProperty('--a', W / H); c.classList.toggle('lie', W > H); img = g.createImageData(W, H); px = new Uint32Array(img.data.buffer); show(); }
     let i = 0;
     for (let r = y; r < y + n; r++) for (let q = r * W + x, z = q + w; q < z;) { const k = d[i++]; if (k & 0x80000000) { const m = k & 0xffff; px.set(d.subarray(i, i + m), q); i += m; q += m; } else { px.fill(d[i++], q, q + k); q += k; } }
     g.putImageData(img, 0, 0, x, y, w, n);
@@ -114,6 +121,59 @@ S.ear = async ([on]) => {
     if (c.state === 'suspended') await c.resume();
     if (me === ear) tell('ear ok');
   } catch (e) { if (me === ear) tell('ear no ' + why(e)); }
+};
+let watch;
+S.place = ([on, high]) => {
+  if (watch !== undefined) { navigator.geolocation.clearWatch(watch); watch = undefined; }
+  if (on !== 'on') return;
+  if (!navigator.geolocation) return tell('place no none');
+  const n = v => v === null || Number.isNaN(v) ? '-' : v;
+  watch = navigator.geolocation.watchPosition(({ coords: c, timestamp: t }) => tell(`place at ${c.latitude} ${c.longitude} ${c.accuracy} ${n(c.altitude)} ${n(c.speed)} ${n(c.heading)} ${Math.round(t)}`),
+    e => tell('place no ' + ['none', 'denied', 'unknown', 'late'][e.code]), { enableHighAccuracy: high === '1' });
+};
+// how the device is held and moved: as this computer is, if it feels that, else as the panel has it (core/src/fw/motion.rs)
+const turn = (x, y, z, deg) => { const a = deg * Math.PI / 360, s = Math.sin(a); return [x * s, y * s, z * s, Math.cos(a)]; };
+const then = ([x, y, z, w], [i, j, k, l]) => [w * i + x * l + y * k - z * j, w * j - x * k + y * l + z * i, w * k + x * j - y * i + z * l, w * l - x * i - y * j - z * k];
+let wants = false, /* leaned back from upright, to the right, away from the north */ held = [20, 0, 0], /* somebody has used the panel */ mine = false, north = false, push = '';
+const pose = () => { if (wants) tell('motion at ' + then(then(turn(0, 0, 1, -held[2]), turn(0, 1, 0, held[1])), turn(1, 0, 0, 90 - held[0])).map(v => v.toFixed(5)).join(' ')); };
+const felt = e => {   // (one that knows where north is comes first)
+  if (mine || e.beta === null || north && !e.absolute) return;
+  north = e.absolute;
+  tell('motion at ' + then(then(then(turn(0, 0, 1, e.alpha || 0), turn(1, 0, 0, e.beta)), turn(0, 1, 0, e.gamma || 0)), turn(0, 0, 1, -screen.orientation.angle)).map(v => v.toFixed(5)).join(' ') + push);
+};
+const pushed = ({ acceleration: a }) => { if (!a || a.x === null) return; const [s, k] = [Math.sin(screen.orientation.angle * Math.PI / 180), Math.cos(screen.orientation.angle * Math.PI / 180)]; push = ' ' + [a.x * k - a.y * s, a.x * s + a.y * k, a.z].map(v => v.toFixed(3)).join(' '); };
+S.motion = ([on]) => {
+  wants = on === 'on'; push = '';
+  for (const [k, f] of Object.entries({ deviceorientation: felt, deviceorientationabsolute: felt, devicemotion: pushed })) window[wants ? 'addEventListener' : 'removeEventListener'](k, f);
+  pose();
+};
+const phone = $('hold').firstChild, show = () => {
+  $('tilt').classList.toggle('below', innerWidth - Math.max($('p').offsetWidth, $('s').offsetWidth) < 520);   // no room beside the device: it covers nothing there
+  const lies = c.width > c.height, k = Math.min(c.width, c.height) / Math.max(c.width, c.height, 1);
+  phone.style.width = (lies ? 104 : 104 * k) + 'px'; phone.style.height = (lies ? 104 * k : 104) + 'px';
+  phone.style.transform = `rotateZ(${held[1]}deg) rotateX(${held[0]}deg)`; $('head').value = held[2]; $('head').nextSibling.value = held[2] + '°';
+};
+const hold = (lean, roll, head) => { const r = v => (v + 540) % 360 - 180; held = [r(lean), r(roll), head]; mine = true; show(); pose(); };
+$('tb').onclick = () => { const h = $('tilt').hidden = !$('tilt').hidden; $('tb').setAttribute('aria-expanded', !h); show(); if (!h) $('tilt').scrollIntoView({ block: 'nearest' }); };
+onresize = show;
+$('hold').onpointerdown = e => { if (!e.button) $('hold').setPointerCapture(e.pointerId); };
+$('hold').onpointermove = e => { if ($('hold').hasPointerCapture(e.pointerId)) hold(held[0] - e.movementY * .7, held[1] + e.movementX * .7, held[2]); };
+$('hold').onkeydown = e => { const d = { ArrowUp: [5, 0], ArrowDown: [-5, 0], ArrowRight: [0, 5], ArrowLeft: [0, -5] }[e.key]; if (d) { e.preventDefault(); hold(held[0] + d[0], held[1] + d[1], held[2]); } };
+$('head').oninput = () => hold(held[0], held[1], +$('head').value);
+$('level').onclick = () => { hold(20, 0, 0); mine = false; };
+// as long as the button is down, but for a second at least
+let shaken = 0;
+const shake = on => { if (!on === !shaken) return; if (on) { shaken = performance.now(); tell('motion shake 1'); phone.parentNode.classList.add('buzz'); return; } const t = shaken; setTimeout(() => { if (shaken !== t) return; shaken = 0; tell('motion shake 0'); phone.parentNode.classList.remove('buzz'); }, 1000 - (performance.now() - t)); };
+$('shake').onpointerdown = e => { if (!e.button) { $('shake').setPointerCapture(e.pointerId); shake(true); } };
+$('shake').onlostpointercapture = $('shake').onblur = $('shake').onkeyup = () => shake(false);
+$('shake').onkeydown = e => { if (e.key === ' ' || e.key === 'Enter') shake(true); };
+// a computer has nothing to vibrate with, so one sees it
+let buzz = 0;
+S.buzz = ([again, ...l]) => {
+  const me = ++buzz, p = $('p').classList, on = b => { if (navigator.vibrate && (b || p.contains('buzz'))) navigator.vibrate(b); p.toggle('buzz', b > 0); };
+  on(0); again = +again; l = l.map(Number);
+  const go = i => { if (me !== buzz) return; if (i >= l.length) { if (again < 0) return on(0); i = again; } on(i % 2 ? 0 : l[i]); setTimeout(go, Math.max(1, l[i]), i + 1); };
+  if (l.length) go(0);
 };
 // Bluetooth (java/tinydroid/Blue.java has the lines). The browser shows its own list of what is near, after a click and for one device at a time; it tells nothing about any other, and
 // releases only services that are named before the choice. bd: what was chosen here, by the name that the browser gives it

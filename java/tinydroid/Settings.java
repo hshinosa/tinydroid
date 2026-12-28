@@ -29,6 +29,7 @@ public abstract class Settings extends Binder implements IContentProvider {
             "secure/android_id", id(Pm.get().app.packageName) };
         for (int i = 0; i < d.length; i += 2) plain.put(d[i], d[i + 1]);
         plain.put("system/system_locales", SystemProperties.get("tinydroid.locales"));
+        if (Place.able()) { plain.put("secure/location_mode", "3"); plain.put("secure/location_providers_allowed", "gps,network"); }
         String h = SystemProperties.get("tinydroid.hours");
         if (!h.isEmpty()) plain.put("system/time_12_24", h);
         v.putAll(plain);

@@ -43,6 +43,8 @@ public abstract class Pm extends IPackageManager.Stub {
     long installed;
 
     static final String[] FEATURES = { "android.hardware.touchscreen", "android.hardware.touchscreen.multitouch", "android.hardware.touchscreen.multitouch.distinct", "android.hardware.faketouch", "android.hardware.screen.portrait", "android.hardware.screen.landscape", "android.hardware.wifi", "android.hardware.ram.low", "android.hardware.audio.output", "android.software.input_methods", "android.software.print" };
+    /** What there is where somebody knows how the device is held (core/src/fw/motion.rs), and where it is (Place) */
+    private static final String[] MOVED = { PackageManager.FEATURE_SENSOR_ACCELEROMETER, PackageManager.FEATURE_SENSOR_COMPASS, PackageManager.FEATURE_SENSOR_GYROSCOPE }, PLACED = { PackageManager.FEATURE_LOCATION, PackageManager.FEATURE_LOCATION_GPS, PackageManager.FEATURE_LOCATION_NETWORK };
 
     PackageParser.Package install(String path) throws Exception {
         PackageParser.Package p = read(path);
@@ -281,7 +283,7 @@ public abstract class Pm extends IPackageManager.Stub {
     /** With a SIM card this is a phone, without one a tablet: apps that want a number ask for it. */
     private static final String[] PHONE = { "android.hardware.telephony", "android.hardware.telephony.gsm" };
     private static boolean phone() { return "READY".equals(android.os.SystemProperties.get("gsm.sim.state")); }
-    public boolean hasSystemFeature(String f, int v) { for (String s : FEATURES) if (s.equals(f)) return true; return (PHONE[0].equals(f) || PHONE[1].equals(f)) && phone() || (Arrays.asList(CAMERA).contains(f) || f.equals(PackageManager.FEATURE_MICROPHONE)) && Senses.there() || Blue.feature(f) || f.equals(PackageManager.FEATURE_WEBVIEW) && WebEngine.able(); }
+    public boolean hasSystemFeature(String f, int v) { for (String s : FEATURES) if (s.equals(f)) return true; return (PHONE[0].equals(f) || PHONE[1].equals(f)) && phone() || (Arrays.asList(CAMERA).contains(f) || f.equals(PackageManager.FEATURE_MICROPHONE)) && Senses.there() || Blue.feature(f) || f.equals(PackageManager.FEATURE_WEBVIEW) && WebEngine.able() || Arrays.asList(MOVED).contains(f) && Senses.there() || Arrays.asList(PLACED).contains(f) && Place.able(); }
     public ParceledListSlice getSystemAvailableFeatures() {
         ArrayList<FeatureInfo> l = new ArrayList<>();
         ArrayList<String> n = new ArrayList<>(Arrays.asList(FEATURES));
@@ -289,6 +291,8 @@ public abstract class Pm extends IPackageManager.Stub {
         if (Senses.there()) { Collections.addAll(n, CAMERA); n.add(PackageManager.FEATURE_MICROPHONE); }
         if (Blue.has()) Collections.addAll(n, Blue.FEATURES);
         if (WebEngine.able()) n.add(PackageManager.FEATURE_WEBVIEW);
+        if (Senses.there()) Collections.addAll(n, MOVED);
+        if (Place.able()) Collections.addAll(n, PLACED);
         for (String s : n) { FeatureInfo f = new FeatureInfo(); f.name = s; l.add(f); }
         FeatureInfo gl = new FeatureInfo(); gl.reqGlEsVersion = 0x30000; l.add(gl);
         return new ParceledListSlice<>(l);
