@@ -83,6 +83,11 @@ const log = () => fs.readFileSync(out + '/log', 'utf8'), said = (s, n = 1) => wa
   more_('tutup'); ok('taken away by the app', await wait(() => notes().includes('note gone ' + a.k))); await js(`say('sense note do ${c.k} 1 halo dunia')`); ok('an answer from the desktop', await kabar('tombol balas, isi balas, halo dunia')); const e = await one('Obrolan', 2); ok('what the app makes of it is no news', e.again && e.text === 'Kamu: halo dunia', JSON.stringify({ ...e, pic: 0 }));
   more_('surat'); await one('Surat', 4); await wait(() => fs.existsSync(data + '/data/system/notes/' + a.k)); const before_ = notes().length; await js('say("k 0 3 0"); say("k 1 3 0")');
   ok('at home all of them are still there', await wait(() => notes().slice(before_).some(m => m.startsWith('note all ') && [a.k, c.k, l.k].every(k => m.includes(k)))), notes().slice(before_).join('; ')); await js(`say('sense note drop ${l.k}')`); ok('swept away on the desktop', await wait(() => !fs.existsSync(data + '/data/system/notes/' + l.k)));
+  // macOS may refuse them for other reasons than that its user does not want them, and then its settings are no help
+  for (const [w, t] of [['no', /System Settings/], ['sign', /codesign --force -s - Tinydroid\.app/], ['never', /does not say why/]]) {
+    await js(`tiny.unheard('${w}'); tiny.unheard('${w}')`); const c = p.locator('#b .note'), n = await c.locator('button').count();
+    ok('refused: ' + w, await c.count() === 1 && t.test(await c.textContent()) && n === (w === 'no' ? 2 : 1), `${await c.count()} ${await c.textContent()} ${n}`); if (w === 'no') { await c.locator('button').first().click(); ok('and the way to change it', await heard('settings note')); } else await c.locator('button').last().click();
+  }
   // the end: the app may save, and the process is gone
   await dev.end();
   // and a click on one of them starts all of this: the program says so as soon as the page is there

@@ -64,6 +64,9 @@ public final class Setelan {
     /** Do notifications of apps appear on the desktop of the computer, too? (Notes) */
     public static boolean desktop() { return !get("desktop", "1").equals("0"); }
     public static void desktop(boolean on) { put("desktop", on ? null : "0"); Notes.desktop(); }
+    /** What the desktop says to that (Notes.state). `then` is called when it has said something. */
+    public static String deskState() { return Notes.state; }
+    public static void deskState(Runnable then) { Notes.said = then; if (then != null && desk()) Senses.ask("note state"); }
     /** Is there such a desktop? */
     public static boolean desk() { return Notes.desk(); }
     /** May this app have notifications at all? */

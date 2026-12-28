@@ -71,10 +71,13 @@
   const refuse = (key, text, page) => {
     if (refused.has(key)) return; refused.add(key);
     const d = document.createElement('div'), p = document.createElement('p'), b = (t, f, c) => { const x = document.createElement('button'); x.textContent = t; x.className = c; x.onclick = () => { d.remove(); f(); $('c').focus(); }; d.append(x); };
-    p.textContent = text; d.className = page; d.append(p); b(`[[Open System Settings]]`, () => tell('settings ' + page), 'go'); b(`[[Close]]`, () => { }, ''); $('b').append(d);
+    p.textContent = text; d.className = page || key; d.append(p); if (page) b(`[[Open System Settings]]`, () => tell('settings ' + page), 'go'); b(`[[Close]]`, () => { }, ''); $('b').append(d);
   };
   tiny.refused = on => refuse(on, on ? `[[macOS does not let Tinydroid know the location. That can be changed in System Settings, Privacy and Security, Location Services.]]` : `[[Location Services are turned off on this Mac, so apps get no location. They can be turned on in System Settings, Privacy and Security, Location Services.]]`, 'place');
-  tiny.unheard = () => refuse('note', `[[macOS does not let Tinydroid show the notifications of apps. That can be changed in System Settings, Notifications.]]`, 'note');
+  // (note.rs: `state`. Only what the user has decided stands in the settings of macOS)
+  tiny.unheard = why => refuse('note ' + why, why === 'no' ? `[[macOS does not let Tinydroid show the notifications of apps. That can be changed in System Settings, Notifications.]]`
+    : why === 'sign' ? `[[macOS refuses the notifications of apps, because Tinydroid.app is not signed as a whole. This command in Terminal does that: codesign --force -s - Tinydroid.app. Until then the icon in the Dock counts them.]]`
+    : `[[macOS refuses the notifications of apps and does not say why. The icon in the Dock counts them instead.]]`, why === 'no' && 'note');
   tiny.lost = code => { for (const w of [...seen.values()]) if (w.no) w.no({ code, message: '' }); };
   Object.defineProperty(Navigator.prototype, 'geolocation', { get: () => place, configurable: true });
   // ---- Bluetooth: `navigator.bluetooth` as the page knows it from Chrome, made of what CoreBluetooth says (blue.rs). The list to choose from is our own, and every service can be used ----

@@ -55,6 +55,7 @@ The [rule about automation](usage.md#what-tinydroid-does-not-do-and-why) holds f
 | `tests/together.sh` | what only shows where several parts meet: packed photos that several threads draw, kept code while objects move, two versions of an app, finalizers that wait |
 | `tests/mac.sh` | `tools/mac.sh`, on a made-up Mac: other programs stand in for Lima, those of macOS and Tinydroid itself |
 | `tests/macos.sh` | the program for Intel Macs, on one |
+| `tests/macnote.sh Tinydroid.app` | why macOS refuses notifications, on a Mac of GitHub: signatures, places and ways to start, with its Notification Center off and on; it only prints |
 | `tests/services.sh` | system services that several threads use at the same time, with short turns and slow files |
 | `tests/acak.sh [first] [count]` | random Java programs: translated, interpreted, and on the JVM of the computer |
 | `tests/avc.sh`, `tests/hevc.sh`, `tests/vp9.sh`, `tests/av1.sh` | H.264, H.265, VP9 and AV1 streams with many settings, bit for bit against ffmpeg |
