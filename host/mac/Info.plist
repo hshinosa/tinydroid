@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- What macOS has to know about Tinydroid.app. tools/dev/macos.sh puts in the version, and makes a file for each language of the texts in double brackets. -->
+<plist version="1.0"><dict>
+<key>CFBundleIdentifier</key><string>id.tinydroid.Tinydroid</string>
+<key>CFBundleName</key><string>Tinydroid</string>
+<key>CFBundleExecutable</key><string>tinydroid</string>
+<key>CFBundleIconFile</key><string>tinydroid</string>
+<key>CFBundlePackageType</key><string>APPL</string>
+<key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
+<key>CFBundleDevelopmentRegion</key><string>en</string>
+<key>CFBundleShortVersionString</key><string>VERSION</string>
+<key>CFBundleVersion</key><string>VERSION</string>
+<key>LSMinimumSystemVersion</key><string>11.0</string>
+<key>LSApplicationCategoryType</key><string>public.app-category.developer-tools</string>
+<key>NSHumanReadableCopyright</key><string>GNU Affero General Public License 3.0</string>
+<key>NSPrincipalClass</key><string>NSApplication</string>
+<key>NSHighResolutionCapable</key><true/>
+<key>NSSupportsAutomaticGraphicsSwitching</key><true/>
+<!-- what apps on the device may ask for: macOS shows these when the first of them does -->
+<key>NSCameraUsageDescription</key><string>[[Apps on the device that you have allowed to take pictures get what this camera sees.]]</string>
+<key>NSMicrophoneUsageDescription</key><string>[[Apps on the device that you have allowed to record audio get what this microphone hears.]]</string>
+<key>NSBluetoothAlwaysUsageDescription</key><string>[[Apps on the device can find Bluetooth devices that you choose, and connect to them.]]</string>
+<key>NSLocationWhenInUseUsageDescription</key><string>[[Apps on the device that you have allowed to know the location get the one of this Mac.]]</string>
+<key>NSLocationUsageDescription</key><string>[[Apps on the device that you have allowed to know the location get the one of this Mac.]]</string>
+<!-- the page of the window comes from this very program, by way of 127.0.0.1 -->
+<key>NSAppTransportSecurity</key><dict>
+<key>NSAllowsLocalNetworking</key><true/>
+<key>NSExceptionDomains</key><dict><key>127.0.0.1</key><dict><key>NSExceptionAllowsInsecureHTTPLoads</key><true/></dict></dict>
+</dict>
+<key>UTImportedTypeDeclarations</key><array><dict>
+<key>UTTypeIdentifier</key><string>com.android.package-archive</string>
+<key>UTTypeDescription</key><string>[[Android app]]</string>
+<key>UTTypeConformsTo</key><array><string>public.data</string></array>
+<key>UTTypeTagSpecification</key><dict>
+<key>public.filename-extension</key><array><string>apk</string><string>xapk</string><string>apks</string><string>apkm</string></array>
+<key>public.mime-type</key><array><string>application/vnd.android.package-archive</string></array>
+</dict></dict></array>
+<key>CFBundleDocumentTypes</key><array>
+<dict><key>CFBundleTypeName</key><string>[[Android app]]</string><key>CFBundleTypeRole</key><string>Viewer</string><key>LSHandlerRank</key><string>Default</string><key>LSItemContentTypes</key><array><string>com.android.package-archive</string></array></dict>
+<!-- anything else can be dropped onto the icon in the Dock, and goes to the Download folder of the device -->
+<dict><key>CFBundleTypeName</key><string>[[File]]</string><key>CFBundleTypeRole</key><string>Viewer</string><key>LSHandlerRank</key><string>None</string><key>LSItemContentTypes</key><array><string>public.data</string><string>public.folder</string></array></dict>
+</array>
+</dict></plist>

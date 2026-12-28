@@ -1,13 +1,25 @@
-//! What the host needs from Linux.
+//! What the host needs from Linux. (And from macOS: what is different there is in mac/)
 #[cfg(target_arch = "x86_64")]
 pub mod browser;
 pub mod code;
 pub mod fs;
 pub mod gl;
 pub mod link;
+#[cfg(target_os = "macos")]
+pub mod mac;
+#[cfg(target_os = "macos")]
+pub use mac::{one, page};
+#[cfg(not(target_os = "macos"))]
 pub mod one;
+#[cfg(not(target_os = "macos"))]
 pub mod page;
 pub mod sock;
+/// Error numbers are those of Linux.
+#[cfg(target_os = "macos")]
+pub use mac::error;
+#[cfg(not(target_os = "macos"))]
+#[inline(always)]
+pub fn error(e: i32) -> i32 { e }
 use std::os::fd::AsRawFd;
 
 /// The program's own code and that of the C library: what starting up has mapped goes, what is used comes back.
@@ -20,6 +32,9 @@ pub fn init() {
 /// them are never looked at, but they count as ours, and dropping them does not help for long. What
 /// userfaultfd watches is mapped page by page. So this asks for a kind of watching that does nothing
 /// else (Linux 6.7; before that everything stays as it is).
+#[cfg(target_os = "macos")]
+pub fn exact(_: usize, _: usize) {}
+#[cfg(not(target_os = "macos"))]
 pub fn exact(a: usize, n: usize) {
     use std::sync::atomic::*;
     static FD: AtomicI32 = AtomicI32::new(-1);
@@ -42,25 +57,44 @@ pub fn private(p: &str, b: &[u8]) -> std::io::Result<()> { use std::io::Write; u
 pub fn forget(d: &[u8]) { if !fs::is_file(d) { return; } let a = (d.as_ptr() as usize + 4095) & !4095; let e = (d.as_ptr() as usize + d.len()) & !4095; if e > a { unsafe { libc::madvise(a as *mut _, e - a, libc::MADV_DONTNEED); } } }
 /// Memory for translated code, for the whole program: 8 MiB are enough for everything that apps run often, only games get all of it.
 #[cfg(target_arch = "x86_64")]
-pub fn translate() -> Result<(), &'static str> { page::catch(); code::provide(64 << 20, std::env::var("TINYDROID_JIT").map_or(false, |v| v == "less"), page::guest().0) }
+pub fn translate() -> Result<(), &'static str> {
+    page::catch();
+    let r = code::provide(64 << 20, std::env::var("TINYDROID_JIT").map_or(false, |v| v == "less"), page::guest().0);
+    // there the signal that code.rs listens to also means a page that is locked
+    #[cfg(target_os = "macos")]
+    page::catch();
+    r
+}
 /// The same for code made from Java. Address space: how much of it may be used is up to the core.
 #[cfg(target_arch = "x86_64")]
 pub fn java_code() -> Result<tinydroid_core::dj::Space, &'static str> { page::catch(); code::java(64 << 20, 16 << 20) }
 /// What the system says about the memory, for the log: nothing that is not known here
 pub fn parts() -> String { String::new() }
 /// KiB in memory, and what of it is pages of files
+#[cfg(target_os = "macos")]
+pub fn resident() -> (u64, u64) { let u = mac::usage(); (u.0, u.3) }
+#[cfg(not(target_os = "macos"))]
 pub fn resident() -> (u64, u64) { let s = std::fs::read_to_string("/proc/self/statm").unwrap_or_default(); let mut w = s.split(' ').skip(1).map(|v| v.parse::<u64>().unwrap_or(0) * 4); let (r, f) = (w.next().unwrap_or(0), w.next().unwrap_or(0)); (r, f.saturating_sub((tinydroid_core::a64::jit::held() + tinydroid_core::dj::held()) as u64 >> 10)) }
 /// What the process has for itself, and pages of files; in KiB
 pub fn shown() -> (u64, u64) { let (r, f) = resident(); (r.saturating_sub(f), f) }
 /// The most that was resident at any time, in KiB
+#[cfg(target_os = "macos")]
+pub use mac::most;
+#[cfg(not(target_os = "macos"))]
 pub fn most() -> u64 { std::fs::read_to_string("/proc/self/status").ok().and_then(|s| s.lines().find_map(|l| l.strip_prefix("VmHWM:")?.trim().split(' ').next()?.parse().ok())).unwrap_or(0) }
 /// Resident, proportional, private and written, of files; in KiB
+#[cfg(target_os = "macos")]
+pub use mac::usage;
+#[cfg(not(target_os = "macos"))]
 pub fn usage() -> (u64, u64, u64, u64) {
     let s = std::fs::read_to_string("/proc/self/smaps_rollup").unwrap_or_default();
     let g = |k: &str| s.lines().find(|l| l.starts_with(k)).and_then(|l| l.split_whitespace().nth(1)).and_then(|v| v.parse().ok()).unwrap_or(0);
     (g("Rss:"), g("Pss:"), g("Private_Dirty:"), g("Pss_File:"))
 }
 /// Bytes that this process has made the kernel write to a disk, now or soon. It goes on counting over `again`.
+#[cfg(target_os = "macos")]
+pub use mac::written;
+#[cfg(not(target_os = "macos"))]
 pub fn written() -> u64 { let s = std::fs::read_to_string("/proc/self/io").unwrap_or_default(); let g = |k: &str| s.lines().find_map(|l| l.strip_prefix(k)).and_then(|v| v.trim().parse::<u64>().ok()).unwrap_or(0); g("write_bytes:").saturating_sub(g("cancelled_write_bytes:")) }
 /// The mappings that hold most resident memory.
 pub fn maps() {
@@ -114,8 +148,9 @@ pub fn map(p: &str) -> Result<&'static [u8], String> {
         Ok(std::slice::from_raw_parts(a as *const u8, n))
     }
 }
-/// Start this program again in the same process, with other arguments.
-pub fn again(args: &[String]) -> ! { use std::os::unix::process::CommandExt; one::keep(); let e = std::process::Command::new("/proc/self/exe").args(args).exec(); panic!("exec: {e}") }
+/// Start this program again in the same process, with other arguments. By its name, as long as there is something of that name: where another program translates this one (Rosetta, QEMU), the link
+/// may lead to that one. The link still leads here when the file has been replaced.
+pub fn again(args: &[String]) -> ! { use std::os::unix::process::CommandExt; one::keep(); let p = std::env::current_exe().ok().filter(|p| p.exists()).unwrap_or("/proc/self/exe".into()); let e = std::process::Command::new(p).args(args).exec(); panic!("exec: {e}") }
 /// A game runs: this process may take more of the computer than others. Not without asking somebody here.
 pub fn game(_on: bool) {}
 pub fn crowd() { sock::crowd(); }

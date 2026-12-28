@@ -20,6 +20,7 @@ pub enum Stop { Yield, Switch, Trap(Trap) }
 pub fn run(vm: &mut Vm, t: &mut Thread, budget: i32) {
     let mut budget = budget;
     loop {
+        if vm.dbg.on && crate::debug::gate(vm, t) { return; }
         if t.dead || t.wait != Wait::None || vm.exit_code.is_some() { return; }
         let fl = *t.w(t.fp + F_FLAGS);
         if fl & FF_NEEDLOCK != 0 {
@@ -32,9 +33,9 @@ pub fn run(vm: &mut Vm, t: &mut Thread, budget: i32) {
             FK_DEX => {
                 let b0 = budget;
                 #[cfg(target_arch = "x86_64")]
-                let s = crate::dj::go(vm, t, &mut budget);
+                let s = if vm.dbg.on && crate::debug::alone(vm, t) { unsafe { exec(vm, t, &mut budget) } } else { crate::dj::go(vm, t, &mut budget) };
                 #[cfg(not(target_arch = "x86_64"))]
-                let s = unsafe { exec(vm, t, &mut budget) };
+                let s = { if vm.dbg.on { crate::debug::alone(vm, t); } unsafe { exec(vm, t, &mut budget) } };
                 let n = (b0 - budget).max(0) as u64;
                 t.insns += n;
                 vm.insns += n;
@@ -176,7 +177,7 @@ fn take_cont(t: &mut Thread) -> (ContFn, Vec<u32>) {
     (f, (0..n).map(|i| *t.w(r + 4 + i)).collect())
 }
 /// False: the stack is full, and that is what has to be thrown.
-fn push_cont(t: &mut Thread, f: ContFn, st: &[u32], refs: u32, flags: u32) -> bool {
+pub(crate) fn push_cont(t: &mut Thread, f: ContFn, st: &[u32], refs: u32, flags: u32) -> bool {
     if !t.ensure(st.len() as u32 + HDR + 8) { return false; }
     let nfp = t.sp;
     *t.w(nfp + F_PREV) = nfp - t.fp;
@@ -285,7 +286,7 @@ fn on_trap2(vm: &mut Vm, t: &mut Thread, x: Trap, inherit: u32) {
         Trap::Exit(c) => vm.exit_code = Some(c),
     }
 }
-fn push_clinit(vm: &mut Vm, t: &mut Thread, c: ClassId, m: MethodId) {
+pub(crate) fn push_clinit(vm: &mut Vm, t: &mut Thread, c: ClassId, m: MethodId) {
     push_call2(vm, t, m, &[], FF_CLINIT | FF_RETRY);
     *t.w(t.fp + F_LOCK) = c;
 }
@@ -310,8 +311,23 @@ pub fn throw_new(vm: &mut Vm, t: &mut Thread, c: ClassId, msg: &str) {
     if let Err(Trap::Init(c, m)) = vm.ensure_init(t, c) { push_clinit(vm, t, c, m); }
 }
 
-/// Find the handler for `e`, popping frames.
-pub fn unwind(vm: &mut Vm, t: &mut Thread, mut e: Ref) {
+/// The handler that a method has for an exception of this class at pc
+pub(crate) fn handler(vm: &mut Vm, m: MethodId, pc: u32, ec: ClassId) -> Option<u32> {
+    let d = vm.mdex(m);
+    d.find_handler(vm.mth(m).code, pc, |ty| {
+        let desc = d.type_desc(ty);
+        let h = hash_bytes(desc);
+        match vm.find_loaded(desc, h, d.loader).or_else(|| vm.find_loaded(desc, h, 0)) {
+            Some(hc) => vm.instance_of(ec, hc),
+            // a class nobody loaded cannot be the type of a live object,
+            // unless it is only known under its defining loader
+            None => is_named(vm, ec, desc),
+        }
+    })
+}
+/// Find the handler for `e`, popping frames. A debugger may want to see it first: then the thread stops, and `gate` goes on with it.
+pub fn unwind(vm: &mut Vm, t: &mut Thread, e: Ref) { if !(vm.dbg.on && crate::debug::thrown(vm, t, e)) { unwind_(vm, t, e) } }
+pub(crate) fn unwind_(vm: &mut Vm, t: &mut Thread, mut e: Ref) {
     if vm.trace & T_EXC != 0 {
         let s = vm.describe(e);
         let n = t.name.clone();
@@ -346,20 +362,8 @@ pub fn unwind(vm: &mut Vm, t: &mut Thread, mut e: Ref) {
             FK_DEX => {
                 let m = *t.w(t.fp + F_METHOD);
                 let pc = *t.w(t.fp + F_PC);
-                let d = vm.mdex(m);
-                let code = vm.mth(m).code;
                 if fl & FF_NEEDLOCK == 0 {
-                    let h = d.find_handler(code, pc, |ty| {
-                        let desc = d.type_desc(ty);
-                        let h = hash_bytes(desc);
-                        match vm.find_loaded(desc, h, d.loader).or_else(|| vm.find_loaded(desc, h, 0)) {
-                            Some(hc) => vm.instance_of(ec, hc),
-                            // a class nobody loaded cannot be the type of a live object,
-                            // unless it is only known under its defining loader
-                            None => is_named(vm, ec, desc),
-                        }
-                    });
-                    if let Some(h) = h {
+                    if let Some(h) = handler(vm, m, pc, ec) {
                         *t.w(t.fp + F_PC) = h;
                         t.exc = e;
                         return;
@@ -568,7 +572,13 @@ unsafe fn step(vm: &mut Vm, m: MethodId, pc: u32, regs: *const u32, t: &mut Thre
     vm.log(3, "step", &s);
 }
 
-pub(crate) unsafe fn exec(vm: &mut Vm, t: &mut Thread, budget: &mut i32) -> Stop {
+/// There are two of it: one that asks the debugger before every instruction (debug.rs), and one that knows nothing of debuggers.
+#[inline(always)]
+pub(crate) unsafe fn exec(vm: &mut Vm, t: &mut Thread, budget: &mut i32) -> Stop { if vm.dbg.on { seen(vm, t, budget) } else { exec_::<false>(vm, t, budget) } }
+#[cold]
+#[inline(never)]
+unsafe fn seen(vm: &mut Vm, t: &mut Thread, budget: &mut i32) -> Stop { exec_::<true>(vm, t, budget) }
+unsafe fn exec_<const D: bool>(vm: &mut Vm, t: &mut Thread, budget: &mut i32) -> Stop {
     let mut b = *budget;
     let mut regs: *mut u32;
     let mut base: *const u16;
@@ -602,6 +612,8 @@ pub(crate) unsafe fn exec(vm: &mut Vm, t: &mut Thread, budget: &mut i32) -> Stop
     }} }
     // the method on top, which is all in its frame, has code
     macro_rules! code { () => {{
+        // `run` finds out whether this may go on in translated code
+        if D { *budget = b; return Stop::Switch; }
         #[cfg(target_arch = "x86_64")]
         match crate::dj::over(vm, t, &mut b) { None => load!(), Some(s) => { *budget = b; return s } }
         #[cfg(not(target_arch = "x86_64"))]
@@ -609,6 +621,7 @@ pub(crate) unsafe fn exec(vm: &mut Vm, t: &mut Thread, budget: &mut i32) -> Stop
     }} }
     load!();
     loop {
+        if D { save!(); if crate::debug::at(vm, t) { *budget = b; return Stop::Yield; } }
         let i = *pc;
         let op = i as u8;
         #[cfg(feature = "trace")]
@@ -668,7 +681,9 @@ pub(crate) unsafe fn exec(vm: &mut Vm, t: &mut Thread, budget: &mut i32) -> Stop
             if x.flags & MF_CHECKED == 0 { analyse(vm, m); }
             let mut strinit = 0;
             loop {
-                let f = x.flags;
+                let mut f = x.flags;
+                // somebody who steps into it, or has a breakpoint in there, wants to see it
+                if D && f & (MF_GETTER | MF_SETTER | MF_NOP) != 0 && crate::debug::shows(vm, t, m) { f &= !(MF_GETTER | MF_SETTER | MF_NOP); }
                 if f & (MF_GETTER | MF_SETTER | MF_NOP | MF_NATIVE | MF_OVERRIDE | MF_ABSTRACT | MF_SYNC | MF_HOOK) == 0 {
                     // plain bytecode
                     let to = vm.dex(x.dex as u32);

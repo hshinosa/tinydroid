@@ -17,14 +17,17 @@ Nothing here has a date.
 |---|---|
 | Notifications outside of the window of their app: on the home screen, or on the desktop of the computer | `java/tinydroid/Notes.java`, `Shade.java` |
 | Alarms and jobs run only while their app is open, because one app is alive at a time | `java/tinydroid/Misc.java`, `Jobs.java` |
-| Services that a manifest puts into a second process are not started | `java/tinydroid/Am.java` |
+| Processes of an app besides its main one ([why there are none](#more-than-one-process-for-an-app)): a service that a manifest puts into one is not started unless the app binds to it | `java/tinydroid/Am.java`, `Pm.aside` |
 | Another app beside the one that is open cannot ask for permissions, has services and receivers that an intent without a package does not find, and takes the whole process with it if its native code fails | `java/tinydroid/Guest.java`, `Atm.java`, `Pm.java` |
 | `<queries>` in a manifest is not looked at: an app for Android 11 without `QUERY_ALL_PACKAGES` does not see the others | `sees` in `java/tinydroid/Pm.java` |
-| Debugger (JDWP) | `core/src/adb/`, `core/src/interp.rs` |
-| Camera, location, sensors | `java/tinydroid/Services.java`, `core/src/fw/bits.rs` |
+| The debugger cannot change code while it runs ("Apply Changes"), drop frames, count the objects of a class, or tell when threads wait for each other's locks; there is none for native code | `core/src/debug/jdwp.rs`, `core/src/a64/` |
+| Location, sensors | `java/tinydroid/Services.java`, `core/src/fw/bits.rs` |
+| The camera for native code (`ACameraManager`) | `core/src/a64/parts.rs`, `java/tinydroid/Lens.java` |
 | A decoder for H.265 with more than 8 bits; now only apps that bring their own can play these | `core/src/vp9/` shows how one keeps more than 8 bits |
 | Encoders for AMR and Opus: recordings are AAC | `core/src/sound/aac.rs` shows how one is built in, `java/tinydroid/Encoder.java` how it gets to the apps |
-| Video encoders, `AMediaCodec_createEncoderByType` among them | `java/tinydroid/Codec.java` |
+| Encoders for H.265 and VP9; H.264 is there | `core/src/h264/encode.rs` shows how one is built in, `java/tinydroid/Avc.java` how it gets to the apps |
+| `AMediaCodec_setAsyncNotifyCallback`: native code has to ask for its buffers | `java/tinydroid/Ndk.java` |
+| Recording what the device plays (`AudioPlaybackCaptureConfiguration`) | `java/tinydroid/Mirror.java`, `java/tinydroid/Mic.java` |
 | Showing PDF files (`PdfRenderer`) | `core/src/fw/pdf.rs` |
 | Printing on paper; now a page becomes a PDF file | `java/tinydroid/Paper.java` |
 | RenderScript that an app brings itself; the ready-made scripts work | `core/src/fw/script.rs` |
@@ -33,6 +36,8 @@ Nothing here has a date.
 | "Always" in the question which app opens something | `java/tinydroid/Atm.java` |
 | `window.opener` in a WebView, and input inside frames from other sites | `java/tinydroid/WebPage.java`, `host/src/web.rs` |
 | A window on Linux, instead of a page in the browser | `host/src/unix/` |
+| macOS without a Linux machine. The program for Intel Macs ([how](building.md#macos)) has run on one Mac, with a window of its own, and nobody has used it for longer. Missing: packed memory, which needs a way to locked pages (Mach exceptions, or a second address for the heaps), OpenGL by the graphics card, Apple's emoji (the tables `sbix` and `morx`), a signature that Apple knows and its notarisation, the way back from the browser to an app | `host/src/unix/mac/`, `host/src/unix/code.rs`, `core/src/gfx/font.rs` |
+| `tools/mac.sh` with its Linux machine on a real Mac: Apple's virtualization, the shared folder, Rosetta | `tools/mac.sh` |
 | Computers with an ARM64 processor. The program has not been tried there, and it would interpret everything, although the code of apps could run as it is | `core/src/a64/` |
 | A system image that is built from the sources of AOSP ([why](building.md#licences)) | `tools/mkimage.py` |
 
@@ -41,6 +46,25 @@ Nothing here has a date.
 - With Mesa's OpenGL on Direct3D 12, which Microsoft offers for computers without a driver of their own, an app in game mode ended with E_INVALIDARG as soon as it drew.
 - The tests of the ARM64 translator crashed once with SIGSEGV after a few seconds, on a busy computer. More than a hundred attempts did not bring it back.
 - Once the installed apps in a data folder were gone: their folders in `/data/app` could not be read as packages. If that happens to you, the log has the contents of `/data/app`. Please send it.
+
+## More than one process for an app
+
+`android:process=":remote"` and `android:isolatedProcess` put parts of an app into processes of their own. Here all of them share the main one. What an app notices of that:
+
+- `Application.onCreate` runs once, with the name of the main process. What an app sets up only for the name of another one is missing when it binds to a service from there.
+- Static fields are the same on both sides, and `onBind` hands over the object itself, not a proxy. Apps seldom mind.
+- `Process.myPid`, `Application.getProcessName` and `getRunningAppProcesses` know one process, and an isolated service has the number (uid) and the rights of the app.
+- A crash in such a service takes the app with it. If a component of another process ends its process, though, that does not end the app (`ending` in `Atm.java`), and pages that show a crash or start the app again work.
+- What such a service would do in the background does not happen, because it is not started.
+
+An app that lies beside another one has a class loader, an `Application` and static fields of its own (`Guest.java`), and the same could be done with a second copy of one package. It was looked at and not done:
+
+- Native libraries exist once. Whichever copy loads one second does not get its `JNI_OnLoad`, and its classes would call into the globals of the first. Services in other processes are often there because of native code: players, push, databases, things that may crash. Each copy would need its own libraries, with their data, their relocations and their own translated code.
+- Who asks is told by the uid, and the services keep their notes by package. Here both would be equal for the two, and files, preferences and databases would be the same as well, with locks that hold between processes and not within one.
+- Classes, statics, strings and translated Java code would be there twice, along with everything that the second `Application.onCreate` sets up, out of 50 MB. That has not been measured.
+- Services that work today, because they find what the main process has set up, would stop doing so.
+
+What would carry it is a second real process with a binder between the two, and that is another design than this one.
 
 ## Faster and smaller
 

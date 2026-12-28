@@ -667,11 +667,11 @@ Permintaan sambungan
 {0} wants to set up a VPN connection that allows it to monitor network traffic. Only accept if you trust the source.
 {0} ingin menyiapkan sambungan VPN yang memungkinkannya memantau traffic jaringan. Terima hanya jika Anda memercayai sumber.
 
-Can't record the screen
-Tidak bisa merekam layar
+{0} will start capturing everything that is shown on your screen.
+{0} akan mulai merekam semua yang ditampilkan di layar Anda.
 
-{0} wants to record or share the screen. This device can't do that yet.
-{0} ingin merekam atau membagikan layar. Perangkat ini belum bisa melakukannya.
+Start now
+Mulai sekarang
 
 # ---- What an app asks for ----
 
@@ -808,6 +808,36 @@ Tidak ada telepon di sini
 
 This device has no camera
 Tidak ada kamera di sini
+
+The browser doesn't lend its camera to Tinydroid
+Browser tidak meminjamkan kameranya ke Tinydroid
+
+The camera can't be opened
+Kamera tidak bisa dibuka
+
+Take a photo
+Ambil foto
+
+Switch camera
+Ganti kamera
+
+Try again
+Ulangi
+
+Use this photo
+Pakai foto ini
+
+Record a video
+Rekam video
+
+Use this video
+Pakai video ini
+
+The video can't be saved
+Video tidak bisa disimpan
+
+Saved: {0}
+Tersimpan: {0}
 
 There is no SMS app yet
 Belum ada aplikasi untuk SMS
@@ -1095,3 +1125,115 @@ Mikrofon tidak bisa dipakai
 
 The recording can't be saved
 Rekaman tidak bisa disimpan
+
+# ---- Bluetooth, on the page of --serve ----
+
+Choose a device
+Pilih perangkat
+
+{0} is looking for Bluetooth devices.
+{0} sedang mencari perangkat Bluetooth.
+
+{0} has stopped looking for Bluetooth devices. If you choose one now, it finds it the next time.
+{0} sudah berhenti mencari perangkat Bluetooth. Jika Anda memilih satu sekarang, aplikasi itu akan menemukannya lain kali.
+
+{0} wants to use Bluetooth. This browser can't lend it. Chrome and Edge can, Safari and Firefox can't.
+{0} ingin memakai Bluetooth. Browser ini tidak bisa meminjamkannya. Chrome dan Edge bisa, Safari dan Firefox tidak.
+
+{0} wants to use Bluetooth, but this computer has none, or it is turned off.
+{0} ingin memakai Bluetooth, tetapi komputer ini tidak memilikinya, atau Bluetooth dimatikan.
+
+{0} wants to connect to {1}, which was chosen earlier. The browser wants you to choose it again.
+{0} ingin terhubung ke {1}, yang dipilih sebelumnya. Browser meminta Anda memilihnya lagi.
+
+{0} wants to connect to a Bluetooth device. Choose it here.
+{0} ingin terhubung ke perangkat Bluetooth. Pilih di sini.
+
+{0} looks for a service of {1} that the browser has not released: {2}. It releases only those that were named when the device was chosen. Choose it again, and it is among them. Then {0} has to connect again.
+{0} mencari layanan {1} yang tidak dibuka oleh browser: {2}. Browser hanya membuka layanan yang disebutkan saat perangkat dipilih. Pilih lagi, dan layanan itu akan disertakan. Setelah itu {0} harus terhubung lagi.
+
+The browser says: {0}
+Browser mengatakan: {0}
+
+# ---- The window of a Mac: its menus, and what macOS says when it asks for something ----
+
+Quit {0}
+Keluar dari {0}
+
+Hide {0}
+Sembunyikan {0}
+
+About {0}
+Tentang {0}
+
+Hide others
+Sembunyikan lainnya
+
+Show all
+Tampilkan semua
+
+File
+Berkas
+
+Edit
+Edit
+
+Cut
+Potong
+
+Paste
+Tempel
+
+Tilt and shake
+Miringkan dan guncang
+
+View
+Tampilan
+
+Actual size
+Ukuran sebenarnya
+
+Larger
+Perbesar
+
+Smaller
+Perkecil
+
+Minimize
+Ciutkan
+
+Zoom
+Zum
+
+Bring all to front
+Bawa semua ke depan
+
+Android app
+Aplikasi Android
+
+Apps on the device that you have allowed to take pictures get what this camera sees.
+Aplikasi di perangkat yang sudah kamu izinkan memotret menerima apa yang dilihat kamera ini.
+
+Apps on the device that you have allowed to record audio get what this microphone hears.
+Aplikasi di perangkat yang sudah kamu izinkan merekam suara menerima apa yang didengar mikrofon ini.
+
+Apps on the device can find Bluetooth devices that you choose, and connect to them.
+Aplikasi di perangkat bisa menemukan perangkat Bluetooth yang kamu pilih, dan terhubung ke sana.
+
+Apps on the device that you have allowed to know the location get the one of this Mac.
+Aplikasi di perangkat yang sudah kamu izinkan mengetahui lokasi menerima lokasi Mac ini.
+
+Looking for Bluetooth devices
+Mencari perangkat Bluetooth
+
+Without a name
+Tanpa nama
+
+Bluetooth is turned off, or this computer has none.
+Bluetooth mati, atau komputer ini tidak punya.
+
+macOS does not let Tinydroid use Bluetooth. That can be changed in System Settings, Privacy and Security, Bluetooth.
+macOS tidak mengizinkan Tinydroid memakai Bluetooth. Itu bisa diubah di Pengaturan Sistem, Privasi dan Keamanan, Bluetooth.
+
+The app waits for a debugger
+Aplikasi menunggu debugger

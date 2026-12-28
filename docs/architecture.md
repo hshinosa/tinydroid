@@ -18,7 +18,7 @@ This document explains the ideas and says in which files they are. [Building](bu
 | `core/src/fw/` | native side of the framework: `view.rs` screen, `pulse.rs` time of the frames, `input.rs`, `text.rs`, `res.rs`, `audio.rs`, `os.rs` |
 | `core/src/gfx/` | 2D drawing, fonts, picture files |
 | `core/src/gl/` | OpenGL ES: a renderer of our own, and `host.rs` for the graphics card |
-| `core/src/h264/`, `h265/`, `sound/` | decoders for video and sound, and the encoder for AAC |
+| `core/src/h264/`, `h265/`, `sound/` | decoders for video and sound, and the encoders for H.264 and AAC |
 | `core/src/natives/` | native methods of `java.*`: files, ICU, SQLite, sockets, cryptography, heap dumps |
 | `core/src/pack/`, `host/src/cold.rs` | memory compression |
 | `core/src/adb/` | adb, the shell and its commands |
@@ -26,7 +26,7 @@ This document explains the ideas and says in which files they are. [Building](bu
 | `java/tinydroid/` | system services: `Boot` start, `Pm` packages, `Atm` activities, `Am` processes, `Wm` windows, `Media`, `Installer`, `Settings` and others |
 | `apps/home/` | home screen, file manager, settings page |
 | `lang/` | what Tinydroid says, in other languages than English |
-| `host/src/` | the program for Linux (`unix/`) and Windows (`win/`); `main.rs` has the options and the script commands |
+| `host/src/` | the program for Linux (`unix/`), macOS (`unix/mac/`) and Windows (`win/`); `main.rs` has the options and the script commands |
 | `web/` | the browser version |
 | `tests/`, `tools/` | tests, and what builds the system image and the packages |
 
@@ -121,6 +121,7 @@ All code starts in the interpreter (`cpu.rs`, `simd.rs`, `fast.rs`). In a browse
 
 - A unit is a group of blocks that have been passed through before, at most 384 instructions, so that a loop does not leave the processor registers. Condition flags are computed only if somebody reads them. Targets that are known only at run time are looked up in a table without leaving translated code. An instruction that has no translation calls its function in the interpreter.
 - "Often" begins at 60 times and doubles with every 256 KB of code, up to 480. The space is a ring of 3 MB (64 MB for games); when it is full, the oldest 384 KB go, and what is still in use soon comes back.
+- Code is written at one address and runs at another one that shows the same memory, so no page can be written and executed. At the start a small function that changes a few times shows whether the second address notices (`twins` in `host/src/unix/code.rs`). Where another program translates this one, Rosetta or QEMU, it may not; then both are one address, and if that does not help either, everything is interpreted.
 - The code lies in memory that is mapped twice, once for writing and once for executing. If the system refuses that, everything is interpreted.
 - Nearly all vector instructions have a translation (`jit/vec.rs`), and some pairs that often come together are done at once. `tests/neon.sh` measures real decoders.
 - The result is the same as the interpreter's, bit for bit. `jit/test.rs` compares the two with random programs, and the interpreter was compared with QEMU. NaN values differ between Arm and x86, but every such case makes x86 report "invalid"; that report becomes a fault, and the interpreter repeats the instruction (`fpu.rs`).
@@ -278,6 +279,18 @@ What Tinydroid itself says to people stands in the code in English, as `tr("Inst
 
 On Windows the device draws straight into a sheet, a DIB section with the colours in the order of Windows (`win/carry.rs`). One thread copies the parts that have changed, one `BitBlt` for each rectangle, and waits if it is not time yet; the app meanwhile draws into a second sheet, which exists only while it is needed. If the window has another size than the device, `Fit` computes the pixels (`gfx/fit.rs`). That thread never reads the heap of the program, because its pages may be packed.
 
+### A window on a Mac
+
+Tinydroid.app (`host/src/unix/mac/window.rs`) is a second process of the same program. It opens a window with the WebKit of the system, which shows the page of `--serve`, and starts the device with `--serve` beside it.
+
+- **Why the page, and no picture of our own as on Windows:** camera, microphone, tilting, sound, input methods and dropped files are in that page already, and are tried out there. WebKit belongs to macOS, so nothing comes along with the program. What it costs is a copy of each picture through a socket of this computer.
+- **Why two processes:** for each app the device becomes another process with the same number (`exec`), and macOS closes the windows of a program that does this. AppKit also wants the first thread for itself, which is that of the device. So the main loop of the device is the same with and without a window, and if the device breaks, the window stays and starts it again.
+- **What holds them together:** the window opens a port that the system chooses, on 127.0.0.1 only, and leaves it to the device (`--under <socket>,<process>`). A page that asks before the device is there waits for it, and is not refused. SIGTERM means that the window is closed: the app in front gets the time to save. The device also ends if the window is gone.
+- **What the page does not know:** `window.js` runs in it before everything else. It lets the device fill the window, tells the program about its shape, and brings what WebKit has not: `navigator.geolocation` (`place.rs`, CoreLocation) and `navigator.bluetooth` (`blue.rs`, CoreBluetooth, with a list to choose from in the page). `serve.html` is the same file as in a browser. Pages may only ever be those of this port, and only these get the camera.
+- **Without Apple's SDK:** the program is linked on Linux with the C library alone. `objc.rs` loads AppKit, WebKit and the others when the window opens, sends messages by their names, and makes the classes that listen. Nobody checks the types of a message there, so they stand at each call.
+
+`tests/jendela.sh` tries all of that on Linux but for AppKit, with Chromium in the place of WebKit.
+
 ### Rotation
 
 `Atm.wanted` finds the rotation that the front activity asks for, or that the user has chosen. It is applied before that activity starts, so a landscape game never sees a portrait screen. Until its windows have drawn in the new size, the old picture stays.
@@ -336,7 +349,17 @@ Sound files are decoded in `core/src/sound` (MP3, AAC, Vorbis, Opus, FLAC, WAV),
 
 The way back begins at the microphone (`fw/senses.rs`), which has 48 kHz and one channel. `fw/record.rs` keeps for each one who records the samples as he wants them: AudioRecord, and below it OpenSL ES, AAudio and MediaRecorder. The rate changes through a table of sin(x) / x, so that tones which do not fit are left out and do not come back as others. As long as nothing comes, because the browser still asks or because the microphone is mute, there is silence that takes just as long. If the browser says no, `startRecording` fails as if another app had the microphone. Who records now is known to AudioManager (`Mic.java`).
 
-`sound/aac.rs` is the encoder for AAC-LC. A model of hearing says how much noise each band of the spectrum hides; from that follow the scale factors, and what does not fit into the bits of a packet makes the noise of all bands louder. Sudden sounds get short windows. `Encoder.java` is the side of MediaCodec that compresses, with one `Kind` for each format; `Recorder.java` is MediaRecorder, with one `Side` for sound and a place for one for pictures, and writes through `Muxer.java`.
+The camera goes the same way (`Senses.look`). `Eye.java` is the lens that all ways to it share: one at a time, asked again when the device is held another way or an app wants bigger pictures, and it writes the JPEG files. `Lens.java` is `media.camera` and one opened device: requests, bursts, repeating ones, results. The framework makes camera2 from that, with the metadata in `fw/eye.rs`. `Shutter.java` is the older `android.hardware.Camera`, `Snap.java` the page that takes a photo or a video for another app. MediaRecorder gets the pictures of the older one through `Shutter.show`, as the sensor sees them, and the file says how to turn them. The sensor sits in the case as in a phone, at 90 degrees at the back and at 270 in front, so the browser turns its pictures to where such a sensor would have them. Apps that turn them back show them upright.
+
+A SurfaceView that is scaled does not know it: its position comes from the thread of the app, which knows only the layout. `gfx/damage.rs` finds out where its node is in the end and tells it (`Node::asks`), but only once something is scaled, because that comes one picture later.
+
+`sound/aac.rs` is the encoder for AAC-LC. A model of hearing says how much noise each band of the spectrum hides; from that follow the scale factors, and what does not fit into the bits of a packet makes the noise of all bands louder. Sudden sounds get short windows. `Encoder.java` is the side of MediaCodec that compresses, with one `Kind` for each format; `Recorder.java` is MediaRecorder, with one `Side` for sound and one for pictures, and writes through `Muxer.java`.
+
+`h264/encode.rs` is the encoder for H.264: Constrained Baseline, one slice for each picture, and only the picture before as a reference. It shares prediction, transforms and the deblocking filter with the decoder, so what it believes to have written is what a decoder shows. `measure.rs` compares blocks, eight or sixteen samples at a time, and `rate.rs` chooses the quantizer: a small copy of each picture says how much is new, where something scrolls and where another scene begins, and a debt of bits is paid back slowly, so that a cut does not empty the buffer. The work is done in pieces, so that other threads get their turn.
+
+What an encoder is to compress comes as bytes or through a surface (`fw/film.rs`). Such a surface is a queue like that of an ImageReader: OpenGL, a canvas, a decoder or a camera puts pictures into it, with their times, and `Avc.java` or the `Film` of `Recorder.java` takes them out on a thread of its own. Frames of a decoder or a camera keep their colours, everything else becomes YCbCr on the way in.
+
+An app that records the screen asks for it (`Ask.java`) and gets a virtual display for its surface (`Mirror.java`). The yes is for that package and for nobody who lives beside it. The compositor tells `fw/mirror.rs` which parts have changed. These are painted once more into a picture for others, in which secret windows are black, at most 30 times a second and not at all while nothing changes.
 
 ## Game mode
 
@@ -356,7 +379,7 @@ When several activities take an intent equally well, `Pm.resolveIntent` answers 
 
 - `Jobs.java` runs jobs of `JobScheduler` while their app is open. Unfinished ones are written down and go on when it is opened again. Nothing runs in the background. The same holds for alarms and for `Sync.java`, which wakes the `SyncAdapter` of an app.
 - `Accounts.java` is the account manager. It has the accounts that apps make themselves, in `data/system/app-accounts`. That file is sealed on Windows and hidden from apps (`host/src/vault.rs`).
-- Permissions are asked for once for each group (`Ask.java`). After two refusals nobody asks again; the page of the app in the settings changes them. What is granted is in `data/system/grants`. The camera and the telephone do not exist, so these are refused without a question.
+- Permissions are asked for once for each group (`Ask.java`). After two refusals nobody asks again; the page of the app in the settings changes them. What is granted is in `data/system/grants`. The telephone does not exist, so it is refused without a question; the same goes for the camera and the microphone if no browser lends them.
 - The app runs in the same process as the services, and so does another app that it uses. Permissions are checked by the providers (`Table.need`); they do not protect files against an app that opens their path itself. Tinydroid is not a sandbox for malware. See "What an app can reach".
 
 ### Notifications, printing, the start of an app
@@ -365,7 +388,8 @@ When several activities take an intent equally well, `Pm.resolveIntent` answers 
 - `Paper.java` stands in for a printer. An app lays out its pages as on a phone, and they become a PDF file among the downloads.
 - `Splash.java` shows the background of an app's theme if its first picture takes more than 120 ms. Flutter apps have their logo there.
 - `Vpn.java` gives an app its VPN after one question. Nothing of other apps goes through it, because only one app runs at a time.
-- What the device does not have is said in the words that apps know: no camera and no recording of the screen (`Ask.java`), no place for widgets on the home screen (`Widgets.java`), no driver for Vulkan (`a64/pict.rs`).
+- `Blue.java` is Bluetooth Low Energy: `IBluetoothManager`, `IBluetooth` and `IBluetoothGatt`, below the classes of the framework, which do the rest. It asks the page of `--serve`, which has Web Bluetooth, with lines as for the microphone; they stand at the beginning of the file. The page (`S.bt` and `S.gatt` in `host/src/serve.html`) shows the panels, keeps what was chosen, does one thing after the other for each device, and numbers the attributes in the order of the table, as handles. Callbacks come on a thread of their own, as on a phone: `BluetoothLeScanner` holds a lock and waits for them. `BluetoothGatt.getService` goes through `Blue.java` as well, because only there one hears that an app misses a service that the browser holds back. What an app has asked for and which devices were chosen for it is in `data/system/bluetooth`, one file for each package. `android.hardware.bluetooth` is there together with `bluetooth_le`: every phone that has the second has the first, apps use it to ask whether there is an adapter at all, and an adapter that finds nothing of the classic kind is nothing unusual.
+- What the device does not have is said in the words that apps know: no recording of the screen (`Ask.java`), no place for widgets on the home screen (`Widgets.java`), no driver for Vulkan (`a64/pict.rs`).
 
 ### Contacts, calendar, messages, media
 
@@ -408,13 +432,19 @@ The protocol of adb, the shell and its hundred or so commands are in `core/src/a
 
 It is the shell of a phone that somebody has bought: no root, and `run-as` only for debuggable apps.
 
+### The debugger
+
+`core/src/debug/` speaks JDWP, the protocol of `jdb` and Android Studio, with whoever comes through `adb forward tcp:N jdwp:4321`; `core/src/adb/wire.rs` lets in one at a time, and only to an app under development. A second copy of the interpreter (`exec_::<true>`) asks before every instruction whether a thread has to halt there. It is used only while a debugger is attached, so without one nobody pays for it: what is left is one flag that is looked at when a thread gets its turn.
+
+With a debugger, translated code still runs, but methods with a breakpoint have none and lie inside no other one, and a thread that steps is interpreted. Steps over a call run at full speed: the frame above the one that waits is marked, and code hands over to the interpreter when such a frame returns. When a debugger comes, all code is made anew, and from then on keeps every variable of an app in its frame, also those that nobody reads any more. Halted threads just get no turn. The rest of the device goes on, except for what needs them.
+
 ## What is fixed in the source
 
 Tinydroid is for one person at a window and for developing apps. Some limits belong to that. They are part of the code, and no option, file, variable or build profile changes them:
 
 - One device per computer (`host/src/one.rs`). A second start brings the first one to the front or ends with a message, whichever user, folder or copy of the program it comes from.
 - What a program does to an app (taps, keys, text, a random monkey, reading its views) works only while the app in front is debuggable or belongs to Tinydroid (`core/src/robot.rs`). This holds for adb and for scripts in the same way.
-- No root, and no data of other apps through adb, unless they are debuggable.
+- No root, and no data of other apps through adb, unless they are debuggable. A debugger gets at debuggable apps only (`debuggee` in `core/src/robot.rs`), and at none while a page of a released app lies among theirs.
 - The device says what it is. It does not take the name of another phone, it does not claim that a store installed an app, and it reports no check as passed that was not made.
 
 [CONTRIBUTING.md](../CONTRIBUTING.md) says why changes to these are not accepted.

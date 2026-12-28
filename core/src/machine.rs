@@ -281,6 +281,8 @@ impl Machine {
     /// log hears who has what it waits for; after twice the time the host may ask whether the app should end, and it hears when that is over. Returns when to look again.
     fn listens(&mut self, now: u64) -> u64 {
         let l = self.vm.ext.fw.main_looper as usize;
+        // who is halted does not answer, and that is as it should be
+        if crate::debug::halted(&self.vm) { if std::mem::take(&mut self.keep.mute) == 2 { self.vm.ext.fw.cmds.push("mute 0".into()); } return u64::MAX; }
         let Some(q) = self.vm.ext.fw.loopers.get(l).map(|l| &l.cbs) else { return u64::MAX };
         if q.is_empty() && self.keep.mute == 0 { return u64::MAX; }
         if now < self.keep.heard + 500 * MS { return 500 * MS; }

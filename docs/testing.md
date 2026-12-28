@@ -36,9 +36,12 @@ The [rule about automation](usage.md#what-tinydroid-does-not-do-and-why) holds f
 | `P=quick tests/suite.sh` | the runtime from the inside, by an app that calls it (`tests/suite`), then web pages, and an image that knows only English and Indonesian; `WEB=0` leaves those two out |
 | `P=quick tests/one.sh` | one device per computer: a second start, changes of the app while others try, a killed device, starts from other namespaces and from Docker, two tabs of a browser, and the Windows program under Wine if it is there |
 | `tests/adb.sh target/quick/tinydroid image` | the real `adb` against the device |
+| `P=quick tests/debug.sh` | a debugger over the real `adb`: breakpoints in translated code, steps, variables, exceptions, calls, an app that waits for it, the JDK's `jdb`, and that nobody gets at a released app. `tests/debug.sh looks events` runs only these parts |
 | `P=quick tests/bagian.sh` | apps that consist of several APKs, in all kinds of archives |
 | `P=quick tests/tamu.sh` | two apps in one process: services, providers, broadcasts and pages of an app that is not open, what happens when it falls, and who may show another signature than its own; with `MICROG=<file>` also with a real microG |
 | `tests/tautan.sh target/quick/tinydroid image` | an app that signs in through the browser of the computer |
+| `tests/biru.sh target/quick/tinydroid image` | Bluetooth from an app through the page of `--serve` to a device that Chromium plays; needs Node.js and Playwright, and is left out without them |
+| `tests/jendela.sh target/quick/tinydroid image` | the window of a Mac without a Mac: its page, Bluetooth and location with a made-up CoreBluetooth and CoreLocation, an app that is brought, and how the device ends; needs Node.js and Playwright |
 | `tests/pergi.sh target/quick/tinydroid image` | apps that go away, come back, or crash |
 | `tests/ulang.sh target/quick/tinydroid image` | an app that ends its process and starts itself again |
 | `P=quick tests/mati.sh 5` | what is on the disk after the process was killed |
@@ -48,10 +51,13 @@ The [rule about automation](usage.md#what-tinydroid-does-not-do-and-why) holds f
 | `tests/simpan-rusak.sh target/quick/tinydroid` | the same code damaged, cut off, or from another version |
 | `tests/tambal.sh target/quick/tinydroid` | the same code when modules that an app loads later have changed |
 | `tests/together.sh` | what only shows where several parts meet: packed photos that several threads draw, kept code while objects move, two versions of an app, finalizers that wait |
+| `tests/mac.sh` | `tools/mac.sh`, on a made-up Mac: other programs stand in for Lima, those of macOS and Tinydroid itself |
+| `tests/macos.sh` | the program for Intel Macs, on one |
 | `tests/services.sh` | system services that several threads use at the same time, with short turns and slow files |
 | `tests/acak.sh [first] [count]` | random Java programs: translated, interpreted, and on the JVM of the computer |
 | `tests/avc.sh`, `tests/hevc.sh`, `tests/vp9.sh`, `tests/av1.sh` | H.264, H.265, VP9 and AV1 streams with many settings, bit for bit against ffmpeg |
 | `tests/aac.sh` | AAC and HE-AAC against ffmpeg and against what the makers of the files say, in dB; the files are fetched and kept outside of the source code |
+| `tests/avcenc.sh` | what the encoder for H.264 writes: ffmpeg and our decoder have to show exactly the picture that it has in mind, the bit rate has to be right, and the quality near that of x264 with its quickest settings |
 | `python3 tests/lang.py` | the texts that people see: each has its translation, none is left over, and both have the same places for names and numbers; `-v` lists what is missing |
 | `cargo test --profile quick -p tinydroid-core jit` | the ARM64 translator against the interpreter |
 | `cargo test --profile quick -p tinydroid-core -p tinydroid` | unit tests; with `TINYDROID_SYS=$PWD/image` also those that need fonts and ICU data from the image |
@@ -78,6 +84,7 @@ These variables make rare paths common. `semua.sh` uses some of them for `suite2
 | `TINYDROID_NEAR=3` | a random third of all classes and methods counts as used often, so their order changes |
 | `TINYDROID_FAKTA=check` | what is stored about methods is compared with the DEX file |
 | `TINYDROID_DEX=all` | all Java code is translated at once; `0`: none |
+| `TINYDROID_TWINS=one` | translated code is written where it runs, as under Rosetta or QEMU, and not at a second address; `none`: as if the system allowed neither, so everything is interpreted |
 | `TINYDROID_SLICE=50` | time slices as short as that |
 | `TINYDROID_ALONE=0` | a thread in a system service is protected from the others for so many microseconds, not for 3 ms. Together with short slices this shows what lacks a lock |
 | `TINYDROID_SLOW=8` | every file takes 8 ms to open for the first time |

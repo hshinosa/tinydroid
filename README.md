@@ -36,6 +36,8 @@ It is experimental. Most of the open-source apps we tried work, some do not: see
 
 and open http://localhost:8080.
 
+**macOS**: for Intel Macs with macOS 11 or newer there is Tinydroid.app, with a window of its own. It is new, has run on one Mac so far, and has to be [built on Linux](docs/building.md#macos). For all Macs with macOS 13 or newer, `tools/mac.sh` in the source code sets up a small Linux machine and opens Tinydroid in your browser; that has not been tried on a real Mac yet. [More about macOS](docs/usage.md#macos)
+
 **Browser**: the same runtime as WebAssembly, slower, without a JIT. See [building.md](docs/building.md).
 
 ## For app developers
@@ -44,7 +46,7 @@ and open http://localhost:8080.
     adb install app-debug.apk
     adb logcat
 
-Android Studio, Gradle, Flutter and React Native find the device like any other. On Linux, start it with `--adb` for that. `logcat`, `am instrument`, `run-as`, `forward` and `reverse` work, and your app reaches the computer as `10.0.2.2`, as in the official emulator. Only a debugger (JDWP) is missing so far. [More about adb](docs/usage.md#developing-with-adb)
+Android Studio, Gradle, Flutter and React Native find the device like any other. On Linux, start it with `--adb` for that. The debugger, `logcat`, `am instrument`, `run-as`, `forward` and `reverse` work, and your app reaches the computer as `10.0.2.2`, as in the official emulator. [More about adb](docs/usage.md#developing-with-adb)
 
 ## How it fits into 50 MB
 
@@ -67,9 +69,9 @@ Tinydroid is made for trying and developing apps, so it cannot be used to run a 
 
 ## What works
 
-Apps made with Android's own views, Jetpack Compose, Flutter, React Native, web pages inside, or C and C++. OpenGL ES 3, video in H.264, H.265, VP9 and AV1, sound, files, the clipboard, split APKs, and the network.
+Apps made with Android's own views, Jetpack Compose, Flutter, React Native, web pages inside, or C and C++. OpenGL ES 3, video in H.264, H.265, VP9 and AV1, recording in H.264, sound, files, the clipboard, split APKs, the network, and Bluetooth Low Energy through Chrome or Edge ([how](docs/usage.md#bluetooth)).
 
-Not there: camera, Bluetooth, Google Play and what needs it (some of it works with [microG](docs/usage.md#microg), which you can install), 32-bit libraries. Heavy 3D games stutter without a graphics card. Web pages inside apps need Chrome or Chromium on the computer. [All limitations](docs/usage.md#limitations)
+Not there: Google Play and what needs it (some of it works with [microG](docs/usage.md#microg), which you can install), 32-bit libraries. Heavy 3D games stutter without a graphics card. Web pages inside apps need Chrome or Chromium on the computer. [All limitations](docs/usage.md#limitations)
 
 ## Contributing
 

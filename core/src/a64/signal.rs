@@ -93,7 +93,7 @@ pub fn send(vm: &mut Vm, me: u32, t: u32, sig: u32) -> bool {
         let id = new_native(vm);
         vm.proc().ctx.insert(id, d);
         vm.proc().ctx.get_mut(&t).unwrap().deputy = id;
-        vm.thread(t).held = true;
+        (vm.thread(t).held, vm.thread(t).lent) = (true, true);
     }
     true
 }
@@ -101,7 +101,7 @@ pub fn send(vm: &mut Vm, me: u32, t: u32, sig: u32) -> bool {
 pub fn relieve(vm: &mut Vm, t: u32, id: u32) {
     let left = vm.proc().ctx.get(&id).map_or(0, |d| d.sigpend);
     if let Some(c) = vm.proc().ctx.get_mut(&t) { if c.deputy == id { c.deputy = 0; c.sigpend |= left; } }
-    if let Some(Some(x)) = vm.threads.get_mut(t as usize) { x.held = false; }
+    if let Some(Some(x)) = vm.threads.get_mut(t as usize) { (x.held, x.lent) = (x.halt > 0, false); }
 }
 /// The thread that gets a signal for the whole process: one that waits for it, else this one or another that lets it through.
 pub fn any(vm: &mut Vm, me: u32, sig: u32) -> u32 {

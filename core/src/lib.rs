@@ -15,6 +15,7 @@ pub mod certs;
 pub mod class;
 pub mod crypto;
 pub mod dex;
+pub mod debug;
 #[cfg(target_arch = "x86_64")]
 pub mod dj;
 pub mod fw;

@@ -38,7 +38,9 @@ pub fn register(n: &mut Nats) {
     n.class("Landroid/media/MediaCodecList;");
     for s in ["native_init", "native_getCodecCount", "getCodecName", "getCanonicalName", "getAttributes", "getSupportedTypes", "findCodecByName", "native_getGlobalSettings", "getCodecCapabilities"] { n.n(s, java); }
     n.class("Landroid/media/MediaCodec;");
-    for s in ["native_init", "native_setup", "native_finalize", "native_release", "native_reset", "native_setCallback", "native_enableOnFrameRenderedListener", "native_configure", "native_setSurface", "native_setInputSurface", "native_start", "native_stop", "native_flush",
+    // (what it gives back is of a class that only the package can name)
+    n.n("native_createPersistentInputSurface", |vm, _| { let c = vm.boot("Ltinydroid/Codec;"); let m = vm.method(c, "lasting", "()Ljava/lang/Object;"); let t = vm.t(); vm.ensure_init(t, c)?; Err(Trap::call(m, &[])) });
+    for s in ["native_init", "native_setup", "native_finalize", "native_release", "native_reset", "native_setCallback", "native_enableOnFrameRenderedListener", "native_configure", "native_setSurface", "native_setInputSurface", "createInputSurface", "native_releasePersistentInputSurface", "native_start", "native_stop", "native_flush",
         "native_dequeueInputBuffer", "native_queueInputBuffer", "native_dequeueOutputBuffer", "releaseOutputBuffer(IZZJ)V", "getBuffer", "getBuffers", "getImage", "getFormatNative", "getOutputFormatNative", "native_getMetrics", "getOwnCodecInfo", "getCanonicalName", "setParameters([Ljava/lang/String;[Ljava/lang/Object;)V", "signalEndOfInputStream"] { n.n(s, java); }
     n.n("setVideoScalingMode", |_, _| Ok(0));
 
@@ -61,7 +63,7 @@ pub fn register(n: &mut Nats) {
     for s in ["native_setPreferredMicrophoneDirection", "native_setPreferredMicrophoneFieldDimension"] { n.n(s, |_, _| Ok(-3i64 as u64)); }
     n.n("native_setInputDevice", |_, _| Ok(1));
     for s in ["native_setup", "native_reset", "native_finalize", "release", "setParameter(Ljava/lang/String;)V", "setAudioSource", "setVideoSource", "setOutputFormat", "setAudioEncoder", "setVideoEncoder", "setVideoSize", "setVideoFrameRate", "setMaxDuration", "setMaxFileSize", "_setOutputFile", "_setNextOutputFile", "getMaxAmplitude",
-        "setPrivacySensitive", "isPrivacySensitive", "_prepare", "start", "stop", "pause", "resume", "getSurface", "native_getPortId", "native_getRoutedDeviceId", "native_getMetrics"] { n.n(s, recorder); }
+        "setPrivacySensitive", "isPrivacySensitive", "setCamera", "native_setInputSurface", "_prepare", "start", "stop", "pause", "resume", "getSurface", "native_getPortId", "native_getRoutedDeviceId", "native_getMetrics"] { n.n(s, recorder); }
 
     n.class("Landroid/media/MediaMetadataRetriever;");
     n.n("native_init", |_, _| Ok(0));

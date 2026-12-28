@@ -31,7 +31,7 @@ impl Parcel {
         self.d[self.pos..self.pos + b.len()].copy_from_slice(b);
         self.pos = e;
     }
-    fn take(&mut self, n: usize) -> Option<&[u8]> { let e = self.pos.checked_add(n + 3 & !3)?; if e > self.d.len() { return None; } let s = self.pos; self.pos = e; Some(&self.d[s..s + n]) }
+    pub(super) fn take(&mut self, n: usize) -> Option<&[u8]> { let e = self.pos.checked_add(n + 3 & !3)?; if e > self.d.len() { return None; } let s = self.pos; self.pos = e; Some(&self.d[s..s + n]) }
     /// An object that lives, by its number
     fn put_binder(&mut self, vm: &mut Vm, r: Ref) { let g = if r == 0 { 0 } else { vm.global(r) }; if g != 0 { self.objs.push(g); } for v in [BINDER, 0, g, 0, 0, 0] { self.put(&v.to_le_bytes()); } }
     fn binder(&mut self, vm: &Vm) -> Ref { { let Some(b) = self.take(24) else { return 0 }; let g = u32::from_le_bytes(b[8..12].try_into().unwrap()); if b[..4] == BINDER.to_le_bytes() && self.objs.contains(&g) { vm.globals[g as usize] } else { 0 } } }

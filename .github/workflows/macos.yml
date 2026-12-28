@@ -1,0 +1,52 @@
+# The program for Intel Macs (tools/dev/macos.sh) on a real one: does it start, does it translate code, do the tests of the app pass? Built on Linux, as the image can only be made there.
+# Only while the repository is public: there the minutes cost nothing.
+name: macos
+on:
+  push: { branches: [claude/mac-native] }
+  workflow_dispatch:
+permissions: { contents: read }
+concurrency: { group: "macos-${{ github.ref }}", cancel-in-progress: true }
+
+jobs:
+  build:
+    if: ${{ !github.event.repository.private }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - run: sudo apt-get update -q && sudo apt-get install -yq clang lld openjdk-17-jdk-headless e2fsprogs zip
+      - run: rustup target add x86_64-apple-darwin && pip install --quiet --require-hashes -r tools/dev/zig.txt
+      # (the same as in test.yml, without the apps)
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        id: android
+        with:
+          path: |
+            image
+            ~/tinydroid-alat
+          key: macos-${{ hashFiles('tools/mkimage.py', 'tools/dev/sysroot.py', 'tools/dev/siapkan.sh', 'tools/start.used') }}
+      - if: steps.android.outputs.cache-hit != 'true'
+        run: bash tools/dev/siapkan.sh -y
+      - run: bash tools/dev/java.sh
+      - run: mkdir -p out && bash tools/dev/macos.sh out/mac.tar.xz
+      - run: bash tests/apk.sh tests/hello out/hello.apk && bash tests/apk.sh tests/suite out/suite.apk && cp ~/tinydroid-alat/android-15/lib/apksigner.jar out/
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with: { name: program, path: out, retention-days: 1, compression-level: 0 }
+
+  # Two kinds of computer, as there is not always one of a kind to be had
+  start:
+    needs: build
+    strategy: { fail-fast: false, matrix: { mac: [macos-26-intel, macos-15-intel] } }
+    runs-on: ${{ matrix.mac }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with: { name: program, path: out }
+      - run: bash tests/macos.sh out shots
+      - if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with: { name: 'logs-${{ matrix.mac }}', path: shots, retention-days: 7, if-no-files-found: ignore }
+      - if: always()
+        run: cargo test --profile quick -p tinydroid-core --lib
+      - if: always()
+        run: cargo test --profile quick -p tinydroid

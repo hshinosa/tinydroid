@@ -14,6 +14,19 @@ import java.util.concurrent.*;
 public class Rumah extends Application {
     /** May this package use the microphone? */
     static String ear() { android.media.AudioRecord a = new android.media.AudioRecord(1, 16000, 16, 2, 4096); try { return a.getState() == 1 ? "hears" : "refused"; } finally { a.release(); } }
+    /** What this package hears about Bluetooth: whether it may ask, and what it knows */
+    static String blue(Context c) { android.bluetooth.BluetoothAdapter a = c.getSystemService(android.bluetooth.BluetoothManager.class).getAdapter(); try { a.getBondedDevices(); } catch (SecurityException e) { return a.isEnabled() + " refused " + a.getRemoteDevice("C0:11:22:AA:BB:CC").getType(); } return a.isEnabled() + " may"; }
+    /** And the camera? Both ways to it ask the same thing. */
+    static String eye(Context c) {
+        try { android.hardware.Camera.open(0).release(); return "sees"; } catch (RuntimeException e) { }
+        android.hardware.camera2.CameraDevice.StateCallback b = new android.hardware.camera2.CameraDevice.StateCallback() { public void onOpened(android.hardware.camera2.CameraDevice d) { d.close(); } public void onDisconnected(android.hardware.camera2.CameraDevice d) { } public void onError(android.hardware.camera2.CameraDevice d, int e) { } };
+        try { c.getSystemService(android.hardware.camera2.CameraManager.class).openCamera("0", b, new Handler(Looper.getMainLooper())); return "sees"; } catch (SecurityException e) { return "refused"; } catch (android.hardware.camera2.CameraAccessException e) { return e.toString(); }
+    }
+    /** The screen, with a yes that somebody has given to the other app; and a film of the camera */
+    static String screen(Context c, Intent yes) {
+        String s; try { c.getSystemService(android.media.projection.MediaProjectionManager.class).getMediaProjection(-1, yes); s = "sees"; } catch (SecurityException e) { s = e.getMessage(); }
+        android.media.MediaRecorder m = new android.media.MediaRecorder(); try { m.setVideoSource(android.media.MediaRecorder.VideoSource.CAMERA); return s + ", films"; } catch (RuntimeException e) { return s + ", " + e.getMessage(); } finally { m.release(); }
+    }
     static int count; static String made = "";
     static Rumah me;
     @Override protected void attachBaseContext(Context c) { super.attachBaseContext(c); made += "attach "; me = this; }
@@ -38,7 +51,7 @@ public class Rumah extends Application {
                     b.putInt("starts", c.getSharedPreferences("p", 0).getInt("n", 0));
                     long id = clearCallingIdentity(); b.putString("cleared", getCallingUid() + ""); restoreCallingIdentity(id); b.putString("restored", getCallingUid() + "");
                     b.putString("label", c.getApplicationInfo().loadLabel(c.getPackageManager()).toString());
-                    b.putInt("biasa", c.checkCallingPermission("id.tinydroid.tamu.BIASA")); b.putInt("kamera", c.checkCallingPermission("android.permission.CAMERA"));
+                    b.putInt("biasa", c.checkCallingPermission("id.tinydroid.tamu.BIASA")); b.putInt("kontak", c.checkCallingPermission("android.permission.READ_CONTACTS"));
                     r.writeNoException(); r.writeBundle(b); return true;
                 }
                 case 2: { // back while the other one waits
@@ -75,6 +88,7 @@ public class Rumah extends Application {
                     r.writeNoException(); r.writeString(ok + " " + Tugas.who); return true;
                 }
                 case 11: { PendingIntent p = PendingIntent.getBroadcast(c, 1, new Intent("id.tinydroid.tamu.KABAR").setPackage(c.getPackageName()).putExtra("from", "pending"), 0); r.writeNoException(); p.writeToParcel(r, 0); return true; }
+                case 16: r.writeNoException(); r.writeString(blue(c)); return true;
                 case 13: { // what belongs to each app alone
                     Bundle b = new Bundle(); b.putString("id", android.provider.Settings.Secure.getString(c.getContentResolver(), "android_id"));
                     NotificationManager m = c.getSystemService(NotificationManager.class); m.createNotificationChannel(new NotificationChannel("t", "T", 3)); b.putInt("channels", m.getNotificationChannels().size());
@@ -83,6 +97,8 @@ public class Rumah extends Application {
                     r.writeNoException(); r.writeBundle(b); return true;
                 }
                 case 14: r.writeNoException(); r.writeString(Rumah.ear()); return true;
+                case 17: { android.content.Intent i = Intent.CREATOR.createFromParcel(d); r.writeNoException(); r.writeString(Rumah.screen(Rumah.me, i)); return true; }
+                case 15: r.writeNoException(); r.writeString(Rumah.eye(Rumah.me)); return true;
                 case 12: new Thread(() -> { throw new Error("in a thread"); }, "jatuh").start(); r.writeNoException(); return true;
             }
             return false;

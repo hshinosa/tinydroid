@@ -251,7 +251,7 @@ pub fn go(vm: &mut Vm, t: &mut Thread, budget: &mut i32) -> Stop {
     if f & MF_CODE == 0 && vm.dj.j.as_ref().unwrap().all { translate(vm, m, false); }
     if vm.mth(m).flags & MF_CODE != 0 {
         match come(vm, m, *t.w(t.fp + F_PC)) {
-            Some(at) => { let s = code(vm, t, at, budget); if !matches!(s, Stop::Switch) || *budget <= 0 || !plain(vm, t) { return s; } chunk = vm.dj.tick; }
+            Some(at) => { let s = code(vm, t, at, budget); if !matches!(s, Stop::Switch) || *budget <= 0 || !plain(vm, t) || vm.dbg.on { return s; } chunk = vm.dj.tick; }
             // only as far as to the next place where code can take over
             None => if vm.mth(m).flags & MF_CODE != 0 { chunk = 1 },
         }
@@ -579,7 +579,8 @@ fn rec_of(vm: &mut Vm, m: MethodId) -> u32 {
     let st = j.st;
     let ctor = x.class == vm.k.string && f & MF_CTOR != 0 && f & MF_STATIC == 0;
     let (mut off, mut fx, mut fu, mut code) = (12, 0, u32::MAX, st.redo);
-    if f & (MF_GETTER | MF_SETTER) != 0 {
+    // (the interpreter calls what a debugger has a breakpoint in)
+    if vm.dbg.bars(m) { } else if f & (MF_GETTER | MF_SETTER) != 0 {
         fx = x.nat & 0xff_ffff;
         let ty = (x.nat >> 24) as u8;
         code = if f & MF_GETTER != 0 { st.gets[match ty { b'Z' => 0, b'B' => 1, b'S' => 2, b'C' => 3, b'J' | b'D' => 5, _ => 4 }] } else { st.sets[match ty { b'Z' | b'B' => 0, b'S' | b'C' => 1, b'J' => 3, b'L' | b'[' => 4, b'F' => 5, b'D' => 6, _ => 2 }] };
@@ -697,7 +698,7 @@ fn may(vm: &mut Vm, m: MethodId, hot: bool) -> bool {
 /// `hot`: small methods lie inside of it, and calls lead where they always led
 fn translate(vm: &mut Vm, m: MethodId, hot: bool) -> bool {
     let x = vm.mth(m);
-    if x.code == 0 || x.flags & (MF_NATIVE | MF_OVERRIDE | MF_ABSTRACT) != 0 { return false; }
+    if x.code == 0 || x.flags & (MF_NATIVE | MF_OVERRIDE | MF_ABSTRACT) != 0 || vm.dbg.bars(m) { return false; }
     // a file may have it: that takes no time
     if x.flags & MF_CODE == 0 && kept::wake(vm, m, false) { return true; }
     if !may(vm, m, hot) || !room_(vm) { return false; }
@@ -766,6 +767,10 @@ fn dump(vm: &Vm, m: MethodId, u: &gen::Made, top: usize) {
     let l: String = u.marks.iter().map(|(pc, at)| format!("{pc:04x} {at:x}\n")).collect();
     let _ = (std::fs::write(format!("{to}.bin"), &u.code), std::fs::write(format!("{to}.txt"), format!("{:x}\n{l}", vm.dj.rx + top as u64)));
 }
+/// Is anybody in translated code, or is there none? Otherwise all of it is forgotten, because a debugger wants other methods to be interpreted than before.
+pub fn anew(vm: &mut Vm) -> bool { if vm.dj.state != 2 { return true; } if vm.dj.depth > 0 { return false; } flush(vm); true }
+/// Whoever is in translated code leaves it before the next instruction that it cannot do alone.
+pub fn leave(vm: &mut Vm) { vm.dj.born = vm.dj.born.wrapping_add(1); }
 /// Forget all code. Nobody returns into it: that is only done when nobody is there.
 fn flush(vm: &mut Vm) {
     let j = vm.dj.j.as_mut().unwrap();

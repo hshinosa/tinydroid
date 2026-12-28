@@ -21,11 +21,11 @@ def given(s, i):
         if c in ')]}' and deep == 0: return n
         deep += (c in '([{') - (c in ')]}'); n += c == ',' and deep == 0; i += 1
 
-for top in ['java/tinydroid', 'apps/home/src', 'core/src', 'host/src']:
+for top in ['java/tinydroid', 'apps/home/src', 'core/src', 'host/src', 'host/mac']:
     for d, _, names in os.walk(top):
         for f in sorted(names):
             at = os.path.join(d, f)
-            if at.endswith('.html'):
+            if at.endswith(('.html', '.plist', '.js')):
                 for t in re.findall(r'\[\[([^\[\]]+)\]\]', open(at, encoding='utf-8').read()):
                     if t != 'en': texts.setdefault(t, at); page.add(t)
             # (lang.rs is what looks for them)

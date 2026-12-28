@@ -157,13 +157,17 @@ pub const FF_LOCKED: u32 = 16;
 pub const FF_CATCH: u32 = 32;
 /// A call of a service of the system that takes longer than others wait for it (front.rs `serve`)
 pub const FF_LONG: u32 = 256;
+/// A debugger waits until this frame returns: that goes by `interp::run` then, and not from one piece of translated code to the next (debug.rs)
+pub const FF_STEP: u32 = 512;
+/// It was told that this method has begun.
+pub const FF_BEGUN: u32 = 1024;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Wait { None, Monitor(Ref), Cond(Ref), Sleep, Park, Init(ClassId), Poll(u32), Io(i32, bool), Futex(u64), Job, Never }
 
 pub struct Thread {
-    /// stands still while another one runs a signal handler in its name
-    pub held: bool,
+    /// It does not go on: because another one runs a signal handler in its name (`lent`), or a debugger has halted it so many times (debug.rs)
+    pub held: bool, pub lent: bool, pub halt: u32,
     /// its uncaught exception is being handled
     pub dying: bool,
     pub id: u32,
@@ -505,6 +509,7 @@ pub struct Vm {
     pub cm: MethodId, // native method being called
     #[cfg(target_arch = "x86_64")]
     pub dj: crate::dj::Dj,
+    pub dbg: crate::debug::Dbg,
     pub ext: crate::Ext,
 }
 
@@ -519,7 +524,7 @@ impl Vm {
             threads: vec![None], room: vec![], cur: std::ptr::null_mut(), next_seq: 1, vnow: 0, hnow: 0, next: 0, hints: 0, fr: Default::default(), steady: false, due: u64::MAX, last: 0, slice: 0, load: (0, 0), bursts: (0, 0, 0), calm: 0, main_tid: 1, monitors: Map::default(),
             strs: vec![0; 1024], str_sums: vec![0; 1024], nstrs: 0, more: false, new_strs: vec![], new_interned: vec![], new_mirrors: vec![], globals: vec![0], free_globals: vec![], serials: vec![0], refused: vec![],
             pending_refs: 0, finals: [0; 2], finals_at: u64::MAX, exit_code: None, trace: 0, missing: Map::default(), regmaps: Default::default(), props: vec![], tight: false, full: false, since: 0, insns: 0,
-            soft_clear: false, polls: 0, cm: NONE, #[cfg(target_arch = "x86_64")] dj: Default::default(), ext: Default::default(),
+            soft_clear: false, polls: 0, cm: NONE, #[cfg(target_arch = "x86_64")] dj: Default::default(), dbg: Default::default(), ext: Default::default(),
         });
         crate::natives::register(&mut vm.nats);
         vm
@@ -990,7 +995,7 @@ impl Vm {
         let t = self.room.pop().unwrap();
         unsafe { t.write(Thread {
             dying: false, id, peer: 0, stack: alloc_words(STACK0), cap: STACK0, fp: 0, sp: HDR, ret: 0, ret_ref: false, exc: 0,
-            held: false, wait: Wait::None, wake_at: u64::MAX, wseq: 0, signaled: false, nstate: 0, saved: 0, interrupted: false, permit: false,
+            held: false, lent: false, halt: 0, wait: Wait::None, wake_at: u64::MAX, wseq: 0, signaled: false, nstate: 0, saved: 0, interrupted: false, permit: false,
             dead: false, nice: 0, vrt: 0, far: 0, slept: true, name: name.to_string(), insns: 0, ns: 0, result: None, host: false, fresh: true, out: false, on: 0,
         }) }
         let t = Slot(t);

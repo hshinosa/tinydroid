@@ -22,7 +22,7 @@ public final class Services {
         "device_policy", "android.app.admin.IDevicePolicyManager", "deviceidle", "android.os.IDeviceIdleController", "dropbox", "com.android.internal.os.IDropBoxManagerService", "graphicsstats", "",
         "input_method", "com.android.internal.view.IInputMethodManager", "iphonesubinfo", "com.android.internal.telephony.IPhoneSubInfo",
         "jobscheduler", "android.app.job.IJobScheduler", "location", "android.location.ILocationManager",
-        "media.camera", "", "media.audio_policy", "",
+        "media.audio_policy", "",
         "mount", "android.os.storage.IStorageManager", "netpolicy", "android.net.INetworkPolicyManager",
         "nfc", "", "permissionmgr", "android.permission.IPermissionManager", "phone", "com.android.internal.telephony.ITelephony",
         "platform_compat", "com.android.internal.compat.IPlatformCompat", "power", "android.os.IPowerManager", "procstats", "",
@@ -49,6 +49,7 @@ public final class Services {
             case "package": return Pm.get();
             case "window": return Wm.get();
             case "display": return Sys.implement(Misc.Display.class);
+            case "media_projection": return Sys.implement(Mirror.Manager.class);
             case "input": return Sys.implement(Misc.Input.class);
             case "user": return Sys.implement(Misc.User.class);
             case "appops": return Sys.implement(Ops.class);
@@ -98,7 +99,11 @@ public final class Services {
             case "file_integrity": return Sys.implement(Small.Whole.class);
             case "slice": return Sys.implement(Small.Slices.class);
             case "device_identifiers": return Sys.implement(Small.Serial.class);
+            case "bluetooth_manager": if (Senses.there()) return Sys.implement(Blue.Manager.class); break;
+            case "companiondevice": return Senses.there() ? Sys.implement(Blue.Pals.class) : null;
             case "account": return Accounts.get();
+            // without one apps find no camera at all
+            case "media.camera": return Senses.there() ? Sys.implement(Lens.class) : null;
             case "webviewupdate": return Sys.implement(Web.Update.class);
         }
         for (int i = 0; i < AUTO.length; i += 2) {

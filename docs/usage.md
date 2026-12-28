@@ -2,6 +2,7 @@
 
 - [Windows](#windows)
 - [Linux](#linux)
+- [macOS](#macos)
 - [Browser](#browser)
 - [Installing apps](#installing-apps)
 - [Developing with adb](#developing-with-adb)
@@ -46,9 +47,63 @@ Files that you drop on the page go to the Download folder of the device, APKs ar
 
 Apps have no network unless you say `--net`.
 
+## macOS
+
+**On an Intel Mac: Tinydroid.app**, a program like others, with a window of its own. It needs macOS 11 or newer, no Linux and no browser. There is no finished package to download so far; [it is built on Linux](building.md#macos). Unpack it on the Mac, put `Tinydroid.app` into `Applications` and open it with a double click.
+
+- **The first time** macOS refuses to open a program that was downloaded and that Apple has not checked, and Tinydroid has not been sent there. On macOS 15 and newer: click Done, open System Settings, Privacy & Security, and at the bottom click Open Anyway. On older versions: hold Ctrl, click the program, and choose Open. A program that you have built or copied yourself opens at once.
+- **Apps** are installed by dropping an APK onto the window or onto the icon in the Dock, with Open APK in the menu (Cmd+O), or with a double click on the APK. Other files go to the Download folder of the device. "Open folder on the computer" in the menu shows where they are.
+- **Apps and their data** are in `Library/Application Support/Tinydroid` in your home folder. Delete that folder and the program, and everything is gone. The logs `tinydroid.log` and `window.log` are there as well.
+- **Camera, microphone, location and Bluetooth** are those of the Mac. The device asks which of its apps may use them, and macOS asks once whether Tinydroid may. What was refused can be changed in System Settings, Privacy & Security. On macOS 11 camera and microphone may be missing: programs could answer for their pages only from macOS 12 on, and nobody has tried it.
+- **The window** is as big as the device and as sharp as the screen, and turns with it. Cmd+0 brings back the size at which each pixel is one of the screen. [All keys](#rotation-full-screen-and-keys)
+- Closing the window ends the device. The app in front gets a moment to save. Opening Tinydroid a second time brings the window to the front.
+
+It has run on one Intel Mac so far, with macOS 15.7: the window opens with the home screen, sharp, and takes clicks and scrolling. Camera, microphone, location, Bluetooth, files that are dropped, the menus and the way it ends are tried on Linux only, with something else in the place of macOS (`tests/jendela.sh`) or not at all. Compared with the program for Linux it does not pack unused memory, does not draw OpenGL with the graphics card, and web pages cannot lead back to apps by a name of their own (`example://`). Emoji are boxes until there is a font that it can read, as that of Apple is of another kind: `brew install --cask font-noto-color-emoji`, then start it again (not tried). For web pages inside apps it takes Chrome, Chromium, Edge or Brave from `Applications`; without one of them, such pages have a button that opens them in your browser.
+
+**The same program with its screen in a browser**: `tools/mac.sh`, in the folder with the source code, in Terminal.
+
+    tools/mac.sh --package tinydroid-macos-x86_64.tar.xz     # the first time, and for a newer package
+    tools/mac.sh                                             # start it
+    tools/mac.sh stop                                        # end it
+
+Program, apps and data are in `.tinydroid` in your home folder then, and not those of Tinydroid.app; `tools/mac.sh remove` deletes them.
+
+**On every Mac, in a small Linux machine**, in which the script builds Tinydroid:
+
+    tools/mac.sh                 # the first time it sets everything up, later it only starts it
+    tools/mac.sh stop            # ends it, and gives the memory of the machine back
+    tools/mac.sh update          # after git pull; apps and data stay
+
+It needs macOS 13 or newer, an Intel processor or Apple silicon, 8 GB of RAM and 10 GB on the disk. An administrator is not needed. Before it fetches anything it says what, and asks. Google asks by itself about the licence for the build tools and Android's system image; read it, and answer that yourself. With `--package FILE` it takes a finished package for Linux and builds nothing. What is installed in the one way is not seen in the other.
+
+**This way has not been tried on a real Mac so far.** The script and the same version of Lima have run on Linux, with a real machine that was emulated: from nothing to the home screen in the browser, an app dropped onto the page, `adb`, stopping and starting again. Building was tried in Debian 13, too. Not tried are the parts that only a Mac has: Apple's virtualization, the shared folder, and Rosetta. If it fails, please send what it prints.
+
+- **Install an app**: drop the APK onto the page. Or start it with `tools/mac.sh -- --adb`, and on the Mac `adb connect localhost:5555`.
+- **Files**: what lies in the folder `Tinydroid` in your home folder is `/sdcard/Computer` for apps, in both directions. Files that you drop on the page go to the Download folder of the device. Nothing else of the Mac can be seen from the machine.
+- **Apps and their data** are on the disk of the machine, if there is one, and not in a folder of the Mac, because databases want a file system that is their own, and a shared one is slower. `tools/mac.sh remove` deletes them.
+- **Camera, microphone and place** come from the browser, which gives them only to `https` and to `localhost`, so open the page under exactly that name. Tests run in Chromium, so Chrome is the safest choice. Safari and Firefox have not been tried.
+- **Web pages inside apps** and the letters of other scripts: `tools/mac.sh extras` installs Chromium and fonts in the machine.
+- **If apps crash**, try `tools/mac.sh stop`, then `tools/mac.sh -- --no-jit`. That interprets everything, which is slow, and shows whether translated code is to blame.
+- `tools/mac.sh log` shows what Tinydroid prints, `tools/mac.sh --help` the rest.
+
+On an Intel Mac the machine runs on the processor itself, and nothing translates the program. On Apple silicon the machine is one for ARM64, and Apple's Rosetta translates the program in it. Tinydroid finds out at the start whether code that it writes at one address and runs at another one is noticed there, and does without the second address, or without translated code, if not. Whether Rosetta gets along with everything else is not known.
+
+The machine is made with [Lima](https://lima-vm.io), because it is free software (Apache 2.0), needs only what macOS has, and is still built for Intel Macs. As of December 2026:
+
+| | Intel Macs | macOS | Terms |
+|---|---|---|---|
+| Lima 2.3 | a package with each version | 13 or newer | free |
+| Homebrew | makes no new packages for Intel any more, and will stop running there from September 2027 on, so the script takes Lima from its authors | 11 to 26 | free |
+| OrbStack 2.3 | 2.3.1, one version behind the one for Apple silicon | 15 or newer | paid for work |
+| Docker Desktop | yes | the newest and two before; Intel Macs end with macOS 26 | paid for large companies |
+
+In Docker Desktop, turn on host networking in its settings and use `docker run --network host -v /dev/full:/dev/full ...`: Tinydroid listens at 127.0.0.1 only, and has to see that it is the only one on the computer ([below](#one-device-per-computer)). That way, and OrbStack, are not tried.
+
+On macOS 12 or older Lima does not run. There the [version for browsers](#browser) is left, which needs no machine.
+
 ## Browser
 
-The same runtime also exists as WebAssembly. It interprets all code, so it is much slower, and it has no network. [building.md](building.md#webassembly) says how to put the page together.
+The same runtime also exists as WebAssembly. It interprets all code, so it is much slower, and it has no network. It also has no `adb`, no web pages inside apps, no shared folder, and no camera, microphone or place. For that it runs on every computer with a current browser, a Mac of any age included, and nothing has to be installed. [building.md](building.md#webassembly) says how to put the page together.
 
 ## Installing apps
 
@@ -82,7 +137,16 @@ Android Studio, Gradle, Flutter and React Native find the device as soon as `adb
 
 `screencap` leaves windows black that forbid pictures, as on a phone.
 
-There is no debugger (JDWP) yet: "Run" in Android Studio works, "Debug" does not.
+**Debugging.** Java and Kotlin code of an app under development (`android:debuggable`, as every debug build is) can be debugged over `adb`, by whatever speaks JDWP. In Android Studio that is "Debug", or "Attach Debugger to Android Process" for an app that runs already. By hand:
+
+    adb jdwp                                             # 4321, if the app that is open may be debugged
+    adb forward tcp:8700 jdwp:4321
+    jdb -attach localhost:8700 -sourcepath app/src/main/java
+
+    adb shell am start -D -n org.example.app/.MainActivity   # the app waits for the debugger before anything of it runs
+    adb shell am set-debug-app -w org.example.app            # the same whenever it is opened next, by whomever
+
+Breakpoints, steps, exceptions, watched fields, variables and what is in them, and calls of methods work. Code cannot be changed while it runs ("Apply Changes"), and native code has no debugger. While the main thread is halted, shell commands that the app side answers (`am`, `pm`, `settings`) say so and do nothing; `am force-stop` works. A released app is on no list and nobody can attach to it, as on a phone from the shop.
 
 The port is open to this computer only, and it does not ask for a key. The shell is that of a phone from the shop: it has no root and sees no data of apps that are not debuggable.
 
@@ -147,6 +211,8 @@ The device turns when an app asks for it. Rotation and full screen are remembere
 | Esc, right mouse button | Back |
 | Wheel | scroll |
 
+In the window of a Mac these are in the menus, with the keys that a Mac has for them: Cmd+[ or Esc for Back, Cmd+Shift+H for Home, Cmd+R to turn the device, Ctrl+Cmd+F for the full screen, Cmd with +, - and 0 for the size, Cmd with X, C, V and A for text, Cmd+T for a panel that tilts and shakes the device, if the device has it. What you copy in an app is on the clipboard of the Mac as well.
+
 The keyboard types into the text field that has the focus. If there is none, apps get the keys themselves, which games use (arrows, WASD, Space, Enter).
 
 ## Game mode and graphics
@@ -187,11 +253,33 @@ What works: apps find Google Play services in the right version, maps are drawn 
 
 microG runs in the process of the app that needs it, so it adds to its memory, and native code of that app could read what microG has in memory. If that worries you, do not sign in with an account that matters to you.
 
+## Bluetooth
+
+Apps can talk to devices with Bluetooth Low Energy (a heart rate strap, a thermometer, a board that you program) if the page of `--serve` is open in Chrome or Edge and the computer has Bluetooth. On macOS and Windows that works at once; macOS asks whether the browser may use Bluetooth. On Linux Chrome wants the flag `#enable-experimental-web-platform-features`. Safari and Firefox have no Bluetooth for pages.
+
+When an app starts a scan, a panel appears on the page. "Choose a device" opens the browser's own list, and what you choose there is what the app finds. A device that was chosen stays known to this app until the page is closed or loaded again; after that the page asks you to choose it once more when the app wants to connect to it.
+
+The browser sets these limits, and Tinydroid does not get around them:
+
+- One device at a time, after a click. An app never hears about devices that you have not chosen. A scan without a click finds nothing, and one that lasts only a few seconds may end before you have chosen: then the device is found by the next scan.
+- Services have to be named before the choice. The page names those of the Bluetooth standard, those in the filters of the scan, those whose UUID stands as a text in the code of the app, and those that the app has asked for earlier. If an app wants another one, the page says so and lets you choose the device again.
+- Some things no page may use: input devices, security keys, updates without a signature, and serial numbers.
+- Addresses are made up from a name that the browser gives a device. They look like random ones, and are not those that are printed on the device.
+- The strength of the signal is unknown: 127 in a scan, and `readRemoteRssi` fails. What a device advertises is known only as far as the name and the services that it was filtered by.
+- `requestMtu` answers with the size that the browser tells, and with 23 if it tells none, which is what every device takes. Longer values can still be written with an answer, and read.
+- Filters by the data of a service or by an address cannot be handed to the browser; its list is longer then.
+- No bonding by the app: the browser pairs by itself when a device wants it. No signed or reliable writes, no advertising, no GATT server, no L2CAP, and none of the classic kind: a search finds nothing, and sockets fail.
+
+`CompanionDeviceManager` works, too: the list of the browser takes the place of its dialog. In the window of Windows and in the build for the browser there is no Bluetooth.
+
+In the window of a Mac it comes from macOS itself. "Choose a device" opens a list of Tinydroid's own, which shows what is near and fits what the app looks for, with the strength of the signal. Of the limits above, the one on services does not hold there: an app sees all services of a device but those for input devices and security keys, which a phone does not open to apps either. The others stay, the click among them.
+
 ## One device per computer
 
 A computer runs one Tinydroid at a time, whichever user starts it, from whichever folder, and whatever the program is called.
 
 - On Windows a second start brings the open window to the front and hands it the APK or address that you wanted to open. If another version is open, it asks whether to close that one.
+- On a Mac a second start of Tinydroid.app brings the open window to the front. If another Tinydroid runs that has no window, it says so and ends.
 - On Linux a second start prints that Tinydroid is already running on this computer, and ends with code 3.
 - In a browser a second tab waits until the first one is closed.
 - In a container Tinydroid starts only if it can tell that it is the only one on the computer. With Docker, `-v /dev/full:/dev/full` makes that possible: a file that all containers share says whether another one runs.
@@ -250,13 +338,16 @@ To measure yourself, build Tinydroid and run `python3 tests/memori.py`, or `tool
 - An app has one process. A service that its manifest puts into a second one is not started; if the app binds to it, it runs in the same process.
 - An app can use services, providers and receivers of another installed one that are meant for others. That one is loaded beside it then, and goes away with it. If it fails, it is gone until the app is opened again. It cannot ask for permissions there: open it itself and allow them.
 - Native code only for arm64-v8a.
-- No camera, location, sensors, Bluetooth or telephone.
+- No location, sensors or telephone.
+- Bluetooth is that of the browser that shows the page of `--serve`, or of the Mac in Tinydroid.app, and only as a central device for Bluetooth Low Energy. [What that means](#bluetooth)
+- The camera is one of the browser which shows the page of `--serve`; without such a page there is none. An app sees two, one at the back and one in front. Both are whatever camera the browser hands out: a computer with one has the same picture in both, and the browser may ask you first. It has no flash and a fixed focus. The camera for native code (`ACameraManager`) is not there; an app hears that there is none.
 - The microphone is that of the browser which shows the page of `--serve`; without such a page there is none. Recordings are AAC-LC: an app that asks for AMR in an MP4 or 3GP file gets AAC, and AMR files or Opus do not work.
-- Video: H.264 and H.265 with 8 bits, VP9 with 8, 10 and 12 bits, AV1 in its main profile (8 and 10 bits). More than 8 bits are shown as 8, and the colours of HDR as if they were not HDR. Others only if the app brings a decoder.
+- Video: H.264 and H.265 with 8 bits, VP9 with 8, 10 and 12 bits, AV1 in its main profile (8 and 10 bits). More than 8 bits are shown as 8, and the colours of HDR as if they were not HDR. Others only if the app brings a decoder. Recordings are H.264 without B pictures (Constrained Baseline) with up to 1920 x 1080 pixels at 30 pictures a second: an app that asks for H.265 finds no encoder, and one that asks MediaRecorder for H.263 or MPEG-4 gets H.264.
+- Apps can record the screen, but not the sound that the device plays.
 - Sound: AAC (LC, and HE-AAC in both versions), MP3, Ogg Vorbis, Opus, FLAC and WAV. Not AAC Main, LTP, LD, ELD and xHE-AAC.
 - Without a graphics card OpenGL ES 1.1 to 3.0 is drawn by the processor. That is fine for 2D games and too slow for heavy 3D games.
 - Chinese, Japanese, Arabic, Hindi and other scripts are drawn with the fonts of the computer. Where it has none for a script, boxes stand in for the letters.
-- No debugger.
+- A debugger for Java and Kotlin, but none for native code.
 - What an app prints becomes a PDF file in the folder with the downloads.
 - In the browser: no network, no web pages in apps, and everything is interpreted.
 
@@ -264,4 +355,4 @@ To measure yourself, build Tinydroid and run `python3 tests/memori.py`, or `tool
 
 ## Patents
 
-Tinydroid contains decoders for H.264, H.265, VP9, AV1 and AAC. In some countries patents of others may cover these standards. The AGPL grants rights only to patents of the contributors. Whoever distributes or sells Tinydroid has to find out for themselves whether a licence is needed.
+Tinydroid contains decoders for H.264, H.265, VP9, AV1 and AAC, and encoders for H.264 and AAC. In some countries patents of others may cover these standards. The AGPL grants rights only to patents of the contributors. Whoever distributes or sells Tinydroid has to find out for themselves whether a licence is needed.

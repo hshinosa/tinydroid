@@ -1278,6 +1278,8 @@ impl Gen<'_> {
         let x = vm.mth(mm);
         if x.flags & MF_CHECKED == 0 { analyse(vm, mm); }
         let f = x.flags;
+        // a debugger has a breakpoint in there
+        if vm.dbg.bars(mm) { let rec = rec_of(vm, mm); return self.call(args, Some(rec), None); }
         if f & (MF_GETTER | MF_SETTER | MF_NOP) != 0 && kind != 3 {
             let (off, ty) = (x.nat & 0xff_ffff, (x.nat >> 24) as u8);
             if self.far_() && f & (MF_GETTER | MF_SETTER) != 0 { kept::layout(self.vm, x.class); }

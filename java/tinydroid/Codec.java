@@ -131,7 +131,14 @@ public final class Codec implements Runnable {
         if (LOG) log(c, "configure " + x.format + " " + s);
     }
     static void native_setSurface(MediaCodec c, Surface s) { if (LOG) log(c, "surface " + s); Codec x = of(c); if (x.enc != null) throw new IllegalStateException("an encoder shows nothing"); synchronized (x) { x.surface = s; } }
-    static void native_setInputSurface(MediaCodec c, Surface s) { throw new IllegalArgumentException("no input surface"); }
+    private static Encoder enc(MediaCodec c) { Codec x = of(c); if (x.enc == null) throw new IllegalStateException("this codec cannot encode"); return x.enc; }
+    static void native_setInputSurface(MediaCodec c, Surface s) { enc(c).surface(s); }
+    static Surface createInputSurface(MediaCodec c) { return enc(c).surface(); }
+    static Object lasting() {
+        try { Constructor<?> k = Class.forName("android.media.MediaCodec$PersistentSurface").getDeclaredConstructor(); k.setAccessible(true); Surface s = (Surface) k.newInstance(); Avc.persist(s); return s; }
+        catch (ReflectiveOperationException e) { throw new RuntimeException(e); }
+    }
+    static void native_releasePersistentInputSurface(Surface s) { }
     private int num(String k, int d) { Object o = format.get(k); return o instanceof Number ? ((Number) o).intValue() : d; }
     static void native_start(MediaCodec c) { Codec x = of(c); if (x.enc != null) x.enc.start(); else x.start(); }
     static void setParameters(MediaCodec c, String[] k, Object[] v) { Codec x = of(c); if (x.enc == null) return; Map<String, Object> f = new HashMap<>(); for (int i = 0; i < k.length; i++) f.put(k[i], v[i]); x.enc.set(f); }
@@ -427,6 +434,17 @@ public final class Codec implements Runnable {
         }
     }
     private static Constructor<?> image;
+    /** Three planes in a buffer. Brightness is in front, `line` bytes from line to line; `uv`: where U begins, from sample to sample, from line to line, and the same of V */
+    static Image image(ByteBuffer b, boolean only, long us, int w, int h, int line, int[] uv) {
+        ByteBuffer f = ByteBuffer.allocate(104).order(ByteOrder.nativeOrder());
+        // what MediaImage2 says: YUV, planes, size, bits; then for each plane where it begins, its steps, and how much coarser it is
+        for (int v : new int[] { 1, 3, w, h, 8, 8, 0, 1, line, 1, 1, uv[0], uv[1], uv[2], 2, 2, uv[3], uv[4], uv[5], 2, 2 }) f.putInt(v);
+        f.clear();
+        try {
+            if (image == null) { image = Class.forName("android.media.MediaCodec$MediaImage").getDeclaredConstructor(ByteBuffer.class, ByteBuffer.class, boolean.class, long.class, int.class, int.class, android.graphics.Rect.class); image.setAccessible(true); }
+            return (Image) image.newInstance(b, f, only, us, 0, 0, null);
+        } catch (ReflectiveOperationException e) { throw new RuntimeException(e); }
+    }
     /** A decoded picture without a surface: three planes, one after the other */
     static Image getImage(MediaCodec c, boolean input, int i) {
         Codec x = of(c); if (x.enc != null) return input ? x.enc.image(i) : null;
@@ -434,14 +452,7 @@ public final class Codec implements Runnable {
             ByteBuffer b = input || x.kind >= FILMS ? null : getBuffer(c, false, i);
             if (b == null) return null;
             int[] s = size(x.held[i].f); int w = s[4], h = s[5], line = even(w), n = line * even(h);
-            ByteBuffer f = ByteBuffer.allocate(104).order(ByteOrder.nativeOrder());
-            // what MediaImage2 says: YUV, planes, size, bits; then for each plane where it begins, its steps, and how much coarser it is
-            for (int v : new int[] { 1, 3, w, h, 8, 8, 0, 1, line, 1, 1, n, 1, line / 2, 2, 2, n + n / 4, 1, line / 2, 2, 2 }) f.putInt(v);
-            f.clear();
-            try {
-                if (image == null) { image = Class.forName("android.media.MediaCodec$MediaImage").getDeclaredConstructor(ByteBuffer.class, ByteBuffer.class, boolean.class, long.class, int.class, int.class, android.graphics.Rect.class); image.setAccessible(true); }
-                return (Image) image.newInstance(b, f, true, x.held[i].time, 0, 0, null);
-            } catch (ReflectiveOperationException e) { throw new RuntimeException(e); }
+            return image(b, true, x.held[i].time, w, h, line, new int[] { n, 1, line / 2, n + n / 4, 1, line / 2 });
         }
     }
     static Map<String, Object> getFormatNative(MediaCodec c, boolean input) {

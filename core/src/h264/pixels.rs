@@ -138,21 +138,21 @@ pub fn add8(d: &mut [u8], o: usize, st: usize, c: &mut [i32]) {
 /// Eight numbers of 16 bits. Compilers do not find out by themselves that interpolation is the same
 /// work on many neighbours, so x86-64 is told; for all others these are plain loops.
 #[derive(Clone, Copy)]
-struct V(Eight);
+pub(super) struct V(pub(super) Eight);
 #[cfg(target_arch = "x86_64")]
 use std::arch::x86_64::*;
 #[cfg(target_arch = "x86_64")]
-type Eight = __m128i;
+pub(super) type Eight = __m128i;
 // SSE2 is there on every x86-64
 #[cfg(target_arch = "x86_64")]
 impl V {
-    #[inline(always)] fn all(v: i16) -> V { unsafe { V(_mm_set1_epi16(v)) } }
-    #[inline(always)] fn from(b: [u8; 8]) -> V { unsafe { V(_mm_unpacklo_epi8(_mm_cvtsi64_si128(i64::from_le_bytes(b)), _mm_setzero_si128())) } }
+    #[inline(always)] pub(super) fn all(v: i16) -> V { unsafe { V(_mm_set1_epi16(v)) } }
+    #[inline(always)] pub(super) fn from(b: [u8; 8]) -> V { unsafe { V(_mm_unpacklo_epi8(_mm_cvtsi64_si128(i64::from_le_bytes(b)), _mm_setzero_si128())) } }
     /// As samples: what is too small or too big becomes 0 or 255.
-    #[inline(always)] fn bytes(self) -> [u8; 8] { unsafe { _mm_cvtsi128_si64(_mm_packus_epi16(self.0, self.0)).to_le_bytes() } }
-    #[inline(always)] fn shr<const N: i32>(self) -> V { unsafe { V(_mm_srai_epi16::<N>(self.0)) } }
+    #[inline(always)] pub(super) fn bytes(self) -> [u8; 8] { unsafe { _mm_cvtsi128_si64(_mm_packus_epi16(self.0, self.0)).to_le_bytes() } }
+    #[inline(always)] pub(super) fn shr<const N: i32>(self) -> V { unsafe { V(_mm_srai_epi16::<N>(self.0)) } }
     /// Too big sums stay at the greatest number.
-    #[inline(always)] fn plus(self, o: V) -> V { unsafe { V(_mm_adds_epi16(self.0, o.0)) } }
+    #[inline(always)] pub(super) fn plus(self, o: V) -> V { unsafe { V(_mm_adds_epi16(self.0, o.0)) } }
 }
 #[cfg(target_arch = "x86_64")]
 impl std::ops::Add for V { type Output = V; #[inline(always)] fn add(self, o: V) -> V { unsafe { V(_mm_add_epi16(self.0, o.0)) } } }
@@ -161,14 +161,14 @@ impl std::ops::Sub for V { type Output = V; #[inline(always)] fn sub(self, o: V)
 #[cfg(target_arch = "x86_64")]
 impl std::ops::Mul for V { type Output = V; #[inline(always)] fn mul(self, o: V) -> V { unsafe { V(_mm_mullo_epi16(self.0, o.0)) } } }
 #[cfg(not(target_arch = "x86_64"))]
-type Eight = [i16; 8];
+pub(super) type Eight = [i16; 8];
 #[cfg(not(target_arch = "x86_64"))]
 impl V {
-    #[inline(always)] fn all(v: i16) -> V { V([v; 8]) }
-    #[inline(always)] fn from(b: [u8; 8]) -> V { V(b.map(|b| b as i16)) }
-    #[inline(always)] fn bytes(self) -> [u8; 8] { self.0.map(|v| v.clamp(0, 255) as u8) }
-    #[inline(always)] fn shr<const N: i32>(self) -> V { V(self.0.map(|v| v >> N)) }
-    #[inline(always)] fn plus(self, o: V) -> V { V(std::array::from_fn(|i| self.0[i].saturating_add(o.0[i]))) }
+    #[inline(always)] pub(super) fn all(v: i16) -> V { V([v; 8]) }
+    #[inline(always)] pub(super) fn from(b: [u8; 8]) -> V { V(b.map(|b| b as i16)) }
+    #[inline(always)] pub(super) fn bytes(self) -> [u8; 8] { self.0.map(|v| v.clamp(0, 255) as u8) }
+    #[inline(always)] pub(super) fn shr<const N: i32>(self) -> V { V(self.0.map(|v| v >> N)) }
+    #[inline(always)] pub(super) fn plus(self, o: V) -> V { V(std::array::from_fn(|i| self.0[i].saturating_add(o.0[i]))) }
 }
 #[cfg(not(target_arch = "x86_64"))]
 impl std::ops::Add for V { type Output = V; #[inline(always)] fn add(self, o: V) -> V { V(std::array::from_fn(|i| self.0[i].wrapping_add(o.0[i]))) } }
@@ -178,8 +178,8 @@ impl std::ops::Sub for V { type Output = V; #[inline(always)] fn sub(self, o: V)
 impl std::ops::Mul for V { type Output = V; #[inline(always)] fn mul(self, o: V) -> V { V(std::array::from_fn(|i| self.0[i].wrapping_mul(o.0[i]))) } }
 impl V {
     /// Samples; of a block that is less than 8 wide only those that it has
-    #[inline(always)] fn load<const W: usize>(s: &[u8], o: usize) -> V { let mut t = [0; 8]; let n = W.min(8); t[..n].copy_from_slice(&s[o..o + n]); V::from(t) }
-    #[inline(always)] fn store<const W: usize>(self, d: &mut Out, x: usize, y: usize) { let n = W.min(8); let o = d.o + y * d.st + x; d.d[o..o + n].copy_from_slice(&self.bytes()[..n]); }
+    #[inline(always)] pub(super) fn load<const W: usize>(s: &[u8], o: usize) -> V { if W >= 8 { return V::from(*row::<8>(s, o)); } let mut t = [0; 8]; let n = W.min(8); t[..n].copy_from_slice(&s[o..o + n]); V::from(t) }
+    #[inline(always)] pub(super) fn store<const W: usize>(self, d: &mut Out, x: usize, y: usize) { let n = W.min(8); let o = d.o + y * d.st + x; if W >= 8 { *<&mut [u8; 8]>::try_from(&mut d.d[o..o + 8]).unwrap() = self.bytes(); return; } d.d[o..o + n].copy_from_slice(&self.bytes()[..n]); }
 }
 
 // ---- interpolation ----
@@ -187,23 +187,23 @@ impl V {
 pub type Block = [u8; 256];
 /// Where samples go: a part of the picture, or a `Block`
 pub struct Out<'a> { pub d: &'a mut [u8], pub o: usize, pub st: usize }
-#[inline(always)] fn row<const W: usize>(s: &[u8], o: usize) -> &[u8; W] { (&s[o..o + W]).try_into().unwrap() }
+#[inline(always)] pub(super) fn row<const W: usize>(s: &[u8], o: usize) -> &[u8; W] { (&s[o..o + W]).try_into().unwrap() }
 /// a - 5b + 20c + 20d - 5e + f, 32 times what lies half way between c and d
 #[inline(always)] fn six(a: V, b: V, c: V, d: V, e: V, f: V) -> V { let m = c + d; let m = m + m; a + f + (m + m - (b + e)) * V::all(5) }
 /// The same along a line
 #[inline(always)] fn line<const W: usize>(s: &[u8], o: usize) -> V { let s = &s[o - 2..o + 3 + W.min(8)]; let t = |k: usize| V::load::<W>(s, k); six(t(0), t(1), t(2), t(3), t(4), t(5)) }
 fn full<const W: usize>(d: &mut Out, s: &[u8], o: usize, st: usize, h: usize) { for y in 0..h { let q = d.o + y * d.st; d.d[q..q + W].copy_from_slice(row::<W>(s, o + y * st)); } }
-fn half_h<const W: usize>(d: &mut Out, s: &[u8], o: usize, st: usize, h: usize) {
+pub(super) fn half_h<const W: usize>(d: &mut Out, s: &[u8], o: usize, st: usize, h: usize) {
     for y in 0..h { for x in (0..W).step_by(8) { (line::<W>(s, o + y * st + x) + V::all(16)).shr::<5>().store::<W>(d, x, y); } }
 }
-fn half_v<const W: usize>(d: &mut Out, s: &[u8], o: usize, st: usize, h: usize) {
+pub(super) fn half_v<const W: usize>(d: &mut Out, s: &[u8], o: usize, st: usize, h: usize) {
     for x in (0..W).step_by(8) {
         let r = |y: usize| V::load::<W>(s, o + x + y * st - 2 * st);
         let mut t = [r(0), r(1), r(2), r(3), r(4)];
         for y in 0..h { let n = r(y + 5); (six(t[0], t[1], t[2], t[3], t[4], n) + V::all(16)).shr::<5>().store::<W>(d, x, y); t = [t[1], t[2], t[3], t[4], n]; }
     }
 }
-fn half_hv<const W: usize>(d: &mut Out, s: &[u8], o: usize, st: usize, h: usize) {
+pub(super) fn half_hv<const W: usize>(d: &mut Out, s: &[u8], o: usize, st: usize, h: usize) {
     for x in (0..W).step_by(8) {
         let r = |y: usize| line::<W>(s, o + x + y * st - 2 * st);
         let mut t = [r(0), r(1), r(2), r(3), r(4)];
@@ -244,25 +244,25 @@ fn bilinear<const W: usize>(d: &mut Out, s: &[u8], o: usize, st: usize, h: usize
     for y in 0..h { let n = r(y + 1); (t * c + n * e + V::all(32)).shr::<6>().store::<W>(d, 0, y); t = n; }
 }
 /// Copy an area that sticks out of the picture, repeating its border.
-fn patch<'a>(t: &'a mut [u8; 24 * 24], s: &[u8], st: usize, w: i32, h: i32, x: i32, y: i32, bw: i32, bh: i32) -> &'a [u8] {
+pub(super) fn patch<'a, const S: usize>(t: &'a mut [[u8; S]; S], s: &[u8], st: usize, w: i32, h: i32, x: i32, y: i32, bw: i32, bh: i32) -> &'a [u8] {
     // so much of a line is to the left of the picture, and so much in it
     let l = (-x).clamp(0, bw) as usize;
     let n = ((w - x).clamp(0, bw) as usize).saturating_sub(l);
     for j in 0..bh as usize {
         let r = &s[(y + j as i32).clamp(0, h - 1) as usize * st..][..w as usize];
-        let q = &mut t[j * 24..][..bw as usize];
+        let q = &mut t[j][..bw as usize];
         q[..l].fill(r[0]);
         if n > 0 { q[l..l + n].copy_from_slice(&r[x.max(0) as usize..][..n]); }
         q[l + n..].fill(r[w as usize - 1]);
     }
-    &t[..]
+    t.as_flattened()
 }
 /// Fetch a block of luma (`p` = 0) or chroma from a reference; the vector is in
 /// quarter samples of luma, eighths of chroma.
 pub fn fetch(d: &mut Out, f: &Frame, p: usize, x: i32, y: i32, mv: [i16; 2], bw: usize, bh: usize) {
     let (o, st) = f.plane(p);
     let s = &f.px[o..];
-    let mut t = std::mem::MaybeUninit::<[u8; 24 * 24]>::uninit();
+    let mut t = std::mem::MaybeUninit::<[[u8; 24]; 24]>::uninit();
     // bytes have no invalid values, and what is read of this was written before
     let t = unsafe { &mut *t.as_mut_ptr() };
     if p == 0 {

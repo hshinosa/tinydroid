@@ -7,6 +7,7 @@ import android.content.Intent;
 import android.content.pm.*;
 import android.content.res.Configuration;
 import android.os.*;
+import android.provider.MediaStore;
 import android.util.Log;
 import com.android.internal.content.ReferrerIntent;
 import java.util.ArrayList;
@@ -407,6 +408,11 @@ public abstract class Atm extends IActivityTaskManager.Stub {
             // (a guest is given nothing here: its questions come when it is the app that is open)
             if (of(to) == null || aside || Ask.open(i.getStringArrayExtra(Ask.NAMES)).isEmpty()) { permissions(i, of(to), req, who); return 0; }
             return start(new Intent(i).setPackage(null).setComponent(new ComponentName("android", "tinydroid.Ask")), null, to, req, who == null ? "@android:requestPermissions:" : who, wish);
+        }
+        // as on a phone: whoever says that it uses the camera itself may not have others use it before it was allowed to
+        if ((MediaStore.ACTION_IMAGE_CAPTURE.equals(i.getAction()) || MediaStore.ACTION_VIDEO_CAPTURE.equals(i.getAction())) && Senses.there()) {
+            String n = Pm.me(); android.content.pm.PackageParser.Package p = Pm.get().pkg(n);
+            if (p != null && p.requestedPermissions.contains("android.permission.CAMERA") && Pm.get().perm("android.permission.CAMERA", n) != 0) throw new SecurityException("Permission Denial: starting " + i + " from " + n + " with revoked permission android.permission.CAMERA");
         }
         // the page has another name here, so the intent says what it is about
         if (i.getComponent() != null && Vpn.ASK.equals(i.getComponent().getClassName())) return start(new Intent(Vpn.ASK).setComponent(new ComponentName("android", "tinydroid.Ask")), null, to, req, who, wish);

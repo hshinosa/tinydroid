@@ -12,6 +12,7 @@ pub mod exec;
 pub mod log;
 pub mod sh;
 pub mod sync;
+pub mod wire;
 use crate::machine::Machine;
 use crate::vm::Vm;
 use std::cell::{Cell, RefCell};
@@ -28,7 +29,7 @@ pub const SHELL: u32 = 2000;
 pub const HELP: &str = "bantuan";
 /// What the virtual machine keeps for us while ADB is on.
 #[derive(Default)]
-pub struct Side { pub log: log::Ring, pub said: Vec<(u32, i32, String, String)>, /* what apps have started */ pub jobs: Vec<exec::Proc> }
+pub struct Side { pub log: log::Ring, pub said: Vec<(u32, i32, String, String)>, /* what apps have started */ pub jobs: Vec<exec::Proc>, /* debuggers: who is set is gone (wire.rs) */ pub wires: Vec<Rc<Cell<bool>>> }
 
 pub struct Shared { m: Cell<*mut Machine>, vm: Cell<*mut Vm>, /* questions to Java that the process of an app has, else None */ own: RefCell<Option<VecDeque<String>>>, /* nobody waits for the job who could ask Java for it */ loose: Cell<bool>, moved: Cell<bool>, wake: Cell<u64>, shut: RefCell<Vec<i32>>, next: Cell<u32>, leaving: Cell<bool>, /* a job that the process of an app has, but not in its own name: UiAutomation speaks for the shell */ shell: Cell<bool>, /* the job at hand goes on in the next process, with these words */ follow: RefCell<Option<Vec<String>>>, /* bytes that went where nobody waits, since the last turn */ lot: Cell<usize> }
 #[derive(Clone)]
@@ -71,6 +72,8 @@ impl Cx {
     pub async fn lot(&self, n: usize) { let n = self.0.lot.get() + n; self.0.lot.set(if n >= 1 << 20 { 0 } else { n }); if n >= 1 << 20 { self.turn().await; } }
     /// Ask the Java side; it answers with an exit code, output and complaints.
     pub async fn java(&self, a: &[String]) -> (i32, String, String) {
+        // the main thread answers, and that stands still
+        if crate::debug::halted(self.vm()) { return self.halted(a); }
         let id = self.0.next.get() + 1;
         self.0.next.set(id);
         if self.0.own.borrow().is_some() && !self.0.loose.get() {
@@ -95,6 +98,12 @@ impl Cx {
         let end = self.vm().host.now() + 5_000_000_000;
         let (mut said, mut late) = (Box::pin(self.said(id)), Box::pin(self.sleep(end - self.vm().host.now())));
         poll_fn(|w| if let Poll::Ready(r) = said.as_mut().poll(w) { Poll::Ready(r) } else if late.as_mut().poll(w).is_ready() { Poll::Ready((1, String::new(), "nobody answers\n".into())) } else { Poll::Pending }).await
+    }
+    fn halted(&self, a: &[String]) -> (i32, String, String) {
+        let vm = self.vm();
+        let me = vm.ext.fw.pkg.clone();
+        if a.first().is_some_and(|x| x == "am") && a.get(1).is_some_and(|x| matches!(x.as_str(), "force-stop" | "stop-app" | "crash")) && a.last() == Some(&me) { vm.ext.fw.cmds.push("home".into()); return (0, String::new(), String::new()); }
+        (1, String::new(), format!("{me} {}, and nothing else answers here until it goes on (`am force-stop {me}` ends it)\n", if vm.dbg.waits { "waits for a debugger" } else { "is halted by a debugger" }))
     }
     async fn said(&self, id: u32) -> (i32, String, String) { self.until(|| { let s = &mut self.vm().ext.adb.as_mut()?.said; let i = s.iter().position(|x| x.0 == id)?; let x = s.swap_remove(i); Some((x.1, x.2, x.3)) }).await }
 }
@@ -151,8 +160,6 @@ const CLSE: u32 = 0x4553_4c43;
 const VERSION: u32 = 0x0100_0001;
 /// The most data in one message to us
 const MAX: usize = 64 << 10;
-/// What takes the place of a debugger: tools that look for one find none, and go on
-pub const NO_JDWP: &str = "Tinydroid has no debugger (JDWP)";
 const FEATURES: &str = "shell_v2,cmd,stat_v2,ls_v2,fixed_push_mkdir,fixed_push_symlink_timestamp,abb_exec";
 
 struct Stream { id: u32, peer: u32, rx: Rc<Pipe>, owe: bool, tx: Rc<Pipe>, busy: bool, job: Option<Job>, /* the second version of the protocol for shells */ v2: bool, follow: Option<Vec<String>>, /* it leads to a socket: what has come for that is delivered, even if the other side has closed already */ door: bool, over: bool }
@@ -302,7 +309,7 @@ impl Conn {
         }
     }
     /// The connection has ended. What it had open is closed.
-    pub fn end(&mut self, m: &mut Machine) { self.unlisten(m); self.streams.clear(); for fd in self.cx.0.shut.take() { let _ = m.vm.ext.files.close(fd); } crate::natives::io::wake_io(&mut m.vm); }
+    pub fn end(&mut self, m: &mut Machine) { self.unlisten(m); self.streams.clear(); wire::cut(&mut m.vm); for fd in self.cx.0.shut.take() { let _ = m.vm.ext.files.close(fd); } crate::natives::io::wake_io(&mut m.vm); }
     /// Look after everything that is going on. Returns when to come back, in ns from now, and whether something has moved.
     pub fn run(&mut self, m: &mut Machine) -> (u64, bool) {
         let cx = self.cx.clone();
@@ -337,6 +344,7 @@ impl Conn {
             any = true;
             if !self.hungry() { break; }
         }
+        wire::cut(&mut m.vm);
         m.vm.ext.files.watch.shell.set(false);
         let at = cx.0.wake.get();
         (if cx.0.moved.get() { 0 } else if at == u64::MAX { at } else { at.saturating_sub(m.vm.host.now()) }, any)
@@ -404,10 +412,11 @@ fn service(cx: &Cx, name: &str, rx: Rc<Pipe>, tx: Rc<Pipe>) -> Option<Job> {
         "remount" => just(cx, tx, "the system image of Tinydroid is read-only\n"),
         "disable-verity" | "enable-verity" => just(cx, tx, "there is no verity in Tinydroid\n"),
         "tcpip" | "usb" => just(cx, tx, "Tinydroid listens on this computer only\n"),
-        "jdwp" if v.is_empty() => just(cx, tx, format!("{NO_JDWP}\n")),
-        "jdwp" => { cx.vm().log(5, "adbd", NO_JDWP); None }
-        // a list that is empty and stays so
-        "track-jdwp" | "track-app" => Some(Box::pin(async move { tx.write(&c, b"0000").await; loop { if rx.read(&c, 4096).await.is_empty() || c.leaving() { break; } } })),
+        "jdwp" if v.is_empty() => Some(Box::pin(wire::jdwp(c, tx))),
+        "jdwp" => wire::open(cx, v, rx, tx),
+        wire::TRACK => Some(Box::pin(wire::track(c, false, rx, tx))),
+        // (no phone with Android 11 has this, and we do not say that we do.) A list that is empty and stays so
+        "track-app" => Some(Box::pin(async move { tx.write(&c, b"0000").await; loop { if rx.read(&c, 4096).await.is_empty() || c.leaving() { break; } } })),
         "localabstract" => door(cx, &[&[0], v.as_bytes()].concat(), rx, tx),
         "localfilesystem" => door(cx, v.as_bytes(), rx, tx),
         "tcp" => door(cx, name.as_bytes(), rx, tx),

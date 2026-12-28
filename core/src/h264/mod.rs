@@ -4,9 +4,13 @@
 //! macroblocks and returns, so that the one thread there is can also move the screen.
 //!
 pub(crate) mod entropy;
+pub mod encode;
 mod mb;
+mod measure;
 mod pixels;
+mod rate;
 pub(crate) mod tables;
+mod write;
 use entropy::*;
 pub use crate::video::*;
 use std::rc::Rc;

@@ -1,21 +1,22 @@
 #!/bin/bash
 # apk.sh <project dir> <out.apk> [class path]: build a small app with the official tools. It is one under development (android:debuggable), so tests may use its
-# screen; RELEASE=1: one as people get it
+# screen; RELEASE=1: one as people get it. DEBUG=1: the code says which variables there are, and all of them live as long as in the source, as Android Studio builds an app
 set -e
 B=${BT:-${ALAT:-$HOME/tinydroid-alat}/android-15}; P=${PF:-${ALAT:-$HOME/tinydroid-alat}/android-11/android.jar}; D=$(cd "$1" && pwd); O=$(realpath -m "$2"); T=$(mktemp -d)
 unset JAVA_TOOL_OPTIONS _JAVA_OPTIONS
+G=-g:source,lines; W=--release; [ -z "$DEBUG" ] || { G=-g; W=--debug; }
 R=; [ -d $D/res ] && $B/aapt2 compile --dir $D/res -o $T/res.zip && R=$T/res.zip
 $B/aapt2 link $([ -n "$RELEASE" ] || echo --debug-mode) $([ -d $D/assets ] && echo -A $D/assets) -o $T/a.apk -I $P --manifest $D/AndroidManifest.xml --java $T/gen --auto-add-overlay -0 flac -0 opus $R
 mkdir -p $T/c $T/d
-javac -nowarn -encoding UTF-8 --release 8 -cp $P${3:+:$3} -d $T/c $(find $D/src $([ -d $T/gen ] && echo $T/gen) -name "*.java") > $T/javac 2>&1 || { grep -v "^Note\|^warning\|warnings$" $T/javac; rm -rf $T; exit 1; }
+javac $G -nowarn -encoding UTF-8 --release 8 -cp $P${3:+:$3} -d $T/c $(find $D/src $([ -d $T/gen ] && echo $T/gen) -name "*.java") > $T/javac 2>&1 || { grep -v "^Note\|^warning\|warnings$" $T/javac; rm -rf $T; exit 1; }
 grep -v "^Note\|^warning\|warnings$" $T/javac || true
 (cd $T/c && jar cf0 $T/c.jar .)
-java -cp $B/lib/d8.jar com.android.tools.r8.D8 --release --min-api $(sed -n 's/.*minSdkVersion="\([0-9]*\)".*/\1/p' $D/AndroidManifest.xml | head -1) --lib $P ${3:+--classpath $3} --output $T/d $T/c.jar
+java -cp $B/lib/d8.jar com.android.tools.r8.D8 $W --min-api $(sed -n 's/.*minSdkVersion="\([0-9]*\)".*/\1/p' $D/AndroidManifest.xml | head -1) --lib $P ${3:+--classpath $3} --output $T/d $T/c.jar
 # what needs instructions that d8 has no way around for older versions of Android
 if [ -d $D/src28 ]; then
     mkdir -p $T/c28 $T/d28
-    javac -nowarn -encoding UTF-8 --release 11 -cp $T/c:$P -d $T/c28 $(find $D/src28 -name "*.java") > $T/javac 2>&1 || { grep -v "^Note\|^warning\|warnings$" $T/javac; rm -rf $T; exit 1; }
-    java -cp $B/lib/d8.jar com.android.tools.r8.D8 --release --min-api 28 --lib $P --classpath $T/c --output $T/d28 $(find $T/c28 -name "*.class")
+    javac $G -nowarn -encoding UTF-8 --release 11 -cp $T/c:$P -d $T/c28 $(find $D/src28 -name "*.java") > $T/javac 2>&1 || { grep -v "^Note\|^warning\|warnings$" $T/javac; rm -rf $T; exit 1; }
+    java -cp $B/lib/d8.jar com.android.tools.r8.D8 $W --min-api 28 --lib $P --classpath $T/c --output $T/d28 $(find $T/c28 -name "*.class")
     mv $T/d28/classes.dex $T/d/classes$(($(ls $T/d | wc -l) + 1)).dex
 fi
 (cd $T/d && zip -q $T/a.apk classes*.dex)

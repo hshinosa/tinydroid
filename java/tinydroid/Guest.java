@@ -163,6 +163,7 @@ final class Guest {
         synchronized (mourn) { l = new ArrayList<>(mourn); mourn.clear(); }
         Am.get().gone(pkg);
         Atm.get().gone(pkg);
+        if (Services.live.containsKey("bluetooth_manager")) Blue.left(pkg);
         for (IBinder.DeathRecipient r : l) try { r.binderDied(); } catch (RuntimeException e) { Log.w("Binder", "binderDied", e); }
     }
     /** Something has gone wrong that nobody caught. True: it was a guest, who falls alone; the app goes on. */

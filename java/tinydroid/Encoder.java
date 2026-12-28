@@ -25,6 +25,8 @@ final class Encoder implements Runnable {
         /** How many bytes an input buffer has, and how many of them there are */
         abstract int room(Map<String, Object> format);
         int rooms() { return 4; }
+        /** What MediaCodec.getInputFormat says besides what the app has said */
+        void input(Map<String, Object> format) { }
         /** It begins: for `e.format`, which `check` has seen. */
         abstract Work start(Encoder e);
         abstract MediaCodecInfo.CodecCapabilities caps() throws ReflectiveOperationException;
@@ -36,6 +38,8 @@ final class Encoder implements Runnable {
         /** Nothing lies in the buffers: is there something from elsewhere, as pictures of a surface? True: it did something. False: it waits until somebody calls `wake`, or so many ms (`rest`). */
         default boolean own(Encoder to) { return false; }
         default long rest() { return 0; }
+        /** The time that belongs to the end if it comes without a buffer */
+        default long last() { return 0; }
         /** What was begun is forgotten, and the next buffer begins something new. */
         void flush();
         void close();
@@ -44,7 +48,7 @@ final class Encoder implements Runnable {
         /** MediaCodec.getInputImage for the buffer at an address */
         default Image image(long at, int size) { return null; }
     }
-    static final Kind[] ALL = { new Aac() };
+    static final Kind[] ALL = { new Aac(), new Avc() };
 
     static int find(String s, boolean mime) { for (int i = 0; i < ALL.length; i++) if ((mime ? ALL[i].mime : ALL[i].name).equalsIgnoreCase(s)) return i; return -1; }
 
@@ -57,8 +61,9 @@ final class Encoder implements Runnable {
     final Kind kind;
     final Codec of;
     Map<String, Object> format = new HashMap<>();
-    /** The surface that pictures come from, for kinds that have one */
-    Surface surface;
+    /** Where pictures come from if they come through a surface (see Avc.window). `lasting`: it is the app's, and goes on after this encoder. */
+    long window;
+    private boolean lasting;
     private Map<String, Object> out;
     private Work work;
     private long in;
@@ -78,9 +83,20 @@ final class Encoder implements Runnable {
     synchronized void configure(Map<String, Object> f, Surface s) {
         end(true);
         if (s != null) throw new IllegalArgumentException("an encoder shows nothing");
+        away();
         kind.check(f);
         format = f;
     }
+    private boolean drawn() { return num(MediaFormat.KEY_COLOR_FORMAT, 0) == MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface; }
+    private void place(long w, boolean last) {
+        if (gone || run != 0 || window != 0 || !drawn()) { if (w != 0) Avc.leave(w, !last); throw new IllegalStateException("an input surface comes after configure() for COLOR_FormatSurface and before start(), and only once"); }
+        window = w; lasting = last;
+    }
+    /** MediaCodec.createInputSurface */
+    synchronized Surface surface() { place(Avc.window(num(MediaFormat.KEY_WIDTH, 0), num(MediaFormat.KEY_HEIGHT, 0)), false); return Avc.surface(window); }
+    /** MediaCodec.setInputSurface */
+    synchronized void surface(Surface s) { long w = Avc.adopt(s, num(MediaFormat.KEY_WIDTH, 0), num(MediaFormat.KEY_HEIGHT, 0)); if (w == 0) throw new IllegalArgumentException("not a surface of createPersistentInputSurface()"); place(w, true); }
+    private void away() { if (window != 0) Avc.leave(window, !lasting); window = 0; }
     synchronized void start() {
         if (gone) throw new IllegalStateException("codec is released already");
         if (work == null) work = kind.start(this);
@@ -90,7 +106,7 @@ final class Encoder implements Runnable {
         run = ++runs;
         over = false;
         // with a surface the app has no buffers to fill
-        if (surface == null) for (int i = 0; i < mine.length; i++) free(i);
+        if (!drawn()) for (int i = 0; i < mine.length; i++) free(i);
         Thread t = new Thread(null, this, "encoder", 256 << 10);
         t.setDaemon(true);
         t.start();
@@ -100,6 +116,7 @@ final class Encoder implements Runnable {
     synchronized void end(boolean close) {
         run = 0;
         notifyAll();
+        if (window != 0) Avc.stir(window);
         boolean hit = false;
         while (busy) try { wait(); } catch (InterruptedException e) { hit = true; }
         if (hit) Thread.currentThread().interrupt();
@@ -110,15 +127,15 @@ final class Encoder implements Runnable {
         if (!close) { work.flush(); return; }
         work.close(); work = null; out = null; mem.freeMemory(in); in = 0;
     }
-    synchronized void release() { gone = true; end(true); }
+    synchronized void release() { gone = true; end(true); away(); }
     void flush() { boolean on; synchronized (this) { on = run != 0; } end(false); if (on && !of.calls()) start(); }
-    synchronized void reset() { end(true); format = new HashMap<>(); surface = null; }
+    synchronized void reset() { end(true); away(); format = new HashMap<>(); }
     /** There is something from elsewhere, see Work.own */
-    synchronized void wake() { asks++; notifyAll(); }
+    synchronized void wake() { asks++; notifyAll(); if (window != 0) Avc.stir(window); }
     synchronized void set(Map<String, Object> p) { if (work != null) work.set(p); }
     /** MediaCodec.signalEndOfInputStream */
     private boolean over;
-    synchronized void over() { if (surface == null || run == 0) throw new IllegalStateException("there is no input surface"); over = true; wake(); }
+    synchronized void over() { if (window == 0 || run == 0) throw new IllegalStateException("there is no input surface"); over = true; wake(); }
 
     @Override public void run() {
         int id, seen;
@@ -149,7 +166,7 @@ final class Encoder implements Runnable {
                 busy = false;
                 notifyAll();
                 if (run != id) return;
-                if (last) { Out o = new Out(); o.us = i != null ? i.us : 0; o.flags = MediaCodec.BUFFER_FLAG_END_OF_STREAM; add(o); }
+                if (last) { Out o = new Out(); o.us = i != null ? i.us : w.last(); o.flags = MediaCodec.BUFFER_FLAG_END_OF_STREAM; add(o); }
                 if (i != null) free(i.i);
                 if (!did && todo.isEmpty() && seen == asks) try { wait(w.rest()); } catch (InterruptedException e) { return; }
             }
@@ -226,7 +243,7 @@ final class Encoder implements Runnable {
     synchronized Map<String, Object> format(boolean input) {
         if (!input && out != null) return new HashMap<>(out);
         Map<String, Object> m = new HashMap<>(format);
-        if (input) { m.put(MediaFormat.KEY_MIME, kind.mime.startsWith("audio/") ? MediaFormat.MIMETYPE_AUDIO_RAW : MediaFormat.MIMETYPE_VIDEO_RAW); if (each != 0) m.put(MediaFormat.KEY_MAX_INPUT_SIZE, each); }
+        if (input) { m.put(MediaFormat.KEY_MIME, kind.mime.startsWith("audio/") ? MediaFormat.MIMETYPE_AUDIO_RAW : MediaFormat.MIMETYPE_VIDEO_RAW); if (each != 0) m.put(MediaFormat.KEY_MAX_INPUT_SIZE, each); kind.input(m); }
         return m;
     }
 }

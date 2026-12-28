@@ -189,6 +189,8 @@ pub struct Flow {
     kind: Vec<u8>,
     /// registers
     nr: usize,
+    /// a debugger may look at all of them, at any place
+    all: bool,
 }
 impl Flow {
     /// The blocks, and what is in the registers; not what is needed.
@@ -225,7 +227,7 @@ impl Flow {
         for p in 0..n { if num[p] != 0 { at.push(p as u32); num[p] = at.len() as u32; } }
         let nb = at.len();
         at.push(n as u32);
-        let mut f = Flow { w, at, num, live: vec![], read: vec![], tries, next: vec![], from: vec![], kind: vec![], nr };
+        let mut f = Flow { w, at, num, live: vec![], read: vec![], tries, next: vec![], from: vec![], kind: vec![], nr, all: vm.dbg.on && vm.cls(x.class).loader() != 0 };
         for b in 0..nb {
             f.from.push(f.next.len() as u32);
             let (mut p, e) = (f.at[b] as usize, f.at[b + 1] as usize);
@@ -346,12 +348,12 @@ impl Flow {
             step(c, *p as usize, &mut s);
         }
     }
-    /// Add the registers with objects, but not one that the instruction at pc puts something else into.
+    /// Add the registers with objects, or all of them for a debugger, but not one that the instruction at pc puts something else into.
     fn keeps(&self, c: &[u16], pc: usize, kind: &[u8], to: &mut [u64]) {
         let mut not = (usize::MAX, false);
         each(c, pc, &mut |r, wide, written| if written { not = (r, wide); });
         let (r, wide) = not;
-        for (k, x) in kind.iter().enumerate() { if *x == R && k != r && !(wide && k == r + 1) { add(to, k, false); } }
+        for (k, x) in kind.iter().enumerate() { if (*x == R || self.all) && k != r && !(wide && k == r + 1) { add(to, k, false); } }
     }
     /// What is needed by whoever does the instruction at pc. `after`: it is a call that has been made; what is needed when that comes back, or throws.
     /// Before a call that is the same and what it reads: a native method that has to wait is called again, and then translated code has written only

@@ -1,9 +1,9 @@
-//! A camera and a microphone that nobody needs to have, for the tests (TINYDROID_SENSES=1): colours whose place is known, and a tone. Otherwise both are those of the browser that shows the
+//! A camera, a microphone and a device with Bluetooth that nobody needs to have, for the tests (TINYDROID_SENSES=1): colours whose place is known, a tone, and a heart that beats. Otherwise they are those of the browser that shows the
 //! device (serve.html).
 use tinydroid_core::machine::Machine;
 
 #[derive(Default)]
-pub struct Fake { eye: Option<(usize, usize, u64, u32)>, /* which picture is next, and when */ n: u64, next: u64, ear: bool, /* samples so far, and since when */ k: u64, since: u64, say: Vec<String> }
+pub struct Fake { eye: Option<(usize, usize, u64, u32)>, /* which picture is next, and when */ n: u64, next: u64, ear: bool, /* samples so far, and since when */ k: u64, since: u64, say: Vec<String>, blue: Blue }
 pub fn wanted() -> bool { cfg!(feature = "trace") && std::env::var_os("TINYDROID_SENSES").is_some() }
 impl Fake {
     pub fn ask(&mut self, cmd: &str) -> bool {
@@ -11,9 +11,12 @@ impl Fake {
         let f = |i: usize| w.get(i).and_then(|v| v.parse::<u64>().ok()).unwrap_or(0);
         match (w[0], w.get(1).copied().unwrap_or("")) {
             ("eye", "off") => self.eye = None,
+            // (one size is refused, so that apps hear of that as well)
+            ("eye", _) if f(2) == 960 => { self.eye = None; self.say.push("eye no NotAllowedError".into()); }
             ("eye", id) => { self.eye = Some((f(2) as usize & !1, f(3) as usize & !1, f(4).max(1), f(5) as u32)); self.next = 0; self.say.push(format!("eye ok {id}")); }
             ("ear", "on") => { (self.ear, self.k, self.since) = (true, 0, 0); self.say.push("ear ok".into()); }
             ("ear", _) => self.ear = false,
+            ("bt" | "gatt", _) => self.blue.ask(&w),
             _ => {}
         }
         true
@@ -21,10 +24,10 @@ impl Fake {
     /// What is due by now. Returns when it wants to be called again, in ns.
     pub fn pump(&mut self, m: &mut Machine, now: u64) -> u64 {
         for s in std::mem::take(&mut self.say) { m.sensed(&s); }
-        let mut wait = u64::MAX;
+        let mut wait = self.blue.pump(m, now);
         if let Some((w, h, fps, turn)) = self.eye {
             if now >= self.next { self.next = now + 1_000_000_000 / fps; m.saw(w, h, &picture(w, h, turn, self.n)); self.n += 1; }
-            wait = self.next - now;
+            wait = wait.min(self.next - now);
         }
         if self.ear {
             if self.since == 0 { self.since = now; }
@@ -33,6 +36,58 @@ impl Fake {
             wait = wait.min(10_000_000);
         }
         wait
+    }
+}
+/// A strap that counts heartbeats: what the page of --serve answers when somebody has chosen it there (java/tinydroid/Blue.java says how). Its services: the heart rate with a measurement that
+/// comes by itself, the place where it sits, and a point where 1 begins to count anew and 9 ends the connection; the battery; and two of its own, of which
+/// one gives back what was written. They are released only if somebody has named them.
+#[derive(Default)]
+struct Blue { up: bool, named: bool, late: bool, known: bool, /* what has been written there */ echo: String, /* the descriptor of the measurement, whether it comes, when, and how many */ cccd: String, next: u64, n: u32, said: Vec<String>, begun: bool }
+const SIG: &str = "-0000-1000-8000-00805f9b34fb";
+const OWN: &str = "c0de0001-7e57-4a11-9d2b-1f1e1d1c1b1a";
+const LATE: &str = "c0de0009-7e57-4a11-9d2b-1f1e1d1c1b1a";
+const NAME: &str = "Tinydroid%20Heart";
+impl Blue {
+    fn ask(&mut self, w: &[&str]) {
+        let f = |i: usize| w.get(i).copied().unwrap_or("");
+        if w[0] == "bt" {
+            // somebody chooses it at once, if it is in the list
+            let heart = format!("0000180d{SIG}");
+            let fits = |x: &&str| *x == "*" || x.split(';').all(|p| p == format!("n={NAME}") || p == format!("s={heart}"));
+            if f(1) == "scan" && w[6..].iter().any(|x| fits(x)) { self.named |= f(4).contains(OWN); self.late |= f(4).contains(LATE); self.said.push(format!("bt found dGVzdHM= {NAME} {} {}", f(5), !self.known as u8)); self.known = true; }
+            return;
+        }
+        let (n, to) = (f(1), f(3) == "dGVzdHM=");
+        let ok = |s: &str| format!("gatt {n} ok {s}");
+        let no = |e: &str, why: &str| format!("gatt {n} no {e} {why}");
+        let a = match f(2) {
+            "open" if to => { self.up = true; ok("dGVzdHM= 0") }
+            // (chosen again because the app knows it from another day)
+            "open" if f(5) == NAME => { self.up = true; ok("dGVzdHM= 0") }
+            "open" => no("NetworkError", "Connection%20Error"),
+            "close" => { self.up = false; self.cccd.clear(); ok("") }
+            "miss" => { let x = f(4) == LATE && !self.late; self.late |= x; ok(if x { "1" } else { "0" }) }
+            _ if !to || !self.up => no("NetworkError", "GATT%20Server%20is%20disconnected."),
+            "list" => ok(&format!("s1:0000180d{SIG} c3:00002a37{SIG}:16 d4:00002902{SIG} c6:00002a38{SIG}:2 c8:00002a39{SIG}:8 s9:0000180f{SIG} c11:00002a19{SIG}:2{}{}", if self.named { format!(" s12:{OWN} c14:c0de0002-7e57-4a11-9d2b-1f1e1d1c1b1a:14 d15:00002901{SIG}") } else { String::new() }, if self.late { format!(" s16:{LATE}") } else { String::new() })),
+            "read" => match f(4) { "4" => ok(if self.cccd.is_empty() { "0000" } else { &self.cccd }), "6" => ok("01"), "11" => ok("57"), "14" => ok(if self.echo.is_empty() { "-" } else { &self.echo }), "15" => ok("4563686f"), _ => no("NotSupportedError", "GATT%20operation%20not%20permitted.") },
+            "write" => match f(4) {
+                "4" => { self.cccd = f(5).into(); self.next = 0; ok("") }
+                "8" => { match f(5) { "09" => { self.up = false; self.cccd.clear(); self.said.push(format!("gatt {n} ok")); self.said.push("gatt gone dGVzdHM=".into()); return; } "01" => self.n = 0, _ => {} } ok("") }
+                "14" if f(5).len() > 1024 => no("InvalidModificationError", "GATT%20Error%3A%20invalid%20attribute%20length."),
+                "14" => { self.echo = f(5).into(); ok("") }
+                _ => no("NotSupportedError", "GATT%20operation%20not%20permitted."),
+            },
+            _ => return,
+        };
+        self.said.push(a);
+    }
+    fn pump(&mut self, m: &mut Machine, now: u64) -> u64 {
+        if !std::mem::replace(&mut self.begun, true) { m.sensed("bluetooth yes 1"); }
+        for s in std::mem::take(&mut self.said) { m.sensed(&s); }
+        if !self.up || !self.cccd.starts_with("01") { return u64::MAX; }
+        // in the way of the standard: no flags, and then the beats in a minute
+        if now >= self.next { self.next = now + 50_000_000; m.sensed(&format!("gatt at dGVzdHM= 3 00{:02x}", 60 + self.n % 100)); self.n += 1; }
+        self.next - now
     }
 }
 /// What one sees upright: red at the upper left, green at the upper right, blue below on the left, and below on the right a grey that is 4 lighter with each picture

@@ -206,7 +206,7 @@ fn set_items(d: &Dex, off: u32) -> Vec<u32> {
     let n = rd32(d.data, off as usize);
     (0..n).map(|i| rd32(d.data, off as usize + 4 + i as usize * 4)).collect()
 }
-fn class_set(vm: &Vm, c: ClassId) -> (Option<&'static Dex>, u32) {
+pub(crate) fn class_set(vm: &Vm, c: ClassId) -> (Option<&'static Dex>, u32) {
     let k = vm.cls(c);
     if k.dex() == NONE { return (None, 0); }
     let d = vm.dex(k.dex());
@@ -214,7 +214,7 @@ fn class_set(vm: &Vm, c: ClassId) -> (Option<&'static Dex>, u32) {
     (Some(d), if o == 0 { 0 } else { rd32(d.data, o as usize) })
 }
 /// what: 0 fields, 1 methods, 2 parameters
-fn member_set(vm: &Vm, c: ClassId, what: usize, idx: u32) -> (Option<&'static Dex>, u32) {
+pub(crate) fn member_set(vm: &Vm, c: ClassId, what: usize, idx: u32) -> (Option<&'static Dex>, u32) {
     let k = vm.cls(c);
     if k.dex() == NONE { return (None, 0); }
     let d = vm.dex(k.dex());
@@ -226,7 +226,7 @@ fn member_set(vm: &Vm, c: ClassId, what: usize, idx: u32) -> (Option<&'static De
     for i in 0..n[what] { if rd32(d.data, p + i * 8) == idx { return (Some(d), rd32(d.data, p + i * 8 + 4)); } }
     (Some(d), 0)
 }
-fn system_annot(d: &'static Dex, set: u32, desc: &[u8]) -> Option<Annot> {
+pub(crate) fn system_annot(d: &'static Dex, set: u32, desc: &[u8]) -> Option<Annot> {
     for it in set_items(d, set) {
         let mut o = it as usize;
         if rd8(d.data, o) != 2 { continue; }
@@ -236,7 +236,7 @@ fn system_annot(d: &'static Dex, set: u32, desc: &[u8]) -> Option<Annot> {
     }
     None
 }
-fn annot_elem<'a>(d: &Dex, a: &'a Annot, name: &[u8]) -> Option<&'a Val> { a.elems.iter().find(|e| d.str(e.0) == name).map(|e| &e.1) }
+pub(crate) fn annot_elem<'a>(d: &Dex, a: &'a Annot, name: &[u8]) -> Option<&'a Val> { a.elems.iter().find(|e| d.str(e.0) == name).map(|e| &e.1) }
 
 /// Java value of an encoded value, given the declared type.
 fn to_java(vm: &mut Vm, d: &'static Dex, v: &Val, ty: ClassId) -> Result<Ref, Trap> {

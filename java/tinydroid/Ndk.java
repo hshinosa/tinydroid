@@ -102,9 +102,11 @@ final class Ndk {
         }
         return 0;
     }
+    /** What AMediaCodec_createPersistentInputSurface has made, by its window */
+    private static final HashMap<Long, Surface> lasting = new HashMap<>();
     private static long codec(int op, long a, long b, long c, long d, long e, long f) throws Exception {
         if (op < 24) try { return add(new Player(op == 21 ? MediaCodec.createByCodecName(text(a)) : op == 22 ? MediaCodec.createDecoderByType(text(a)) : MediaCodec.createEncoderByType(text(a)))); } catch (IOException | IllegalArgumentException x) { return 0; }
-        if (op == 45) return UNSUPPORTED;
+        if (op == 45) { Surface s = MediaCodec.createPersistentInputSurface(); long w = windowOf(s); synchronized (lasting) { lasting.put(w, s); } mem.putLong(a, w); return OK; }
         Player p = (Player) (op == 24 ? drop(a) : get(a));
         if (p == null) return op == 29 || op == 30 || op >= 34 && op <= 36 ? 0 : WRONG;
         int i = (int) b;
@@ -133,9 +135,12 @@ final class Ndk {
             case 36: return add(new Format(p.c.getOutputFormat(i)));
             case 37: case 38: synchronized (p.out) { p.out.remove(i); } if (op == 37) p.c.releaseOutputBuffer(i, (c & 1) != 0); else p.c.releaseOutputBuffer(i, c); return OK;
             case 39: { Surface s = window(b), old = p.s; p.c.setOutputSurface(s); p.s = s; if (old != null) old.release(); return OK; }
-            case 40: return OK;
+            case 40: { Format m = (Format) get(b); if (m == null) return WRONG; android.os.Bundle v = new android.os.Bundle(); for (String x : m.f.getKeys()) if (m.f.getValueTypeForKey(x) == MediaFormat.TYPE_INTEGER) v.putInt(x, m.f.getInteger(x)); else if (m.f.getValueTypeForKey(x) == MediaFormat.TYPE_LONG) v.putLong(x, m.f.getLong(x)); p.c.setParameters(v); return OK; }
             case 41: { byte[] n = p.c.getName().getBytes(StandardCharsets.UTF_8); long q = mem.allocateMemory(n.length + 1); for (int k = 0; k < n.length; k++) mem.putByte(q + k, n[k]); mem.putByte(q + n.length, (byte) 0); mem.putLong(b, q); return OK; }
             case 42: if (b != 0) mem.freeMemory(b); return OK;
+            case 44: { Surface s = p.c.createInputSurface(), old = p.s; mem.putLong(b, windowOf(s)); p.s = s; if (old != null) old.release(); return OK; }
+            case 46: { Surface s; synchronized (lasting) { s = lasting.get(b); } if (s == null) return WRONG; p.c.setInputSurface(s); return OK; }
+            case 47: p.c.signalEndOfInputStream(); return OK;
         }
         return UNSUPPORTED;
     }

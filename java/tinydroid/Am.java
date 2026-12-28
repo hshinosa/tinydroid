@@ -43,13 +43,16 @@ public abstract class Am extends IActivityManager.Stub {
             Bundle core = new Bundle();
             core.putString("time_12_24", Boot.hours());
             core.putInt("debug_view_attributes", 0);
-            t.bindApplication(ai.processName, ai, ProviderInfoList.fromList(pm.providers()), test == null ? null : test.name, null, test == null ? null : test.args, test, test == null ? null : Sys.implement(Probe.Hand.class), 0, false, false, false, false,
+            t.bindApplication(ai.processName, ai, ProviderInfoList.fromList(pm.providers()), test == null ? null : test.name, null, test == null ? null : test.args, test, test == null ? null : Sys.implement(Probe.Hand.class), Adb.debug(ai), false, false, false, false,
                 new Configuration(Boot.config()), compat(), null, core, "unknown", null, null, new long[0]);
         } catch (RemoteException e) { throw new RuntimeException(e); }
         Boot.clock();
         Setelan.moved();
         Atm.get().go();
     }
+
+    /** The app waits for a debugger (`am start -D`), or has got one. */
+    public void showWaitingForDebugger(IApplicationThread t, boolean waiting) { if (waiting) Sys.host("toast 9000 " + Sys.tr("The app waits for a debugger")); }
 
     // ---- tests ----
     public void finishInstrumentation(IApplicationThread t, int code, Bundle results) {
@@ -266,6 +269,8 @@ public abstract class Am extends IActivityManager.Stub {
         if (was != 0 && was != id) { if (id != 0 || (flags & android.app.Service.STOP_FOREGROUND_REMOVE) != 0) Notes.remove(n.getPackageName(), null, was, true); else Notes.release(n.getPackageName(), was); }
         if (id != 0) Notes.put(n.getPackageName(), n.getPackageName(), null, id, x, Notification.FLAG_FOREGROUND_SERVICE);
     }
+    /** Has this package a service in the foreground as this? */
+    boolean front(String pkg, int kind) { synchronized (svcs) { for (Svc s : svcs.values()) if (s.n.getPackageName().equals(pkg) && s.note != 0 && (s.kind & kind) != 0) return true; return false; } }
     public int getForegroundServiceType(ComponentName n, IBinder t) { synchronized (svcs) { Svc s = svcs.get(n); return s == null ? 0 : s.kind; } }
     public int stopService(IApplicationThread c, Intent i, String type, int user) {
         ArrayList<Say> l = new ArrayList<>(); int n = 0;

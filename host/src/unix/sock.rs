@@ -1,13 +1,15 @@
-//! Sockets on Linux. Nothing blocks; errors are Linux error numbers.
+//! Sockets on Linux and macOS. Nothing blocks; errors are Linux error numbers.
 use std::os::fd::RawFd;
 pub type Sock = RawFd;
 type Addr = ([u8; 4], u16);
-fn last() -> i32 { std::io::Error::last_os_error().raw_os_error().unwrap_or(5) }
+fn last() -> i32 { super::error(std::io::Error::last_os_error().raw_os_error().unwrap_or(5)) }
 fn sys(r: isize) -> Result<usize, i32> { if r < 0 { Err(last()) } else { Ok(r as usize) } }
-fn addr(a: Addr) -> libc::sockaddr_in { let mut s: libc::sockaddr_in = unsafe { std::mem::zeroed() }; s.sin_family = libc::AF_INET as u16; s.sin_port = a.1.to_be(); s.sin_addr.s_addr = u32::from_ne_bytes(a.0); s }
+fn addr(a: Addr) -> libc::sockaddr_in { let mut s: libc::sockaddr_in = unsafe { std::mem::zeroed() }; s.sin_family = libc::AF_INET as _; s.sin_port = a.1.to_be(); s.sin_addr.s_addr = u32::from_ne_bytes(a.0); s }
 fn back(a: &libc::sockaddr_in) -> Addr { (a.sin_addr.s_addr.to_ne_bytes(), u16::from_be(a.sin_port)) }
 pub fn open(udp: bool) -> Result<Sock, i32> {
-    let s = sys(unsafe { libc::socket(libc::AF_INET, if udp { libc::SOCK_DGRAM } else { libc::SOCK_STREAM } | libc::SOCK_NONBLOCK | libc::SOCK_CLOEXEC, 0) } as isize)? as Sock;
+    let s = sys(unsafe { libc::socket(libc::AF_INET, if udp { libc::SOCK_DGRAM } else { libc::SOCK_STREAM } | ALONE, 0) } as isize)? as Sock;
+    #[cfg(target_os = "macos")]
+    unsafe { libc::fcntl(s, libc::F_SETFL, libc::O_NONBLOCK); alone(s); }
     // whoever asks something in two pieces would wait for the answer to the first one before the second goes out
     if !udp { let on = 1i32; unsafe { libc::setsockopt(s, libc::IPPROTO_TCP, libc::TCP_NODELAY, &on as *const _ as *const _, 4); } }
     // Java's datagrams may always go to everybody in the network: that is how apps look for a server
@@ -15,13 +17,49 @@ pub fn open(udp: bool) -> Result<Sock, i32> {
     watch(s);
     Ok(s)
 }
+/// What `socket` can say about it at once; macOS wants to hear that afterwards.
+#[cfg(not(target_os = "macos"))]
+const ALONE: i32 = libc::SOCK_NONBLOCK | libc::SOCK_CLOEXEC;
+#[cfg(target_os = "macos")]
+const ALONE: i32 = 0;
+/// A pipe that no other program gets
+#[cfg(not(target_os = "macos"))]
+pub fn pipe(p: &mut [i32; 2]) -> bool { unsafe { libc::pipe2(p.as_mut_ptr(), libc::O_CLOEXEC) == 0 } }
+#[cfg(target_os = "macos")]
+pub fn pipe(p: &mut [i32; 2]) -> bool { let ok = unsafe { libc::pipe(p.as_mut_ptr()) == 0 }; if ok { alone(p[0]); alone(p[1]); } ok }
 // ---- the bell: one descriptor that tells when something has happened to any socket of the apps ----
 static BELL: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(-1);
 static DOOR: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(-1);
 fn bell() -> i32 { BELL.load(std::sync::atomic::Ordering::Relaxed) }
+#[cfg(target_os = "macos")]
+fn hang() {
+    BELL.store(unsafe { libc::kqueue() }, std::sync::atomic::Ordering::Relaxed);
+    alone(bell());
+    if let Some((r, w)) = clapper() { DOOR.store(w, std::sync::atomic::Ordering::Relaxed); watch(r); }
+}
+/// Two ends of a pipe that never keep anybody waiting: what is written into the second one rings at the first. (eventfd is only there on Linux)
+#[cfg(target_os = "macos")]
+fn clapper() -> Option<(i32, i32)> { let mut p = [0; 2]; if !pipe(&mut p) { return None; } for f in p { unsafe { libc::fcntl(f, libc::F_SETFL, libc::O_NONBLOCK); } } Some((p[0], p[1])) }
+#[cfg(target_os = "macos")]
+pub fn watch(s: Sock) {
+    door();
+    let k = |f| libc::kevent { ident: s as usize, filter: f, flags: libc::EV_ADD | libc::EV_CLEAR, fflags: 0, data: 0, udata: std::ptr::null_mut() };
+    // (one after the other: a pipe has only one of them)
+    for f in [libc::EVFILT_READ, libc::EVFILT_WRITE] { unsafe { libc::kevent(bell(), &k(f), 1, std::ptr::null_mut(), 0, std::ptr::null()); } }
+}
+#[cfg(target_os = "macos")]
+pub fn rang() -> bool {
+    if bell() < 0 { return false; }
+    let mut e: [libc::kevent; 64] = unsafe { std::mem::zeroed() };
+    let now = libc::timespec { tv_sec: 0, tv_nsec: 0 };
+    let mut any = false;
+    loop { let n = unsafe { libc::kevent(bell(), std::ptr::null(), 0, e.as_mut_ptr(), 64, &now) }; any |= n > 0; if n < 64 { return any; } }
+}
+#[cfg(not(target_os = "macos"))]
 fn hang() {
     BELL.store(unsafe { libc::epoll_create1(libc::EPOLL_CLOEXEC) }, std::sync::atomic::Ordering::Relaxed); let d = unsafe { libc::eventfd(0, libc::EFD_NONBLOCK | libc::EFD_CLOEXEC) }; DOOR.store(d, std::sync::atomic::Ordering::Relaxed); if d >= 0 { watch(d); }
 }
+#[cfg(not(target_os = "macos"))]
 pub fn watch(s: Sock) {
     door();
     let mut e = libc::epoll_event { events: (libc::EPOLLIN | libc::EPOLLOUT | libc::EPOLLRDHUP | libc::EPOLLET) as u32, u64: 0 };
@@ -30,6 +68,7 @@ pub fn watch(s: Sock) {
 /// Is there anything that could ring?
 pub fn belled() -> bool { bell() >= 0 }
 /// Has it rung since somebody asked last?
+#[cfg(not(target_os = "macos"))]
 pub fn rang() -> bool {
     if bell() < 0 { return false; }
     let mut e = [libc::epoll_event { events: 0, u64: 0 }; 64];
@@ -40,6 +79,14 @@ pub fn rang() -> bool {
 pub fn door() { if bell() < 0 { hang(); } }
 /// Ring it: something is there that nobody would notice otherwise. From any thread, once there is a door
 pub fn stir() { ring(); }
+/// Who has started this process ends it with a signal (SIGTERM). The device wants to hear that, and be woken by it: from now on it asks `ended`.
+pub fn end_with_a_signal() {
+    door();
+    extern "C" fn end(_: i32) { ENDED.store(true, std::sync::atomic::Ordering::Relaxed); ring(); }
+    unsafe { libc::signal(libc::SIGTERM, end as extern "C" fn(i32) as usize); }
+}
+static ENDED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+pub fn ended() -> bool { ENDED.load(std::sync::atomic::Ordering::Relaxed) }
 /// From another thread
 fn ring() { let v = 1u64; unsafe { libc::write(DOOR.load(std::sync::atomic::Ordering::Relaxed), &v as *const _ as *const _, 8); } }
 /// Sleep so long, or until the bell rings.
@@ -68,7 +115,7 @@ pub fn connected(s: Sock) -> Option<i32> {
     if unsafe { libc::poll(&mut p, 1, 0) } <= 0 { return None; }
     let (mut e, mut l) = (0i32, 4u32);
     unsafe { libc::getsockopt(s, libc::SOL_SOCKET, libc::SO_ERROR, &mut e as *mut _ as *mut _, &mut l); }
-    Some(e)
+    Some(super::error(e))
 }
 pub fn name(s: Sock) -> Addr { let mut a = addr(([0; 4], 0)); let mut l = std::mem::size_of_val(&a) as u32; unsafe { libc::getsockname(s, &mut a as *mut _ as *mut _, &mut l); } back(&a) }
 pub fn shut(s: Sock, how: i32) { unsafe { libc::shutdown(s, how); } }
@@ -87,6 +134,16 @@ pub fn resolvers() -> Vec<[u8; 4]> {
 pub fn resolve(h: &str) -> Vec<Vec<u8>> { use std::net::ToSocketAddrs; (h, 0).to_socket_addrs().map_or(vec![], |i| i.filter_map(|a| if let std::net::IpAddr::V4(i) = a.ip() { Some(i.octets().to_vec()) } else { None }).collect()) }
 /// The bell of the other hands (tinydroid_core::hands), if there are any: it has nothing to do with sockets
 static HANDS: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(-1);
+#[cfg(target_os = "macos")]
+pub fn crowd() {
+    if HANDS.load(std::sync::atomic::Ordering::Relaxed) >= 0 { return; }
+    static W: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(-1);
+    let Some((r, w)) = clapper() else { return };
+    W.store(w, std::sync::atomic::Ordering::Relaxed);
+    HANDS.store(r, std::sync::atomic::Ordering::Relaxed);
+    tinydroid_core::hands::bell(|| { let v = 1u64; unsafe { libc::write(W.load(std::sync::atomic::Ordering::Relaxed), &v as *const _ as *const _, 8); } });
+}
+#[cfg(not(target_os = "macos"))]
 pub fn crowd() {
     if HANDS.load(std::sync::atomic::Ordering::Relaxed) >= 0 { return; }
     HANDS.store(unsafe { libc::eventfd(0, libc::EFD_NONBLOCK | libc::EFD_CLOEXEC) }, std::sync::atomic::Ordering::Relaxed);
@@ -98,7 +155,17 @@ pub fn wait(l: &[(Sock, bool)], ns: u64) {
     if bell() >= 0 { p.push(libc::pollfd { fd: bell(), events: libc::POLLIN, revents: 0 }); }
     let h = HANDS.load(std::sync::atomic::Ordering::Relaxed);
     if h >= 0 { p.push(libc::pollfd { fd: h, events: libc::POLLIN, revents: 0 }); }
+    #[cfg(target_os = "macos")]
+    return tinydroid_core::hands::sleep(|| unsafe {
+        // poll counts in milliseconds: the rest of the time nobody listens
+        let n = libc::poll(p.as_mut_ptr(), p.len() as _, (ns / 1_000_000).min(i32::MAX as u64) as i32);
+        if n == 0 { std::thread::sleep(std::time::Duration::from_nanos(ns % 1_000_000)); }
+        // (a pipe keeps each stroke of the bell, not only their sum)
+        if h >= 0 && p.last().is_some_and(|x| x.revents != 0) { let mut v = [0u64; 64]; while libc::read(h, v.as_mut_ptr() as *mut _, 512) == 512 {} }
+    });
+    #[cfg(not(target_os = "macos"))]
     let t = libc::timespec { tv_sec: (ns / 1_000_000_000) as _, tv_nsec: (ns % 1_000_000_000) as _ };
+    #[cfg(not(target_os = "macos"))]
     tinydroid_core::hands::sleep(|| unsafe {
         libc::ppoll(p.as_mut_ptr(), p.len() as _, &t, std::ptr::null());
         if h >= 0 && p.last().is_some_and(|x| x.revents != 0) { let mut v = 0u64; libc::read(h, &mut v as *mut _ as *mut _, 8); }
