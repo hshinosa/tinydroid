@@ -27,17 +27,24 @@ pub struct Lists(pub [[([u8; 64], u8); 6]; 4]);
 pub struct Rps { pub d: [Vec<(i32, bool)>; 2] }
 #[derive(Default)]
 pub struct Sps {
+    pub bits: u32, /* the profile is one that may have more tools than the first ones */ pub later: bool,
     pub w: usize, pub h: usize, pub crop: [usize; 4], pub layers: usize, pub poc_bits: u32, pub reorder: usize,
     /// logarithms of sizes: smallest coding block, coding tree unit, smallest and biggest transform; how often a transform is divided, inter and intra
     pub cb: u32, pub ctb: u32, pub tb: u32, pub tb_max: u32, pub depth: [u32; 2],
     pub lists: Option<Box<Lists>>, pub amp: bool, pub sao: bool, /* bits of luma and chroma, smallest and biggest size, are they filtered */ pub pcm: Option<(u32, u32, u32, u32, bool)>,
     pub rps: Vec<Rps>, pub long: Option<Vec<(i32, bool)>>, pub tmvp: bool, pub strong: bool, pub full: bool, pub bt709: bool,
 }
+impl Sps {
+    /// Do samples need more room than a byte?
+    pub fn wide(&self) -> bool { self.bits > 8 }
+    /// The quantiser of a stream with more bits begins that much below zero.
+    pub fn below(&self) -> i32 { 6 * (self.bits as i32 - 8) }
+}
 #[derive(Default)]
 pub struct Pps {
     pub sps: usize, pub dependent: bool, shown: bool, more: u32, pub hide: bool, init: bool, nref: [usize; 2], qp: i32, pub constrained: bool, pub tskip: bool, /* depth of the groups of blocks that say something about the quantiser */ pub delta: Option<u32>,
     pub cqp: [i32; 2], cqps: bool, weighted: [bool; 2], pub bypass: bool, pub tiles: bool, pub sync: bool, cols: Vec<usize>, rows: Vec<usize>, uniform: bool, pub across_tiles: bool, across: bool,
-    over: bool, off: bool, beta: i32, tc: i32, pub lists: Option<Box<Lists>>, order: bool, pub merge: u32, pub extra: bool,
+    over: bool, off: bool, beta: i32, tc: i32, pub lists: Option<Box<Lists>>, order: bool, pub merge: u32, pub extra: bool, /* asks for tools that are not here, if the profile has them */ pub tools: bool,
 }
 /// Where the units are: number in the order of the stream -> of the lines and back, and tile of each one (in the order of the stream)
 #[derive(Default)]
@@ -72,12 +79,14 @@ pub struct Head {
     pub log: [u32; 2], pub weighted: bool, pub(super) wt: [Vec<Weight>; 2], pub merge: usize, pub qp: i32, pub cqp: [i32; 2], pub off: bool, pub beta: i32, pub tc: i32, pub across: bool,
 }
 
-/// Profile and level, which nobody asks for; what does not fit shows later.
-fn profile(b: &mut Bits, layers: usize) {
-    b.skip(88 + 8);
+/// Profile and level, of which hardly anything is asked: what does not fit shows later. True: this is a later profile than the first three.
+fn profile(b: &mut Bits, layers: usize) -> bool {
+    let later = b.u(8) & 31 > 3;
+    b.skip(88);
     let l: Vec<(bool, bool)> = (1..layers).map(|_| (b.flag(), b.flag())).collect();
     if layers > 1 { for _ in layers - 1..8 { b.u(2); } }
     for (p, l) in l { if p { b.skip(88); } if l { b.skip(8); } }
+    later
 }
 fn lists(b: &mut Bits) -> Option<Box<Lists>> {
     let mut l = Lists::usual();
@@ -149,13 +158,15 @@ pub fn sps(b: &mut Bits) -> Option<(usize, Sps)> {
     let mut s = Sps { layers: b.u(3) as usize + 1, ..Default::default() };
     if s.layers > 7 { return None; }
     b.u(1);
-    profile(b, s.layers);
+    s.later = profile(b, s.layers);
     let id = b.ue() as usize;
     if id > 15 || b.ue() != 1 { return None; } // 4:2:0
     (s.w, s.h) = (b.ue() as usize, b.ue() as usize);
     let mut c = [0; 4];
     if b.flag() { for v in &mut c { *v = b.ue() as usize; } }
-    if b.ue() != 0 || b.ue() != 0 { return None; } // 8 bits
+    // brightness and colours with the same number of bits; nobody writes anything else
+    s.bits = 8 + b.ue().min(9);
+    if s.bits > 12 || b.ue() + 8 != s.bits { return None; }
     s.poc_bits = b.ue() + 4;
     if s.poc_bits > 16 { return None; }
     let every = b.flag();
@@ -174,7 +185,7 @@ pub fn sps(b: &mut Bits) -> Option<(usize, Sps)> {
         let (l, c) = (b.u(4) + 1, b.u(4) + 1);
         let lo = b.ue().min(9) + 3;
         let hi = lo + b.ue().min(9);
-        if l > 8 || c > 8 || hi > 5 { return None; }
+        if l > s.bits || c > s.bits || hi > 5 { return None; }
         s.pcm = Some((l, c, lo, hi, !b.flag()));
     }
     let n = b.ue() as usize;
@@ -195,8 +206,8 @@ pub fn sps(b: &mut Bits) -> Option<(usize, Sps)> {
         if b.flag() { b.u(32); b.u(32); if b.flag() { b.ue(); } if b.flag() { hrd(b, s.layers); } }
         if b.flag() { b.u(3); for _ in 0..5 { b.ue(); } }
     }
-    // the first of the extensions: tools of other profiles. The others change nothing here.
-    if b.flag() && b.flag() { b.u(7); if b.u(9) != 0 { return None; } }
+    // the first of the extensions: tools of other profiles. The others change nothing here, and in a stream of the first profiles none means anything.
+    if b.flag() && b.flag() && s.later { b.u(7); if b.u(9) != 0 { return None; } }
     let [l, r, t, u] = c.map(|v| v.min(8192) * 2);
     if l + r >= s.w || t + u >= s.h { return None; }
     s.crop = [l, t, s.w - l - r, s.h - t - u];
@@ -212,7 +223,7 @@ pub fn pps(b: &mut Bits) -> Option<(usize, Pps)> {
     p.hide = b.flag();
     p.init = b.flag();
     p.nref = [b.ue() as usize + 1, b.ue() as usize + 1];
-    p.qp = 26 + b.se().clamp(-26, 25);
+    p.qp = 26 + b.se().clamp(-26 - 24, 25);
     p.constrained = b.flag();
     p.tskip = b.flag();
     p.delta = if b.flag() { Some(b.ue().min(3)) } else { None };
@@ -237,7 +248,7 @@ pub fn pps(b: &mut Bits) -> Option<(usize, Pps)> {
     p.order = b.flag();
     p.merge = b.ue().min(4) + 2;
     p.extra = b.flag();
-    if b.flag() && b.flag() { b.u(7); if p.tskip && b.ue() != 0 || b.flag() || b.flag() || b.ue() != 0 || b.ue() != 0 { return None; } }
+    if b.flag() && b.flag() { b.u(7); p.tools = p.tskip && b.ue() != 0 || b.flag() || b.flag() || b.ue() != 0 || b.ue() != 0; }
     Some((id, p))
 }
 /// The header of a slice from its kind on. `all`: also what only its contents need.
@@ -295,7 +306,7 @@ pub fn head(b: &mut Bits, s: &Sps, p: &Pps, ty: u8, all: bool) -> Option<Head> {
         h.merge = 5usize.checked_sub(b.ue() as usize)?;
         if h.merge == 0 { return None; }
     }
-    h.qp = p.qp.saturating_add(b.se()).clamp(0, 51);
+    h.qp = p.qp.saturating_add(b.se()).clamp(-s.below(), 51);
     h.cqp = p.cqp;
     if p.cqps { for c in &mut h.cqp { *c += b.se().clamp(-12, 12); } }
     if p.over && b.flag() { h.off = b.flag(); if !h.off { h.beta = b.se().clamp(-6, 6) * 2; h.tc = b.se().clamp(-6, 6) * 2; } }

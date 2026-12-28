@@ -1,36 +1,108 @@
 //! Everything that makes samples: intra prediction, transforms, interpolation. What takes long is written twice,
 //! with vector instructions for x86-64 (`wide`) and as plain loops for all others (`plain`); a test compares them.
 use super::tables::*;
-use super::Frame;
+use super::{Frame, Made, Pic, Px};
 #[cfg(any(test, not(target_arch = "x86_64")))]
 #[path = "plain.rs"]
 mod plain;
 #[cfg(target_arch = "x86_64")]
 #[path = "wide.rs"]
 mod wide;
+#[cfg(target_arch = "x86_64")]
+#[path = "more.rs"]
+mod more;
+#[cfg(not(target_arch = "x86_64"))]
+use plain::more;
 #[cfg(not(target_arch = "x86_64"))]
 use plain as fast;
 #[cfg(target_arch = "x86_64")]
 use wide as fast;
-pub use fast::{band, edge};
 
-#[inline(always)] pub fn clip(v: i32) -> u8 { v.clamp(0, 255) as u8 }
+/// What a sample is kept in: 8 bits, or 16 for those that have more. `bits`: how many it really has
+pub trait Sample: Copy + Default + 'static {
+    /// The memory of a picture that is being made
+    type Px: std::ops::DerefMut<Target = [Self]> + Default;
+    const WIDE: bool;
+    fn of(v: i32) -> Self;
+    fn int(self) -> i32;
+    fn made(p: &mut Pic) -> &mut Made<Self>;
+    fn has(p: &Pic) -> &Made<Self>;
+    /// The samples of a finished picture; none if it has others
+    fn seen(f: &Frame) -> &[Self];
+    /// Bits beyond eight, and the greatest value
+    #[inline(always)] fn more(bits: u32) -> u32 { if Self::WIDE { bits - 8 } else { 0 } }
+    #[inline(always)] fn top(bits: u32) -> i32 { (256 << Self::more(bits)) - 1 }
+    fn full(d: &mut [i16], s: &[Self], o: usize, st: usize, w: usize, h: usize, bits: u32);
+    fn across<const N: usize>(d: &mut [i16], s: &[Self], o: usize, st: usize, w: usize, h: usize, k: &[i16; N], bits: u32);
+    fn down<const N: usize>(d: &mut [i16], s: &[Self], o: usize, st: usize, w: usize, h: usize, k: &[i16; N], bits: u32);
+    fn put(d: &mut [Self], st: usize, a: &Way14, w: usize, h: usize, bits: u32);
+    fn mean(d: &mut [Self], st: usize, a: &Way14, b: &Way14, w: usize, h: usize, bits: u32);
+    fn plus(d: &mut [Self], st: usize, r: &[i16; 1024], n: usize, bits: u32);
+    fn level(d: &mut [Self], st: usize, n: usize, v: i16, bits: u32);
+    fn turn(d: &mut [Self], st: usize, t: &[Self; 1024], n: usize);
+    fn blend(d: &mut [Self], s: &[Self], f: u32, n: usize);
+    fn edge(d: &mut [Self], s: &[Self], a: &[Self], b: &[Self], off: &[i8; 4], bits: u32);
+    fn band(d: &mut [Self], s: &[Self], from: u8, off: &[i8; 4], bits: u32);
+}
+impl Sample for u8 {
+    type Px = Px;
+    const WIDE: bool = false;
+    #[inline(always)] fn of(v: i32) -> u8 { v as u8 }
+    #[inline(always)] fn int(self) -> i32 { self as i32 }
+    #[inline(always)] fn made(p: &mut Pic) -> &mut Made<u8> { &mut p.eight }
+    #[inline(always)] fn has(p: &Pic) -> &Made<u8> { &p.eight }
+    #[inline(always)] fn seen(f: &Frame) -> &[u8] { &f.px }
+    #[inline(always)] fn full(d: &mut [i16], s: &[u8], o: usize, st: usize, w: usize, h: usize, _: u32) { fast::full(d, s, o, st, w, h) }
+    #[inline(always)] fn across<const N: usize>(d: &mut [i16], s: &[u8], o: usize, st: usize, w: usize, h: usize, k: &[i16; N], _: u32) { fast::across(d, s, o, st, w, h, k) }
+    #[inline(always)] fn down<const N: usize>(d: &mut [i16], s: &[u8], o: usize, st: usize, w: usize, h: usize, k: &[i16; N], _: u32) { fast::down(d, s, o, st, w, h, k) }
+    #[inline(always)] fn put(d: &mut [u8], st: usize, a: &Way14, w: usize, h: usize, _: u32) { fast::put(d, st, a, w, h) }
+    #[inline(always)] fn mean(d: &mut [u8], st: usize, a: &Way14, b: &Way14, w: usize, h: usize, _: u32) { fast::mean(d, st, a, b, w, h) }
+    #[inline(always)] fn plus(d: &mut [u8], st: usize, r: &[i16; 1024], n: usize, _: u32) { fast::plus(d, st, r, n) }
+    #[inline(always)] fn level(d: &mut [u8], st: usize, n: usize, v: i16, _: u32) { fast::level(d, st, n, v) }
+    #[inline(always)] fn turn(d: &mut [u8], st: usize, t: &[u8; 1024], n: usize) { fast::turn(d, st, t, n) }
+    #[inline(always)] fn blend(d: &mut [u8], s: &[u8], f: u32, n: usize) { fast::blend(d, s, f, n) }
+    #[inline(always)] fn edge(d: &mut [u8], s: &[u8], a: &[u8], b: &[u8], off: &[i8; 4], _: u32) { fast::edge(d, s, a, b, off) }
+    #[inline(always)] fn band(d: &mut [u8], s: &[u8], from: u8, off: &[i8; 4], _: u32) { fast::band(d, s, from, off) }
+}
+impl Sample for u16 {
+    type Px = Vec<u16>;
+    const WIDE: bool = true;
+    #[inline(always)] fn of(v: i32) -> u16 { v as u16 }
+    #[inline(always)] fn int(self) -> i32 { self as i32 }
+    #[inline(always)] fn made(p: &mut Pic) -> &mut Made<u16> { &mut p.more }
+    #[inline(always)] fn has(p: &Pic) -> &Made<u16> { &p.more }
+    #[inline(always)] fn seen(f: &Frame) -> &[u16] { f.raw.get().map_or(&[], |r| &r.px) }
+    #[inline(always)] fn full(d: &mut [i16], s: &[u16], o: usize, st: usize, w: usize, h: usize, bits: u32) { more::full(d, s, o, st, w, h, bits) }
+    #[inline(always)] fn across<const N: usize>(d: &mut [i16], s: &[u16], o: usize, st: usize, w: usize, h: usize, k: &[i16; N], bits: u32) { more::across(d, s, o, st, w, h, k, bits) }
+    #[inline(always)] fn down<const N: usize>(d: &mut [i16], s: &[u16], o: usize, st: usize, w: usize, h: usize, k: &[i16; N], bits: u32) { more::down(d, s, o, st, w, h, k, bits) }
+    #[inline(always)] fn put(d: &mut [u16], st: usize, a: &Way14, w: usize, h: usize, bits: u32) { more::put(d, st, a, w, h, bits) }
+    #[inline(always)] fn mean(d: &mut [u16], st: usize, a: &Way14, b: &Way14, w: usize, h: usize, bits: u32) { more::mean(d, st, a, b, w, h, bits) }
+    #[inline(always)] fn plus(d: &mut [u16], st: usize, r: &[i16; 1024], n: usize, bits: u32) { more::plus(d, st, r, n, bits) }
+    #[inline(always)] fn level(d: &mut [u16], st: usize, n: usize, v: i16, bits: u32) { more::level(d, st, n, v, bits) }
+    #[inline(always)] fn turn(d: &mut [u16], st: usize, t: &[u16; 1024], n: usize) { more::turn(d, st, t, n) }
+    #[inline(always)] fn blend(d: &mut [u16], s: &[u16], f: u32, n: usize) { more::blend(d, s, f, n) }
+    #[inline(always)] fn edge(d: &mut [u16], s: &[u16], a: &[u16], b: &[u16], off: &[i8; 4], bits: u32) { more::edge(d, s, a, b, off, bits) }
+    #[inline(always)] fn band(d: &mut [u16], s: &[u16], from: u8, off: &[i8; 4], bits: u32) { more::band(d, s, from, off, bits) }
+}
+
+#[inline(always)] pub fn clip<S: Sample>(v: i32, bits: u32) -> S { S::of(v.clamp(0, S::top(bits))) }
 
 // ---- intra prediction ----
 /// Predict n x n samples from those around them: `e` has them in one line, from below left over the corner (at 2n) to above right.
-pub fn intra(d: &mut [u8], at: usize, st: usize, log: u32, mode: u8, e: &mut [u8; 129], luma: bool, strong: bool) {
+pub fn intra<S: Sample>(d: &mut [S], at: usize, st: usize, log: u32, mode: u8, e: &mut [S; 129], luma: bool, strong: bool, bits: u32) {
     let n = 1usize << log;
     let c = 2 * n;
     // the edge is smoothed, the more the bigger the block and the less it goes straight ahead
     if luma && n > 4 && mode != 1 && (mode as i32 - 26).abs().min((mode as i32 - 10).abs()) > [7, 1, 0][log as usize - 3] {
-        let v = |i: usize| e[i] as i32;
-        if strong && n == 32 && (v(c) + v(4 * n) - 2 * v(3 * n)).abs() < 8 && (v(c) + v(0) - 2 * v(n)).abs() < 8 {
+        let v = |i: usize| e[i].int();
+        let near = 8 << S::more(bits);
+        if strong && n == 32 && (v(c) + v(4 * n) - 2 * v(3 * n)).abs() < near && (v(c) + v(0) - 2 * v(n)).abs() < near {
             let (a, b, m) = (v(0), v(4 * n), v(c));
-            for i in 1..64 { e[i] = (((64 - i as i32) * a + i as i32 * m + 32) >> 6) as u8; }
-            for i in 1..64 { e[64 + i] = (((64 - i as i32) * m + i as i32 * b + 32) >> 6) as u8; }
+            for i in 1..64 { e[i] = S::of(((64 - i as i32) * a + i as i32 * m + 32) >> 6); }
+            for i in 1..64 { e[64 + i] = S::of(((64 - i as i32) * m + i as i32 * b + 32) >> 6); }
         } else {
-            let mut o = e[0] as u32;
-            for i in 1..4 * n { let m = e[i] as u32; e[i] = ((o + 2 * m + e[i + 1] as u32 + 2) >> 2) as u8; o = m; }
+            let mut o = e[0].int();
+            for i in 1..4 * n { let m = e[i].int(); e[i] = S::of((o + 2 * m + e[i + 1].int() + 2) >> 2); o = m; }
         }
     }
     let e = &*e;
@@ -38,46 +110,46 @@ pub fn intra(d: &mut [u8], at: usize, st: usize, log: u32, mode: u8, e: &mut [u8
     let d = &mut d[at..];
     match mode {
         0 => {
-            let (t, l) = (&e[c + 1..c + 2 + n], |y: usize| e[c - 1 - y] as i32);
-            let (tr, bl) = (t[n] as i32, l(n));
+            let (t, l) = (&e[c + 1..c + 2 + n], |y: usize| e[c - 1 - y].int());
+            let (tr, bl) = (t[n].int(), l(n));
             for y in 0..n {
                 let (l, a, b) = (l(y), n as i32 - 1 - y as i32, y as i32 + 1);
                 let r = &mut d[y * st..][..n];
-                for x in 0..n { r[x] = (((n - 1 - x) as i32 * l + (x as i32 + 1) * tr + a * t[x] as i32 + b * bl + n as i32) >> (log + 1)) as u8; }
+                for x in 0..n { r[x] = S::of(((n - 1 - x) as i32 * l + (x as i32 + 1) * tr + a * t[x].int() + b * bl + n as i32) >> (log + 1)); }
             }
         }
         1 => {
-            let s: u32 = e[c - n..c].iter().chain(&e[c + 1..c + 1 + n]).map(|v| *v as u32).sum();
-            let v = (s + n as u32) >> (log + 1);
-            for y in 0..n { d[y * st..][..n].fill(v as u8); }
+            let s: i32 = e[c - n..c].iter().chain(&e[c + 1..c + 1 + n]).map(|v| v.int()).sum();
+            let v = (s + n as i32) >> (log + 1);
+            for y in 0..n { d[y * st..][..n].fill(S::of(v)); }
             if thin {
-                let m = |i: usize| ((e[i] as u32 + 3 * v + 2) >> 2) as u8;
+                let m = |i: usize| S::of((e[i].int() + 3 * v + 2) >> 2);
                 for i in 1..n { d[i] = m(c + 1 + i); d[i * st] = m(c - 1 - i); }
-                d[0] = ((e[c - 1] as u32 + 2 * v + e[c + 1] as u32 + 2) >> 2) as u8;
+                d[0] = S::of((e[c - 1].int() + 2 * v + e[c + 1].int() + 2) >> 2);
             }
         }
         _ => {
             // the main edge in one line, and what lies before it taken from the other one. For 2 to 17 that is the left one, and the block is turned.
             let up = mode >= 18;
             let a = ANGLE[mode as usize];
-            let mut r = [0u8; 97];
+            let mut r = [S::default(); 97];
             let m = 32;
             let far = if a < 0 { n } else { 2 * n };
             if up { r[m..m + far + 1].copy_from_slice(&e[c..c + far + 1]); } else { for i in 0..far + 1 { r[m + i] = e[c - i]; } }
             if a < 0 { let inv = INVERSE[mode as usize - 11]; for x in 1..=(n as i32 * -a) >> 5 { let k = ((-x * inv + 128) >> 8) as usize; r[m - x as usize] = if up { e[c - k] } else { e[c + k] }; } }
-            let line = |y: usize, o: &mut [u8]| {
+            let line = |y: usize, o: &mut [S]| {
                 let (i, f) = ((y as i32 + 1) * a >> 5, ((y as i32 + 1) * a & 31) as u32);
                 let s = &r[(m as i32 + 1 + i) as usize..][..n + 1 - (f == 0) as usize];
-                if f == 0 { o[..n].copy_from_slice(s); } else { fast::blend(o, s, f, n); }
+                if f == 0 { o[..n].copy_from_slice(s); } else { S::blend(o, s, f, n); }
             };
             if up {
                 for y in 0..n { line(y, &mut d[y * st..]); }
-                if a == 0 && thin { for y in 0..n { d[y * st] = clip(e[c + 1] as i32 + ((e[c - 1 - y] as i32 - e[c] as i32) >> 1)); } }
+                if a == 0 && thin { for y in 0..n { d[y * st] = clip(e[c + 1].int() + ((e[c - 1 - y].int() - e[c].int()) >> 1), bits); } }
             } else {
-                let mut t = [0u8; 1024];
+                let mut t = [S::default(); 1024];
                 for y in 0..n { line(y, &mut t[y * n..]); }
-                fast::turn(d, st, &t, n);
-                if a == 0 && thin { for x in 0..n { d[x] = clip(e[c - 1] as i32 + ((e[c + 1 + x] as i32 - e[c] as i32) >> 1)); } }
+                S::turn(d, st, &t, n);
+                if a == 0 && thin { for x in 0..n { d[x] = clip(e[c - 1].int() + ((e[c + 1 + x].int() - e[c].int()) >> 1), bits); } }
             }
         }
     }
@@ -88,23 +160,26 @@ pub fn intra(d: &mut [u8], at: usize, st: usize, log: u32, mode: u8, e: &mut [u8
 #[derive(Clone, Copy, PartialEq)]
 pub enum Way { Cosine, Sine, /* they are samples, a little finer */ Skip, /* they are the samples */ Raw }
 /// Add a block to the picture; only its first w columns and h rows are not zero. Afterwards it is all zeros.
-pub fn add(d: &mut [u8], at: usize, st: usize, log: u32, co: &mut [i16; 1024], w: usize, h: usize, way: Way) {
+pub fn add<S: Sample>(d: &mut [S], at: usize, st: usize, log: u32, co: &mut [i16; 1024], w: usize, h: usize, way: Way, bits: u32) {
     let n = 1usize << log;
+    // the second step goes down to the samples
+    let down = if S::WIDE { 20 - bits } else { 12 };
+    let half = 1 << (down - 1);
     let d = &mut d[at..];
     match way {
         Way::Cosine if w == 4 && h == 4 && only(co, n) => {
-            let v = ((co[0] as i32 * 64 + 64 >> 7) * 64 + 2048 >> 12) as i16;
+            let v = ((co[0] as i32 * 64 + 64 >> 7) * 64 + half >> down) as i16;
             co[0] = 0;
-            return fast::level(d, st, n, v);
+            return S::level(d, st, n, v, bits);
         }
         Way::Cosine | Way::Sine => {
             let mut t = [0i16; 1024];
-            if n == 4 { let m = if way == Way::Sine { &SINE } else { &COSINE }; let mut r = [0i16; 16]; fast::four(co[..16].try_into().unwrap(), &mut r, m, 7); let mut q = [0i16; 16]; fast::four(&r, &mut q, m, 12); t[..16].copy_from_slice(&q); }
-            else { let mut r = [0i16; 1024]; fast::pass(co, &mut r, n, w, h, 7); fast::pass(&r, &mut t, n, n, w, 12); }
-            fast::plus(d, st, &t, n);
+            if n == 4 { let m = if way == Way::Sine { &SINE } else { &COSINE }; let mut r = [0i16; 16]; fast::four(co[..16].try_into().unwrap(), &mut r, m, 7); let mut q = [0i16; 16]; fast::four(&r, &mut q, m, down as i32); t[..16].copy_from_slice(&q); }
+            else { let mut r = [0i16; 1024]; fast::pass(co, &mut r, n, w, h, 7); fast::pass(&r, &mut t, n, n, w, down); }
+            S::plus(d, st, &t, n, bits);
         }
-        Way::Skip => { let mut t = [0i16; 1024]; for i in 0..n * n { t[i] = ((co[i] as i32 * 128 + 2048) >> 12) as i16; } fast::plus(d, st, &t, n); }
-        Way::Raw => fast::plus(d, st, co, n),
+        Way::Skip => { let mut t = [0i16; 1024]; for i in 0..n * n { t[i] = ((co[i] as i32 * 128 + half) >> down) as i16; } S::plus(d, st, &t, n, bits); }
+        Way::Raw => S::plus(d, st, co, n, bits),
     }
     for y in 0..h { co[y * n..][..w].fill(0); }
 }
@@ -115,11 +190,11 @@ static COSINE: M4 = [[64, 64, 64, 64], [83, 36, -36, -83], [64, -64, -64, 64], [
 static SINE: M4 = [[29, 55, 74, 84], [74, 74, 0, -74], [84, -29, -74, 55], [55, -84, 74, -29]];
 
 // ---- interpolation ----
-/// Lines of samples on their way are 64 apart; they have six bits more than samples.
+/// Lines of samples on their way are 64 apart; they have 14 bits.
 pub type Way14 = [i16; 4096];
 const WIDE: usize = 96;
 /// Copy an area that sticks out of the picture, repeating its border.
-fn patch(t: &mut [u8; WIDE * 72], s: &[u8], st: usize, w: i32, h: i32, x: i32, y: i32, bw: usize, bh: usize) {
+fn patch<S: Sample>(t: &mut [S; WIDE * 72], s: &[S], st: usize, w: i32, h: i32, x: i32, y: i32, bw: usize, bh: usize) {
     let l = (-x).clamp(0, bw as i32) as usize;
     let n = ((w - x).clamp(0, bw as i32) as usize).saturating_sub(l);
     for j in 0..bh {
@@ -131,59 +206,55 @@ fn patch(t: &mut [u8; WIDE * 72], s: &[u8], st: usize, w: i32, h: i32, x: i32, y
     }
 }
 /// Fetch a block of a plane from a reference. `size`: of the picture. The vector is in quarters of a sample of luma, eighths of chroma.
-pub fn fetch(d: &mut Way14, f: &Frame, c: usize, size: (i32, i32), x: i32, y: i32, mv: [i16; 2], w: usize, h: usize) {
-    let (o, st) = f.plane(c);
+pub fn fetch<S: Sample>(d: &mut Way14, f: &[S], (o, st): (usize, usize), c: usize, size: (i32, i32), x: i32, y: i32, mv: [i16; 2], w: usize, h: usize, bits: u32) {
     let k = (c > 0) as i32;
     let (sh, side) = (2 + k, if c == 0 { 3 } else { 1 });
     let (px, py) = (x + (mv[0] as i32 >> sh), y + (mv[1] as i32 >> sh));
     let m = (1 << sh) - 1;
     let (fx, fy) = ((mv[0] as i32 & m) as usize, (mv[1] as i32 & m) as usize);
     let (pw, ph) = (size.0 >> k, size.1 >> k);
-    let s = &f.px[o..];
-    let mut t = std::mem::MaybeUninit::<[u8; WIDE * 72]>::uninit();
-    // bytes have no invalid values; the loops below read 16 samples at a time, and what they read too much means nothing
+    let s = &f[o..];
+    let mut t = std::mem::MaybeUninit::<[S; WIDE * 72]>::uninit();
+    // samples have no invalid values; the loops below read 16 samples at a time, and what they read too much means nothing
     let t = unsafe { &mut *t.as_mut_ptr() };
     let far = w as i32 + 16;
     let (s, o, st) = if px < side || py < side || px - side + far > pw || py + h as i32 + side + 1 > ph {
         patch(t, s, st, pw, ph, px - side, py - side, w + 2 * side as usize + 1, h + 2 * side as usize + 1);
         (&t[..], side as usize * WIDE + side as usize, WIDE)
     } else { (s, py as usize * st + px as usize, st) };
-    if c == 0 { filter::<8>(d, s, o, st, w, h, fx, fy, &LUMA) } else { filter::<4>(d, s, o, st, w, h, fx, fy, &CHROMA) }
+    if c == 0 { filter::<S, 8>(d, s, o, st, w, h, fx, fy, &LUMA, bits) } else { filter::<S, 4>(d, s, o, st, w, h, fx, fy, &CHROMA, bits) }
 }
-fn filter<const N: usize>(d: &mut Way14, s: &[u8], o: usize, st: usize, w: usize, h: usize, fx: usize, fy: usize, k: &[[i16; N]]) {
+fn filter<S: Sample, const N: usize>(d: &mut Way14, s: &[S], o: usize, st: usize, w: usize, h: usize, fx: usize, fy: usize, k: &[[i16; N]], bits: u32) {
     let b = N / 2 - 1;
     match (fx, fy) {
-        (0, 0) => fast::full(d, s, o, st, w, h),
-        (_, 0) => fast::across::<N>(d, s, o, st, w, h, &k[fx]),
-        (0, _) => fast::down::<N>(d, s, o, st, w, h, &k[fy]),
+        (0, 0) => S::full(d, s, o, st, w, h, bits),
+        (_, 0) => S::across::<N>(d, s, o, st, w, h, &k[fx], bits),
+        (0, _) => S::down::<N>(d, s, o, st, w, h, &k[fy], bits),
         _ => {
             let mut t = std::mem::MaybeUninit::<[i16; 64 * 72]>::uninit();
             let t = unsafe { &mut *t.as_mut_ptr() };
-            fast::across::<N>(t, s, o - b * st, st, w, h + N - 1, &k[fx]);
+            S::across::<N>(t, s, o - b * st, st, w, h + N - 1, &k[fx], bits);
             fast::down16::<N>(d, t, w, h, &k[fy]);
         }
     }
 }
 /// Whole samples from inside of the picture need no detour. False: this is something else.
-pub fn copy(d: &mut [u8], at: usize, f: &Frame, c: usize, size: (i32, i32), x: i32, y: i32, mv: [i16; 2], w: usize, h: usize) -> bool {
+pub fn copy<S: Sample>(d: &mut [S], at: usize, f: &[S], (o, st): (usize, usize), c: usize, size: (i32, i32), x: i32, y: i32, mv: [i16; 2], w: usize, h: usize) -> bool {
     let k = (c > 0) as i32;
     let m = (4 << k) - 1;
     if (mv[0] as i32 | mv[1] as i32) & m != 0 { return false; }
     let (px, py) = (x + (mv[0] as i32 >> (2 + k)), y + (mv[1] as i32 >> (2 + k)));
     if px < 0 || py < 0 || px + w as i32 > size.0 >> k || py + h as i32 > size.1 >> k { return false; }
-    let (o, st) = f.plane(c);
     let o = o + py as usize * st + px as usize;
-    for r in 0..h { d[at + r * st..][..w].copy_from_slice(&f.px[o + r * st..][..w]); }
+    for r in 0..h { d[at + r * st..][..w].copy_from_slice(&f[o + r * st..][..w]); }
     true
 }
-pub fn put(d: &mut [u8], st: usize, a: &Way14, w: usize, h: usize) { fast::put(d, st, a, w, h) }
-pub fn mean(d: &mut [u8], st: usize, a: &Way14, b: &Way14, w: usize, h: usize) { fast::mean(d, st, a, b, w, h) }
-/// `log` is at least 6
-pub fn weigh(d: &mut [u8], st: usize, a: &Way14, w: usize, h: usize, log: u32, k: i32, off: i32) {
-    for y in 0..h { let (d, a) = (&mut d[y * st..][..w], &a[y * 64..][..w]); for x in 0..w { d[x] = clip(((a[x] as i32 * k + (1 << (log - 1))) >> log) + off); } }
+/// `log` is at least 2
+pub fn weigh<S: Sample>(d: &mut [S], st: usize, a: &Way14, w: usize, h: usize, log: u32, k: i32, off: i32, bits: u32) {
+    for y in 0..h { let (d, a) = (&mut d[y * st..][..w], &a[y * 64..][..w]); for x in 0..w { d[x] = clip(((a[x] as i32 * k + (1 << (log - 1))) >> log) + off, bits); } }
 }
-pub fn weigh2(d: &mut [u8], st: usize, a: &Way14, b: &Way14, w: usize, h: usize, log: u32, k: [i32; 2], off: i32) {
-    for y in 0..h { let (d, a, b) = (&mut d[y * st..][..w], &a[y * 64..][..w], &b[y * 64..][..w]); for x in 0..w { d[x] = clip((a[x] as i32 * k[0] + b[x] as i32 * k[1] + ((off + 1) << log)) >> (log + 1)); } }
+pub fn weigh2<S: Sample>(d: &mut [S], st: usize, a: &Way14, b: &Way14, w: usize, h: usize, log: u32, k: [i32; 2], off: i32, bits: u32) {
+    for y in 0..h { let (d, a, b) = (&mut d[y * st..][..w], &a[y * 64..][..w], &b[y * 64..][..w]); for x in 0..w { d[x] = clip((a[x] as i32 * k[0] + b[x] as i32 * k[1] + ((off + 1) << log)) >> (log + 1), bits); } }
 }
 
 #[cfg(test)]
@@ -234,6 +305,47 @@ mod tests {
             plain::edge(&mut d[..l], &s[1..], &s[100..], &s[200..], &off); wide::edge(&mut e[..l], &s[1..], &s[100..], &s[200..], &off); assert!(d == e, "edge {l}");
             let k = r.below(32) as u8;
             plain::band(&mut d[..l], &s[1..], k, &off); wide::band(&mut e[..l], &s[1..], k, &off); assert!(d == e, "band {l}");
+        }
+    }
+    /// The same for more than 8 bits
+    #[test]
+    #[cfg(target_arch = "x86_64")]
+    fn h265_plain_and_wide_with_more_bits() {
+        use plain::more as slow;
+        let mut r = Dice(88172645463325252);
+        for round in 0..3000 {
+            let bits = [9, 10, 12][round % 3];
+            let top = (1u16 << bits) - 1;
+            let far = round % 4 == 0;
+            let s: Vec<u16> = (0..96 * 90).map(|_| if far { if r.next() & 1024 != 0 { top } else { 0 } } else { r.next() as u16 & top }).collect();
+            let (w, h) = ([2, 4, 6, 8, 12, 16, 24, 32, 48, 64][r.below(10)], [4, 8, 16, 64][r.below(4)]);
+            let (mut a, mut b) = ([0i16; 4608], [0i16; 4608]);
+            let same = |a: &[i16], b: &[i16], what: &str| for y in 0..h { assert_eq!(a[y * 64..][..w], b[y * 64..][..w], "{what} {w}x{h} line {y}, {bits} bits"); };
+            let (l, c) = (&LUMA[r.below(4)], &CHROMA[r.below(8)]);
+            let o = 5 * 96 + 5;
+            slow::full(&mut a, &s, o, 96, w, h, bits); more::full(&mut b, &s, o, 96, w, h, bits); same(&a, &b, "full");
+            slow::across(&mut a, &s, o, 96, w, h, l, bits); more::across(&mut b, &s, o, 96, w, h, l, bits); same(&a, &b, "across");
+            slow::across(&mut a, &s, o, 96, w, h, c, bits); more::across(&mut b, &s, o, 96, w, h, c, bits); same(&a, &b, "across, chroma");
+            slow::down(&mut a, &s, o, 96, w, h, l, bits); more::down(&mut b, &s, o, 96, w, h, l, bits); same(&a, &b, "down");
+            slow::down(&mut a, &s, o, 96, w, h, c, bits); more::down(&mut b, &s, o, 96, w, h, c, bits); same(&a, &b, "down, chroma");
+            let t: Vec<i16> = (0..64 * 72).map(|_| (r.next() as i16).clamp(-6000, 22440)).collect();
+            let (mut d, mut e) = (s.clone(), s.clone());
+            let (t0, t1): (&Way14, &Way14) = (t[..4096].try_into().unwrap(), t[512..].try_into().unwrap());
+            slow::put(&mut d, 96, t0, w, h, bits); more::put(&mut e, 96, t0, w, h, bits); assert!(d == e, "put {w}");
+            slow::mean(&mut d, 96, t0, t1, w, h, bits); more::mean(&mut e, 96, t0, t1, w, h, bits); assert!(d == e, "mean {w}");
+            let n = [4, 8, 16, 32][r.below(4)];
+            let co: [i16; 1024] = std::array::from_fn(|_| if far { if r.next() & 64 != 0 { 32767 } else { -32768 } } else { r.next() as i16 >> r.below(12) });
+            slow::plus(&mut d, 96, &co, n, bits); more::plus(&mut e, 96, &co, n, bits); assert!(d == e, "plus {n}");
+            slow::level(&mut d, 96, n, co[0], bits); more::level(&mut e, 96, n, co[0], bits); assert!(d == e, "level {n}");
+            let q: [u16; 1024] = s[..1024].try_into().unwrap();
+            slow::turn(&mut d, 96, &q, n); more::turn(&mut e, 96, &q, n); assert!(d == e, "turn {n}");
+            let f = 1 + r.below(31) as u32;
+            slow::blend(&mut d, &s[100..], f, n); more::blend(&mut e, &s[100..], f, n); assert!(d == e, "blend {n}");
+            let off = std::array::from_fn(|_| (r.below(249) as i32 - 124) as i8);
+            let l = 1 + r.below(64);
+            slow::edge(&mut d[..l], &s[1..], &s[100..], &s[200..], &off, bits); more::edge(&mut e[..l], &s[1..], &s[100..], &s[200..], &off, bits); assert!(d == e, "edge {l}");
+            let k = r.below(32) as u8;
+            slow::band(&mut d[..l], &s[1..], k, &off, bits); more::band(&mut e[..l], &s[1..], k, &off, bits); assert!(d == e, "band {l}");
         }
     }
 }

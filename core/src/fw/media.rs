@@ -121,8 +121,8 @@ impl Track {
     /// Its packets go to the decoder as they are, without start codes.
     fn whole(&self) -> bool { self.vp9() || self.av1() }
     fn sort(&self) -> u64 { if self.av1() { 3 } else if self.vp9() { 2 } else { self.hevc() as u64 } }
-    /// Is there a decoder for these pictures? For H.265 only with 8 bits, for AV1 only the main profile, and colours for every second sample.
-    fn known(&self) -> bool { matches!(&self.codec, b"avc1" | b"avc3") && self.config.len() > 6 || self.vp9() && self.config[4] < 4 && self.config[6] >> 1 & 7 != 2 || self.av1() && self.config[1] >> 5 == 0 || self.hevc() && self.config[16] & 3 == 1 && (self.config[17] | self.config[18]) & 7 == 0 }
+    /// Is there a decoder for these pictures? For H.265 with 8 to 12 bits, for AV1 only the main profile, and colours for every second sample.
+    fn known(&self) -> bool { matches!(&self.codec, b"avc1" | b"avc3") && self.config.len() > 6 || self.vp9() && self.config[4] < 4 && self.config[6] >> 1 & 7 != 2 || self.av1() && self.config[1] >> 5 == 0 || self.hevc() && self.config[16] & 3 == 1 && self.config[17] & 7 < 5 && self.config[17] & 7 == self.config[18] & 7 }
     /// Bytes that hold the length of a unit, and the parameter sets with start codes
     fn sets(&self) -> (usize, Vec<u8>) { if self.vp9() { (0, vec![]) } else if self.av1() { (0, self.config.clone()) } else if self.hevc() { h265::config(&self.config) } else { h264::config(&self.config) } }
 }

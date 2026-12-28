@@ -92,7 +92,11 @@ fn sum(d: &[u8]) {
     let wide = std::env::args().nth(3).and_then(|w| w.parse().ok()).unwrap_or(w);
     while let Some(f) = v.frame() {
         f.look();
-        let got: [u32; 3] = std::array::from_fn(|c| { let k = (c > 0) as usize; let (o, st) = f.plane(c); let mut s = 0u32; for y in 0..h >> k { for x in 0..wide >> k { s = s.wrapping_add(f.px[o + y * st + x] as u32 ^ ((x & 255) ^ (y & 255) ^ (x >> 8) ^ (y >> 8)) as u32); } } s });
+        let got: [u32; 3] = std::array::from_fn(|c| { let k = (c > 0) as usize; let (o, st) = f.plane(c); let mut s = 0u32; for y in 0..h >> k { for x in 0..wide >> k {
+            let m = ((x & 255) ^ (y & 255) ^ (x >> 8) ^ (y >> 8)) as u32;
+            // both bytes of a sample with more bits
+            s = s.wrapping_add(match f.raw.get() { Some(r) => { let v = r.px[o + y * st + x] as u32; (v & 255 ^ m) + (v >> 8 ^ m) } None => f.px[o + y * st + x] as u32 ^ m });
+        } } s });
         if want.get(f.id as usize - 1) != Some(&got) { bad += 1; }
         n += 1;
     }

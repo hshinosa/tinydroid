@@ -386,7 +386,7 @@ public final class Player implements Runnable {
                 film = p; dec = Codec.open(sort);
                 // what VP9 has there is not for the decoder
                 for (int i = 0; i < 2 && sort != 2; i++) { byte[] c = own(p, i); if (c != null) { room(c.length).put(c); Codec.push(dec, ((sun.nio.ch.DirectBuffer) in).address(), c.length, 0); while (!Codec.work(dec, 300)) Thread.yield(); } }
-                // ten bits for a sample, for example
+                // colours in full size, for example
                 if (Codec.fits(dec) < 0) { android.util.Log.w("MediaPlayer", "no decoder for this kind of " + mime); Codec.close(dec); dec = 0; film = null; v[5] = 0; }
             }
         }

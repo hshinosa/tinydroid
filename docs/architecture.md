@@ -321,9 +321,9 @@ Games may use the graphics card of the PC: `--gl gpu`, or the settings. Without 
 
 ## Video and sound
 
-H.264, H.265 (8 bits, progressive), VP9 and AV1 (main profile) are decoded in `core/src/h264`, `core/src/h265`, `core/src/vp9` and `core/src/av1`, with common parts in `video.rs`. They are announced as codecs of the device (`Codec.java`). H.265 with 10 bits is refused when the codec starts, so that the app can choose another decoder.
+H.264, H.265 (4:2:0 with 8 to 12 bits, progressive), VP9 and AV1 (main profile) are decoded in `core/src/h264`, `core/src/h265`, `core/src/vp9` and `core/src/av1`, with common parts in `video.rs`. They are announced as codecs of the device (`Codec.java`). What a decoder does not know, such as H.265 with colours in full size, is refused when the codec starts, so that the app can choose another one.
 
-Everything that shows pictures here takes 8 bits and colours of half the size. For VP9 and AV1 with more bits, or with colours in full size, the decoder keeps the samples as they are beside such a picture (`Raw` in `video.rs`), because the next pictures are made from them. The code for both is the same, written for any `Sample`; for 8 bits the compiler leaves out what only the others need. Nothing translates the colours of HDR.
+Everything that shows pictures here takes 8 bits and colours of half the size. For H.265, VP9 and AV1 with more bits, or with colours in full size, the decoder keeps the samples as they are beside such a picture (`Raw` in `video.rs`), because the next pictures are made from them. The code for both is the same, written for any `Sample` (the inner loops of H.265 are written twice, `wide.rs` and `more.rs`); for 8 bits the compiler leaves out what only the others need. Nothing translates the colours of HDR.
 
 The decoder for AV1 is written after the standard, like the others, although there is a good one in Rust: rav1d, which began as dav1d. These were the reasons (December 2026, rav1d 1.1.0, one thread, milliseconds for a picture with 8 bits):
 
