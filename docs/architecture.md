@@ -297,6 +297,16 @@ Tinydroid.app (`host/src/unix/mac/window.rs`) is a second process of the same pr
 
 An activity that another activity has started waits until other threads that have work have done it, 30 ms at most (`Atm.others`). On a phone that delay exists by itself, and some apps rely on it.
 
+### PDF files
+
+`PdfRenderer` on a phone is PDFium, some megabytes of C++. Here it is code of our own, `core/src/pdf`, which draws with the same canvas as everything else.
+
+- `mod.rs` is the file: objects are read when somebody asks for them, from the bytes of the file. If the tables that say where they are do not hold, it looks through the file and makes its own. `filter.rs` undoes keys (RC4, AES, with an empty password) and filters, `ccitt.rs` and `jbig2.rs` are for scanned pages, JPEG goes through zune-jpeg.
+- `draw.rs` follows the orders on a page. Shapes are worked out in pixels, then `gfx/canvas.rs` fills them; groups, masks and blend modes are its layers. As in PDFium, upright rectangles and pictures take whole pixels and no line is thinner than one.
+- `picture.rs` makes a picture smaller line by line, to the size that it has on the screen, so that a scanned page never lies in memory in full size and colour.
+- `fonts.rs` and `glyphs.rs` have fonts of the file (Type 1, CFF, TrueType, Type 3); others are replaced by those of the system with the widths that the file wants. `names.rs` is made by `tools/pdf/names.py`.
+- Nobody knows who wrote a file. Each page has a budget of work (`Fuel`), and depth, sizes and lists have their limits: a page that wants more is left as far as it came.
+
 ## OpenGL ES
 
 The renderer is in `core/src/gl/`. It needs no graphics card and no other libraries. Native code and Java use the same functions (`fw/gl.rs`).

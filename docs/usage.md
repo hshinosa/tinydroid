@@ -358,6 +358,7 @@ To measure yourself, build Tinydroid and run `python3 tests/memori.py`, or `tool
 - Chinese, Japanese, Arabic, Hindi and other scripts are drawn with the fonts of the computer. Where it has none for a script, boxes stand in for the letters.
 - A debugger for Java and Kotlin, but none for native code.
 - What an app prints becomes a PDF file in the folder with the downloads.
+- Apps can show PDF files with the reader of the device (`PdfRenderer`). Pictures in JPEG 2000 stay empty, and fonts that a file does not bring are replaced by those of the device. Notes and filled-in forms are not drawn, as on a phone with Android 11.
 - In the browser: no network, no web pages in apps, and everything is interpreted.
 
 [roadmap.md](roadmap.md) says which of these are being worked on, and where help is welcome.

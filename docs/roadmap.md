@@ -27,7 +27,7 @@ Nothing here has a date.
 | Encoders for H.265 and VP9; H.264 is there | `core/src/h264/encode.rs` shows how one is built in, `java/tinydroid/Avc.java` how it gets to the apps |
 | `AMediaCodec_setAsyncNotifyCallback`: native code has to ask for its buffers | `java/tinydroid/Ndk.java` |
 | Recording what the device plays (`AudioPlaybackCaptureConfiguration`) | `java/tinydroid/Mirror.java`, `java/tinydroid/Mic.java` |
-| Showing PDF files (`PdfRenderer`) | `core/src/fw/pdf.rs` |
+| PDF files: JPEG 2000 pictures (nothing is drawn), ICC profiles (they count as the usual colours), groups that see through to what lies below them, transfer functions; changing a file (`PdfEditor`) | `core/src/pdf/` |
 | Printing on paper; now a page becomes a PDF file | `java/tinydroid/Paper.java` |
 | RenderScript that an app brings itself; the ready-made scripts work | `core/src/fw/script.rs` |
 | Hyphenation for other languages than English | `core/src/gfx/hyphen.rs` |

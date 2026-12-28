@@ -672,6 +672,8 @@ impl Shaper {
         }
         None
     }
+    /// For a character by itself, whatever font its text has
+    pub fn other_font(&mut self, c: u32) -> Option<Rc<Font>> { self.fall(c, 0) }
     /// The font and the glyph for a character: number of the font in `r`
     fn find(&mut self, r: &mut Run, face: &Face, want: u16, lang: u8, c: u32) -> Option<(usize, u16)> {
         let c = if matches!(c, 0xd800..=0xdfff) { 0xfffd } else { c };

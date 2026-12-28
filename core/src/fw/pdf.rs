@@ -1,9 +1,10 @@
 //! android.graphics.pdf: documents that apps write (PdfDocument). Every page is one picture, three points of it for a point of the paper: it looks and prints
-//! like what the app has drawn, but nobody can mark or search the text in it. Files of others cannot be shown: there is no reader (PdfRenderer).
+//! like what the app has drawn, but nobody can mark or search the text in it. The files of others are shown by our own reader (PdfRenderer, see pdf/).
 use super::graphics::cv;
 use crate::gfx::canvas::*;
 use crate::gfx::geom::{IRect, Matrix, Rect};
 use crate::gfx::paint::Fmt;
+use crate::pdf;
 use crate::vm::*;
 use std::fmt::Write;
 
@@ -13,6 +14,10 @@ const BAND: i32 = 128;
 struct Page { w: i32, h: i32, at: (i32, i32), /* how large the part is that is drawn on */ size: (i32, i32), ops: Vec<Op> }
 #[derive(Default)]
 struct Doc { done: Vec<Page>, /* the canvas that belongs to Java, and what page it is */ now: Option<(i64, Page)> }
+/// Files of others are not larger than this.
+const LARGEST: i64 = 1 << 30;
+struct Book { doc: pdf::Doc, fonts: pdf::Fonts }
+fn book(h: i64) -> &'static Book { unsafe { &*(h as usize as *const Book) } }
 fn doc(h: i64) -> &'static mut Doc { unsafe { &mut *(h as usize as *mut Doc) } }
 
 /// The page as a compressed picture of 8 bits for each of three colours
@@ -89,7 +94,45 @@ pub fn register(n: &mut Nats) {
     });
     n.n("nativeWriteTo", |vm, a| { let d = write(&doc(a.j(1)).done); super::pict::pour(vm, a.r(3), d)?; Ok(0) });
     n.class("Landroid/graphics/pdf/PdfRenderer;");
-    n.n("nativeCreate", |_, _| Err(Trap::New("Ljava/io/IOException;", "file not in PDF format or corrupted: there is nobody here who can read it".into())));
+    n.n("nativeCreate", |vm, a| {
+        let own = a.i(0);
+        let copy = super::proxy::whole(vm, own)?;
+        let mut d = vec![0u8; a.j(1).clamp(0, LARGEST) as usize];
+        let mut at = 0;
+        while at < d.len() { match vm.ext.files.read(copy.unwrap_or(own), &mut d[at..], Some(at as u64), &mut |_| {}) { Ok(Some(k)) if k > 0 => at += k, _ => break } }
+        d.truncate(at);
+        if let Some(c) = copy { let _ = vm.ext.files.close(c); }
+        // the words of Android
+        let doc = pdf::Doc::open(pdf::Bytes::Own(d)).map_err(|e| match e {
+            pdf::Bad::Damaged => Trap::New("Ljava/io/IOException;", "file not in PDF format or corrupted".into()),
+            pdf::Bad::Locked => Trap::New("Ljava/lang/SecurityException;", "password required or incorrect password".into()),
+            pdf::Bad::Strange => Trap::New("Ljava/lang/SecurityException;", "unsupported security scheme".into()),
+        })?;
+        let own = pdf::FILES.iter().map(|n| super::text::open(vm, &format!("/system/fonts/{n}"), 0, None, None)).collect();
+        // (the machine lives longer than any document)
+        let vm = vm as *mut Vm;
+        Ok(crate::handle(Book { doc, fonts: pdf::Fonts { own, more: Box::new(move |c| super::text::other(unsafe { &mut *vm }, c)) } }))
+    });
+    n.n("nativeClose", |_, a| { unsafe { drop(Box::from_raw(a.j(0) as usize as *mut Book)); } Ok(0) });
+    n.n("nativeGetPageCount", |_, a| Ok(book(a.j(0)).doc.pages.len() as u64));
+    n.n("nativeScaleForPrinting", |_, a| Ok(book(a.j(0)).doc.scales() as u64));
+    n.n("nativeOpenPageAndGetSize", |vm, a| {
+        let Some(p) = pdf::Page::of(&book(a.j(0)).doc, a.i(2).max(0) as usize) else { return Err(Trap::New("Ljava/io/IOException;", "page not found or content error".into())) };
+        vm.set_field(a.r(3), "x", p.w as i32 as u32 as u64);
+        vm.set_field(a.r(3), "y", p.h as i32 as u32 as u64);
+        Ok(crate::handle(p))
+    });
+    n.n("nativeClosePage", |_, a| { unsafe { drop(Box::from_raw(a.j(0) as usize as *mut pdf::Page)); } Ok(0) });
+    n.n("nativeRenderPage", |_, a| {
+        // document, page, bitmap, the clip, the matrix; whether it is for paper or for the screen changes nothing
+        let (b, page, m) = (super::graphics::bmp(a.j(4)), unsafe { &*(a.j(2) as usize as *const pdf::Page) }, *super::graphics::mx(a.j(10)));
+        if m.0[6] != 0. || m.0[7] != 0. || m.0[8] != 1. { return Err(Trap::New("Ljava/lang/IllegalArgumentException;", "transform matrix has perspective. Only affine matrices are allowed.".into())); }
+        let k = book(a.j(0));
+        let clip = IRect::new(a.i(6), a.i(7), a.i(8), a.i(9)).sect(&IRect::new(0, 0, b.w, b.h));
+        if !clip.empty() { page.draw(&k.doc, &k.fonts, Target { p: b.px.borrow_mut().as_mut_ptr(), w: b.w, h: b.h, stride: b.stride(), fmt: b.fmt }, clip, &m); }
+        b.dirty();
+        Ok(0)
+    });
 }
 
 #[cfg(test)]

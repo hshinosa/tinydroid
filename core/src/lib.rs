@@ -33,6 +33,7 @@ pub mod gl;
 pub mod h264;
 pub mod h265;
 pub mod light;
+pub mod pdf;
 pub mod video;
 pub mod vp9;
 pub mod av1;

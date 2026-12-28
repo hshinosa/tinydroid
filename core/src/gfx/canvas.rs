@@ -229,6 +229,8 @@ impl Ren {
     pub fn matrix(&self) -> Matrix { self.st.last().unwrap().p.m }
     /// The clip in the same numbers as what `matrix` gives
     pub fn clip(&self) -> IRect { let s = self.st.last().unwrap(); s.clip.by(-s.p.o.0, -s.p.o.1) }
+    /// The clip that everything began with
+    pub fn all(&self) -> IRect { self.st[0].clip }
     fn at(&self) -> (i32, i32) { self.st.last().unwrap().p.o }
     pub fn concat(&mut self, m: &Matrix) { self.s().p.concat(m) }
     pub fn depth(&self) -> usize { self.st.len() }

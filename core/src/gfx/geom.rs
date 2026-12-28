@@ -322,8 +322,9 @@ impl Path {
             if closed { let f = pts[0]; pts.push(f); }
             let mut ph = phase.rem_euclid(total);
             let mut i = 0;
-            while ph >= iv[i] { ph -= iv[i]; i = (i + 1) % iv.len(); }
-            let mut left = iv[i] - ph;
+            // (a dash without a length at the very beginning is a point: with round ends it can be seen)
+            while ph >= iv[i] && (ph > 0. || iv[i] > 0.) { ph -= iv[i]; i = (i + 1) % iv.len(); }
+            let mut left = (iv[i] - ph).max(1e-3);
             let mut on = i % 2 == 0;
             if on { out.move_to(pts[0].0, pts[0].1); }
             for s in pts.windows(2) {

@@ -78,6 +78,10 @@ pub fn shape(vm: &mut Vm, t: &[u16], p: &Paint, adv: Option<&mut Vec<f32>>) -> R
 fn shape_as(vm: &mut Vm, t: &[u16], r: Span, p: &Paint, adv: Option<&mut Vec<f32>>, way: Way) -> Run {
     if p.hyphen != (0, 0) && !r.is_empty() { return hyphened(vm, &t[r], p, adv, way); }
     let f = face_of(vm, p);
+    let s = shaper(vm);
+    unsafe { (*s).shape(t, r, p, &f, adv, way) }
+}
+fn shaper(vm: &mut Vm) -> *mut Shaper {
     if vm.ext.fw.shaper.load.is_none() {
         let v = vm as *mut Vm;
         vm.ext.fw.shaper.load = Some(Box::new(move |p, script| unsafe {
@@ -87,9 +91,10 @@ fn shape_as(vm: &mut Vm, t: &[u16], r: Span, p: &Paint, adv: Option<&mut Vec<f32
             if p.is_empty() { None } else { open(vm, p, 0, None, None) }
         }));
     }
-    let s = &mut vm.ext.fw.shaper as *mut Shaper;
-    unsafe { (*s).shape(t, r, p, &f, adv, way) }
+    &mut vm.ext.fw.shaper
 }
+/// A font for a character that the usual ones do not have
+pub fn other(vm: &mut Vm, c: u32) -> Option<Rc<Font>> { let s = shaper(vm); unsafe { (*s).other_font(c) } }
 fn written(vm: &mut Vm, p: &Paint, e: (u8, u8)) -> (&'static [u16], &'static [u16], bool) {
     let f = face_of(vm, p);
     crate::gfx::hyphen::written(crate::gfx::hyphen::Edit { end: e.1, start: e.0 }, &|c| f.fams.first().is_some_and(|m| m.pick(f.weight, f.italic).0.glyph(c) != 0))
