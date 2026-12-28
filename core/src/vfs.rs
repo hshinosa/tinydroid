@@ -1171,6 +1171,8 @@ impl Files {
     }
     /// Map a whole file read-only for the lifetime of the process.
     pub fn map_file(&mut self, p: &str) -> Option<&'static [u8]> {
+        // Whoever wants this needs it now, and could not tell "later" from "not there": the clock on the wall, in the middle of a statement of SQLite
+        self.fs.hasty();
         let way = self.fs.way(p, true).ok()?;
         let p = way.as_deref().unwrap_or(p);
         // one of ours: it stays
