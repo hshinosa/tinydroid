@@ -24,7 +24,9 @@ Nothing here has a date.
 | A decoder for AV1, and one for VP9 with more than 8 bits; now only apps that bring their own can play these | `core/src/vp9/` shows how one is built in |
 | HE-AAC with its high frequencies | `core/src/sound/` |
 | Encoders for AMR and Opus: recordings are AAC | `core/src/sound/aac.rs` shows how one is built in, `java/tinydroid/Encoder.java` how it gets to the apps |
-| Video encoders, `AMediaCodec_createEncoderByType` among them | `java/tinydroid/Codec.java` |
+| Encoders for H.265 and VP9; H.264 is there | `core/src/h264/encode.rs` shows how one is built in, `java/tinydroid/Avc.java` how it gets to the apps |
+| `AMediaCodec_setAsyncNotifyCallback`: native code has to ask for its buffers | `java/tinydroid/Ndk.java` |
+| Recording what the device plays (`AudioPlaybackCaptureConfiguration`) | `java/tinydroid/Mirror.java`, `java/tinydroid/Mic.java` |
 | Showing PDF files (`PdfRenderer`) | `core/src/fw/pdf.rs` |
 | Printing on paper; now a page becomes a PDF file | `java/tinydroid/Paper.java` |
 | RenderScript that an app brings itself; the ready-made scripts work | `core/src/fw/script.rs` |

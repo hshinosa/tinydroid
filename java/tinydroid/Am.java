@@ -248,6 +248,8 @@ public abstract class Am extends IActivityManager.Stub {
         if (was != 0 && was != id) { if (id != 0 || (flags & android.app.Service.STOP_FOREGROUND_REMOVE) != 0) Notes.remove(null, was, true); else Notes.release(was); }
         if (id != 0) Notes.put(n.getPackageName(), n.getPackageName(), null, id, x, Notification.FLAG_FOREGROUND_SERVICE);
     }
+    /** Is there a service in the foreground as this? */
+    boolean front(int kind) { synchronized (svcs) { for (Svc s : svcs.values()) if (s.note != 0 && (s.kind & kind) != 0) return true; return false; } }
     public int getForegroundServiceType(ComponentName n, IBinder t) { synchronized (svcs) { Svc s = svcs.get(n); return s == null ? 0 : s.kind; } }
     public int stopService(IApplicationThread c, Intent i, String type, int user) {
         ArrayList<Say> l = new ArrayList<>(); int n = 0;

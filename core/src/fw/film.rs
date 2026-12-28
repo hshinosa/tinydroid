@@ -82,7 +82,7 @@ impl Film {
     }
 }
 /// Line `y` of `h` of a picture that has another size: each pixel lies between two in two lines.
-fn stretched(b: &Bmp, raw: &mut [(i32, Vec<u32>); 2], y: i64, h: i64, o: &mut [u32]) {
+pub fn stretched(b: &Bmp, raw: &mut [(i32, Vec<u32>); 2], y: i64, h: i64, o: &mut [u32]) {
     let place = |i: i64, n: i64, of: i64| { let p = (((2 * i + 1) * of << 16) / n - 65536 >> 1).clamp(0, of - 1 << 16); ((p >> 16) as i32, (p >> 8 & 255) as u32) };
     let (a, fy) = place(y, h, b.h as i64);
     let two = [a, (a + 1).min(b.h - 1)];

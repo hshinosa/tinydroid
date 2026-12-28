@@ -18,7 +18,7 @@ This document explains the ideas and says in which files they are. [Building](bu
 | `core/src/fw/` | native side of the framework: `view.rs` screen, `pulse.rs` time of the frames, `input.rs`, `text.rs`, `res.rs`, `audio.rs`, `os.rs` |
 | `core/src/gfx/` | 2D drawing, fonts, picture files |
 | `core/src/gl/` | OpenGL ES: a renderer of our own, and `host.rs` for the graphics card |
-| `core/src/h264/`, `h265/`, `sound/` | decoders for video and sound, and the encoder for AAC |
+| `core/src/h264/`, `h265/`, `sound/` | decoders for video and sound, and the encoders for H.264 and AAC |
 | `core/src/natives/` | native methods of `java.*`: files, ICU, SQLite, sockets, cryptography, heap dumps |
 | `core/src/pack/`, `host/src/cold.rs` | memory compression |
 | `core/src/adb/` | adb, the shell and its commands |
@@ -300,7 +300,13 @@ Sound files are decoded in `core/src/sound` (MP3, Vorbis, Opus, FLAC, WAV; AAC b
 
 The way back begins at the microphone (`fw/senses.rs`), which has 48 kHz and one channel. `fw/record.rs` keeps for each one who records the samples as he wants them: AudioRecord, and below it OpenSL ES, AAudio and MediaRecorder. The rate changes through a table of sin(x) / x, so that tones which do not fit are left out and do not come back as others. As long as nothing comes, because the browser still asks or because the microphone is mute, there is silence that takes just as long. If the browser says no, `startRecording` fails as if another app had the microphone. Who records now is known to AudioManager (`Mic.java`).
 
-`sound/aac.rs` is the encoder for AAC-LC. A model of hearing says how much noise each band of the spectrum hides; from that follow the scale factors, and what does not fit into the bits of a packet makes the noise of all bands louder. Sudden sounds get short windows. `Encoder.java` is the side of MediaCodec that compresses, with one `Kind` for each format; `Recorder.java` is MediaRecorder, with one `Side` for sound and a place for one for pictures, and writes through `Muxer.java`.
+`sound/aac.rs` is the encoder for AAC-LC. A model of hearing says how much noise each band of the spectrum hides; from that follow the scale factors, and what does not fit into the bits of a packet makes the noise of all bands louder. Sudden sounds get short windows. `Encoder.java` is the side of MediaCodec that compresses, with one `Kind` for each format; `Recorder.java` is MediaRecorder, with one `Side` for sound and one for pictures, and writes through `Muxer.java`.
+
+`h264/encode.rs` is the encoder for H.264: Constrained Baseline, one slice for each picture, and only the picture before as a reference. It shares prediction, transforms and the deblocking filter with the decoder, so what it believes to have written is what a decoder shows. `measure.rs` compares blocks, eight or sixteen samples at a time, and `rate.rs` chooses the quantizer: a small copy of each picture says how much is new, where something scrolls and where another scene begins, and a debt of bits is paid back slowly, so that a cut does not empty the buffer. The work is done in pieces, so that other threads get their turn.
+
+What an encoder is to compress comes as bytes or through a surface (`fw/film.rs`). Such a surface is a queue like that of an ImageReader: OpenGL, a canvas, a decoder or a camera puts pictures into it, with their times, and `Avc.java` or the `Film` of `Recorder.java` takes them out on a thread of its own. Frames of a decoder or a camera keep their colours, everything else becomes YCbCr on the way in.
+
+An app that records the screen asks for it (`Ask.java`) and gets a virtual display for its surface (`Mirror.java`). The compositor tells `fw/mirror.rs` which parts have changed. These are painted once more into a picture for others, in which secret windows are black, at most 30 times a second and not at all while nothing changes.
 
 ## Game mode
 

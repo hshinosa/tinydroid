@@ -30,10 +30,15 @@ public final class Misc {
         private static final List<IDisplayManagerCallback> ears = new java.util.concurrent.CopyOnWriteArrayList<>();
         public void registerCallback(IDisplayManagerCallback c) { ears.add(c); }
         /** It has other sizes now, or stands another way. */
-        static void changed() { for (IDisplayManagerCallback c : ears) try { c.onDisplayEvent(0, DisplayManagerGlobal.EVENT_DISPLAY_CHANGED); } catch (RemoteException e) { } }
-        public int[] getDisplayIds() { return new int[] { 0 }; }
+        static void changed() { event(0, DisplayManagerGlobal.EVENT_DISPLAY_CHANGED); }
+        static void event(int id, int what) { for (IDisplayManagerCallback c : ears) try { c.onDisplayEvent(id, what); } catch (RemoteException e) { } }
+        public int[] getDisplayIds() { return Mirror.ids(); }
+        public int createVirtualDisplay(VirtualDisplayConfig f, IVirtualDisplayCallback c, android.media.projection.IMediaProjection by, String pkg) { return Mirror.display(f, c, by, pkg); }
+        public void setVirtualDisplaySurface(IVirtualDisplayCallback c, Surface s) { Mirror.aim(c, s); }
+        public void resizeVirtualDisplay(IVirtualDisplayCallback c, int w, int h, int dpi) { Mirror.size(c, w, h, dpi); }
+        public void releaseVirtualDisplay(IVirtualDisplayCallback c) { Mirror.release(c); }
         public DisplayInfo getDisplayInfo(int id) {
-            if (id != 0) return null;
+            if (id != 0) return Mirror.info(id);
             int[] d = Sys.display();
             DisplayInfo i = new DisplayInfo();
             i.displayId = 0; i.layerStack = 0; i.type = android.view.Display.TYPE_INTERNAL; i.name = "Tinydroid"; i.uniqueId = "local:0"; i.address = DisplayAddress.fromPhysicalDisplayId(0);

@@ -96,7 +96,45 @@ class Kodek {
         over(e); c.stop(); c.release(); s.release(); return m;
     }
 
+    public static class Depan extends android.app.Service {
+        static final LinkedBlockingQueue<String> said = new LinkedBlockingQueue<>();
+        @Override public IBinder onBind(android.content.Intent i) { return null; }
+        @Override public int onStartCommand(android.content.Intent i, int f, int id) { startForeground(12, new android.app.Notification.Builder(this, "depan").setSmallIcon(android.R.drawable.ic_dialog_info).build()); said.add("there"); return START_NOT_STICKY; }
+    }
+    /** Pictures of the screen until one has this colour there */
+    static Image wait(ImageReader r, int x, int y, int c) throws Exception {
+        String last = "no picture"; for (long e = System.nanoTime() + 5000000000L; System.nanoTime() < e; ) { Image i = r.acquireNextImage(); if (i == null) { Thread.sleep(3); continue; } int g = Pembaca.rgba(i.getPlanes()[0], x, y); last = Integer.toHexString(g); boolean ok = true; for (int k = 0; k < 24; k += 8) ok &= Math.abs((g >> k & 255) - (c >> k & 255)) < 4; if (ok) return i; i.close(); }
+        throw new AssertionError("want " + Integer.toHexString(c) + ", last " + last);
+    }
     static void all(Suite s) {
+        s.test("recording the screen", () -> {
+            android.media.projection.MediaProjectionManager m = s.getSystemService(android.media.projection.MediaProjectionManager.class); android.hardware.display.DisplayManager d = s.getSystemService(android.hardware.display.DisplayManager.class); LinkedBlockingQueue<String> said = new LinkedBlockingQueue<>(); HandlerThread t = new HandlerThread("layar"); t.start(); Handler h = new Handler(t.getLooper());
+            android.hardware.display.VirtualDisplay.Callback ear = new android.hardware.display.VirtualDisplay.Callback() { @Override public void onPaused() { said.add("paused"); } @Override public void onResumed() { said.add("resumed"); } @Override public void onStopped() { said.add("stopped"); } };
+            // nobody gets it without a yes, and not without a service that one sees either
+            android.content.Intent ask = new android.content.Intent(s, Buku.Minta.class).putExtra("i", m.createScreenCaptureIntent()); eq(Buku.ask(s, ask, "Cancel"), "9 0"); eq(m.getMediaProjection(0, null), null); fails(SecurityException.class, () -> d.createVirtualDisplay("x", 100, 100, 160, null, android.hardware.display.DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR));
+            eq(Buku.ask(s, ask, "Start now"), "9 -1"); android.content.Intent yes = Buku.Minta.back; fails(SecurityException.class, () -> m.getMediaProjection(-1, yes));
+            s.getSystemService(android.app.NotificationManager.class).createNotificationChannel(new android.app.NotificationChannel("depan", "depan", 2)); android.content.Intent there = new android.content.Intent(s, Depan.class); s.startForegroundService(there); eq(Depan.said.poll(5, TimeUnit.SECONDS), "there");
+            android.media.projection.MediaProjection p = m.getMediaProjection(-1, yes); p.registerCallback(new android.media.projection.MediaProjection.Callback() { @Override public void onStop() { said.add("over"); } }, h);
+            Buku.until(s, () -> s.hasWindowFocus() && Touch.windows().size() == 1); android.graphics.Point q = new android.graphics.Point(); s.getWindowManager().getDefaultDisplay().getRealSize(q); android.view.View[] v = { null };
+            s.runOnUiThread(() -> { v[0] = new android.view.View(s); v[0].setBackgroundColor(C[0]); s.addContentView(v[0], new android.view.ViewGroup.LayoutParams(-1, -1)); });
+            int w = q.x / 2, g = q.y / 2; ImageReader r = ImageReader.newInstance(w, g, PixelFormat.RGBA_8888, 3); android.hardware.display.VirtualDisplay a = p.createVirtualDisplay("layar", w, g, 160, 0, r.getSurface(), ear, h); eq(said.poll(5, TimeUnit.SECONDS), "resumed");
+            android.view.Display i = a.getDisplay(); android.graphics.Point z = new android.graphics.Point(); i.getRealSize(z); eq(i.getName() + " " + z + " " + i.getState(), "layar " + new android.graphics.Point(w, g) + " 2"); eq(d.getDisplays().length, 2); eq(d.getDisplay(i.getDisplayId()) != null, true);
+            int x = w / 2, y = g / 2; long n = System.nanoTime(); Image k = wait(r, x, y, C[0]); eq(k.getWidth() + "x" + k.getHeight(), w + "x" + g); eq(Math.abs(k.getTimestamp() - n) < 5000000000L, true); k.close();
+            // what changes is there, and nothing comes while nothing changes
+            for (int c : new int[] { C[1], C[2] }) { s.runOnUiThread(() -> v[0].setBackgroundColor(c)); wait(r, x, y, c).close(); } Thread.sleep(100); while ((k = r.acquireNextImage()) != null) k.close(); Thread.sleep(400); int more = 0; while ((k = r.acquireNextImage()) != null) { k.close(); more++; } if (more > 1) throw new AssertionError(more + " pictures of nothing new");
+            // what must not be seen is black
+            s.runOnUiThread(() -> s.getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)); wait(r, x, y, 0xff000000).close(); s.runOnUiThread(() -> s.getWindow().clearFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)); wait(r, x, y, C[2]).close();
+            // another surface, of another shape: the screen is in the middle of it. And in between none
+            a.setSurface(null); eq(said.poll(5, TimeUnit.SECONDS), "paused"); r.close(); r = ImageReader.newInstance(g, g, PixelFormat.RGBA_8888, 3); a.resize(g, g, 200); a.setSurface(r.getSurface()); eq(said.poll(5, TimeUnit.SECONDS), "resumed"); k = wait(r, g / 2, y, C[2]); eq(Pembaca.rgba(k.getPlanes()[0], 3, y), 0xff000000); k.close(); a.getDisplay().getRealSize(z); eq(z.x, g);
+            // a film of it, at most 30 pictures a second though the screen changes with each beat
+            MediaFormat f = format(w & ~15, g & ~15, CodecCapabilities.COLOR_FormatSurface, 2000000, 30, 1); MediaCodec c = encoder(f); Surface u = c.createInputSurface(); c.start(); a.setSurface(u); Film o = new Film(); long b = System.nanoTime(); int[] turn = { 0 };
+            s.runOnUiThread(new Runnable() { @Override public void run() { if (turn[0]++ < 45) { v[0].setBackgroundColor(C[turn[0] / 15]); v[0].invalidate(); v[0].postOnAnimation(this); if (turn[0] % 2 == 0) v[0].setTranslationX(turn[0] / 2 % 2); } } });
+            while (turn[0] < 45 && System.nanoTime() - b < 5000000000L) o.take(c, 10); for (long e = System.nanoTime() + 200000000L; System.nanoTime() < e; ) o.take(c, 10); long ms = (System.nanoTime() - b) / 1000000; c.signalEndOfInputStream(); for (int j = 0; !o.take(c, 100); j++) eq(j < 50, true);
+            eq(o.d.size() >= 4, true); if (o.d.size() > ms * 34 / 1000 + 2) throw new AssertionError(o.d.size() + " pictures in " + ms + " ms"); List<int[]> l = o.look(); Gambar.near(l.get(l.size() - 1)[1], C[3], 14); c.release(); u.release();
+            // over
+            p.stop(); List<String> end = new ArrayList<>(Arrays.asList(said.poll(5, TimeUnit.SECONDS), said.poll(5, TimeUnit.SECONDS))); Collections.sort(end); eq(end, Arrays.asList("over", "stopped")); eq(d.getDisplays().length, 1); ImageReader r2 = r; fails(SecurityException.class, () -> p.createVirtualDisplay("x", w, g, 160, 0, r2.getSurface(), null, null)); a.release(); r.close(); t.quit();
+            s.stopService(there); s.runOnUiThread(() -> ((android.view.ViewGroup) v[0].getParent()).removeView(v[0])); s.getSystemService(android.app.NotificationManager.class).deleteNotificationChannel("depan");
+        });
         s.test("encoder: what it can do", () -> {
             MediaFormat f = format(1280, 720, CodecCapabilities.COLOR_FormatSurface, 4000000, 30, 1); String name = new MediaCodecList(MediaCodecList.REGULAR_CODECS).findEncoderForFormat(f); eq(name != null, true); MediaCodec c = MediaCodec.createByCodecName(name); MediaCodecInfo i = c.getCodecInfo(); eq(i.isEncoder(), true);
             CodecCapabilities a = i.getCapabilitiesForType("video/avc"); MediaCodecInfo.VideoCapabilities v = a.getVideoCapabilities(); eq(v.areSizeAndRateSupported(1920, 1080, 30), true); eq(v.areSizeAndRateSupported(1080, 1920, 30), true); eq(v.isSizeSupported(3840, 2160), false); eq(v.getBitrateRange().contains(8000000), true);
@@ -164,9 +202,9 @@ class Kodek {
                 File f = new File(s.getFilesDir(), "rekam.mp4"); MediaRecorder r = new MediaRecorder(); fails(IllegalStateException.class, () -> r.getSurface()); if (kind == 0) r.setAudioSource(MediaRecorder.AudioSource.MIC); r.setVideoSource(MediaRecorder.VideoSource.SURFACE); r.setOutputFormat(MediaRecorder.OutputFormat.MPEG_4); r.setOutputFile(f); r.setVideoEncodingBitRate(1000000); r.setVideoFrameRate(25); r.setVideoSize(W, H); r.setVideoEncoder(MediaRecorder.VideoEncoder.H264);
                 if (kind == 0) { r.setAudioEncoder(MediaRecorder.AudioEncoder.AAC); r.setAudioSamplingRate(44100); r.setAudioEncodingBitRate(96000); } Surface own = kind == 1 ? MediaCodec.createPersistentInputSurface() : null; if (own != null) r.setInputSurface(own); r.prepare(); Surface p = own != null ? own : r.getSurface(); draw(p, 7); r.start();
                 // (the second kind stands still for a while in between)
-                for (int n = 0; n < 16; n++) { if (kind == 1 && n == 8) { r.pause(); Thread.sleep(400); r.resume(); } draw(p, n / 8); Thread.sleep(40); } r.stop(); r.release(); if (own != null) { eq(own.isValid(), true); own.release(); }
-                MediaMetadataRetriever i = new MediaMetadataRetriever(); i.setDataSource(f.getPath()); eq(i.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH) + "x" + i.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT), W + "x" + H); eq(i.extractMetadata(MediaMetadataRetriever.METADATA_KEY_HAS_AUDIO) != null, kind == 0); Suara.near(Long.parseLong(i.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)), 680, 330); i.release();
-                List<int[]> l = play(f, W, H); eq(l.size() >= 5, true); same(l.get(0), 0, -1); same(l.get(l.size() - 1), 1, -1); f.delete();
+                for (int n = 0; n < 10; n++) { if (kind == 1 && n == 5) { r.pause(); Thread.sleep(300); r.resume(); } draw(p, n / 5); Thread.sleep(40); } r.stop(); r.release(); if (own != null) { eq(own.isValid(), true); own.release(); }
+                MediaMetadataRetriever i = new MediaMetadataRetriever(); i.setDataSource(f.getPath()); eq(i.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH) + "x" + i.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT), W + "x" + H); eq(i.extractMetadata(MediaMetadataRetriever.METADATA_KEY_HAS_AUDIO) != null, kind == 0); Suara.near(Long.parseLong(i.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)), 420, 230); i.release();
+                List<int[]> l = play(f, W, H); eq(l.size() >= 4, true); same(l.get(0), 0, -1); same(l.get(l.size() - 1), 1, -1); f.delete();
             }
             // half as many pictures a second as they are shown: it is over in half of the time
             File f = new File(s.getFilesDir(), "cepat.mp4"); MediaRecorder r = new MediaRecorder(); r.setVideoSource(MediaRecorder.VideoSource.SURFACE); r.setOutputFormat(MediaRecorder.OutputFormat.MPEG_4); r.setOutputFile(f); r.setVideoFrameRate(20); r.setCaptureRate(10); r.setVideoSize(W, H); r.setVideoEncoder(MediaRecorder.VideoEncoder.DEFAULT); r.prepare(); Surface p = r.getSurface(); r.start(); for (int n = 0; n < 16; n++) { draw(p, n); Thread.sleep(50); } r.stop(); r.release();

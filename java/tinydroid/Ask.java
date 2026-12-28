@@ -112,7 +112,7 @@ public final class Ask extends Activity {
         if (r != null) role(r);
         else if (s != null) special(s);
         else if (a.equals(Vpn.ASK)) vpn();
-        else if (a.equals(RECORD)) say(tr("Can't record the screen"), tr("{0} wants to record or share the screen. This device can't do that yet.", label()));
+        else if (a.equals(RECORD)) screen();
         else if (a.equals(KEYS)) keys();
         else if (a.equals(RING)) ring();
         else if (a.equals(CERT)) say(null, tr("Certificates can't be installed on this device."));
@@ -150,6 +150,11 @@ public final class Ask extends Activity {
     private void vpn() {
         if (Vpn.held()) { setResult(RESULT_OK); finish(); return; }
         Browse.show(box().setTitle(tr("Connection request")).setMessage(tr("{0} wants to set up a VPN connection that allows it to monitor network traffic. Only accept if you trust the source.", label())).setPositiveButton(tr("OK"), (x, w) -> { Vpn.give(Pm.get().app.packageName); setResult(RESULT_OK); finish(); })
+            .setNegativeButton(tr("Cancel"), (x, w) -> finish()).setOnCancelListener(x -> finish()));
+    }
+    /** MediaProjection: asked for every time, and whoever leaves without an answer has said no */
+    private void screen() {
+        Browse.show(box().setMessage(tr("{0} will start capturing everything that is shown on your screen.", label())).setPositiveButton(tr("Start now"), (x, w) -> { Bundle b = new Bundle(); b.putBinder(android.media.projection.MediaProjectionManager.EXTRA_MEDIA_PROJECTION, new Mirror.Leave()); setResult(RESULT_OK, new Intent().putExtras(b)); finish(); })
             .setNegativeButton(tr("Cancel"), (x, w) -> finish()).setOnCancelListener(x -> finish()));
     }
     // ---- accounts ----
