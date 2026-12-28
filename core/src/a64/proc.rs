@@ -102,6 +102,17 @@ impl Vm {
     pub fn ctx(&mut self) -> Option<&'static mut Ctx> { let t = self.t().id; self.proc().ctx.get_mut(&t).map(|c| unsafe { &mut *(&mut **c as *mut Ctx) }) }
 }
 
+/// Is this a program that has to lie below 4 GB, on a system that lets nobody have memory there? macOS keeps it free (__PAGEZERO). The linker could make that smaller, but the system makes it
+/// larger again by a random amount, up to 256 MB, unless our own program gives up its random addresses; and then everything else would land there first.
+pub fn low(vm: &mut Vm, path: &str) -> bool {
+    if !cfg!(target_os = "macos") { return false; }
+    let mut h = [0u8; 1024];
+    let Ok(fd) = vm.ext.files.open(path, 0, 0) else { return false };
+    let _ = vm.ext.files.read(fd, &mut h, Some(0), &mut |_| {});
+    let _ = vm.ext.files.close(fd);
+    let g = |o: usize, n: usize| h.get(o..o.saturating_add(n)).map_or(0, |b| b.iter().rev().fold(0u64, |v, c| v << 8 | *c as u64));
+    h.starts_with(b"\x7fELF") && g(16, 2) == 2 && (0..g(56, 2) as usize).map(|i| (g(32, 8) as usize).saturating_add(i * 56)).any(|p| g(p, 4) == 1 && g(p.saturating_add(16), 8) < 1 << 32)
+}
 /// Map a program the way a kernel does. Returns (base, entry, phdr, phnum, interpreter).
 fn load_elf(vm: &mut Vm, path: &str) -> Result<(u64, u64, u64, u64, String), String> {
     let fd = vm.ext.files.open(path, 0, 0).map_err(|e| format!("{path}: errno {e}"))?;

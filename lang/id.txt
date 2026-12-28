@@ -1235,5 +1235,14 @@ Bluetooth mati, atau komputer ini tidak punya.
 macOS does not let Tinydroid use Bluetooth. That can be changed in System Settings, Privacy and Security, Bluetooth.
 macOS tidak mengizinkan Tinydroid memakai Bluetooth. Itu bisa diubah di Pengaturan Sistem, Privasi dan Keamanan, Bluetooth.
 
+macOS does not let Tinydroid know the location. That can be changed in System Settings, Privacy and Security, Location Services.
+macOS tidak mengizinkan Tinydroid mengetahui lokasi. Itu bisa diubah di Pengaturan Sistem, Privasi dan Keamanan, Layanan Lokasi.
+
+Location Services are turned off on this Mac, so apps get no location. They can be turned on in System Settings, Privacy and Security, Location Services.
+Layanan Lokasi mati di Mac ini, jadi aplikasi tidak mendapat lokasi. Itu bisa dinyalakan di Pengaturan Sistem, Privasi dan Keamanan, Layanan Lokasi.
+
+Open System Settings
+Buka Pengaturan Sistem
+
 The app waits for a debugger
 Aplikasi menunggu debugger

@@ -19,6 +19,8 @@
 <key>NSSupportsAutomaticGraphicsSwitching</key><true/>
 <!-- what apps on the device may ask for: macOS shows these when the first of them does -->
 <key>NSCameraUsageDescription</key><string>[[Apps on the device that you have allowed to take pictures get what this camera sees.]]</string>
+<!-- (an iPhone may be the camera, too) -->
+<key>NSCameraUseContinuityCameraDeviceType</key><true/>
 <key>NSMicrophoneUsageDescription</key><string>[[Apps on the device that you have allowed to record audio get what this microphone hears.]]</string>
 <key>NSBluetoothAlwaysUsageDescription</key><string>[[Apps on the device can find Bluetooth devices that you choose, and connect to them.]]</string>
 <key>NSLocationWhenInUseUsageDescription</key><string>[[Apps on the device that you have allowed to know the location get the one of this Mac.]]</string>

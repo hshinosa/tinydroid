@@ -208,7 +208,9 @@ pub async fn program(cx: &Cx, path: String, cwd: String, args: Vec<String>, env:
     cx.system(|vm| vm.ext.files.unpack_for(&path, &dirs));
     let who = if cx.app() { String::new() } else { cx.vm().ext.files.watch.user.borrow().clone().unwrap_or("shell".into()) };
     let p = crate::vm::Program { path, cwd, who, args, env, names, libs };
-    let r = match cx.vm().host.launch(&p) { Ok(r) => r, Err(e) => { fd.e.write(cx, format!("/system/bin/sh: {}: {}\n", p.path, strerror(e)).as_bytes()).await; return 126; } };
+    let low = crate::a64::proc::low(cx.vm(), &p.path);
+    if low { cx.vm().log(6, "exec", &format!("{} has to lie at an address below 4 GB, which macOS does not give to programs", p.path)); }
+    let r = match if low { Err(8) } else { cx.vm().host.launch(&p) } { Ok(r) => r, Err(e) => { fd.e.write(cx, format!("/system/bin/sh: {}: {}\n", p.path, strerror(e)).as_bytes()).await; return 126; } };
     let r = RefCell::new(r);
     let input = async { loop { let b = fd.i.read(cx, 16 << 10).await; let mut b = &b[..]; if b.is_empty() { break; } while !b.is_empty() { match cx.until(|| match r.borrow_mut().put(b) { Some(0) => None, x => Some(x) }).await { Some(n) => b = &b[n..], None => return } } } r.borrow_mut().shut(); };
     let gone = Cell::new(false);
