@@ -27,10 +27,14 @@ jobs:
       - if: steps.android.outputs.cache-hit != 'true'
         run: bash tools/dev/siapkan.sh -y
       - run: bash tools/dev/java.sh
-      - run: mkdir -p out && bash tools/dev/macos.sh out/mac.tar.xz
+      - run: mkdir -p out && FOR=tests bash tools/dev/macos.sh out/mac.tar.xz
       - run: bash tests/apk.sh tests/hello out/hello.apk && bash tests/apk.sh tests/suite out/suite.apk && cp ~/tinydroid-alat/android-15/lib/apksigner.jar out/
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with: { name: program, path: out, retention-days: 1, compression-level: 0 }
+      # the one to use, as somebody would build it for themselves
+      - run: bash tools/dev/macos.sh use/tinydroid-macos-x86_64.tar.xz
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with: { name: tinydroid-macos, path: use, retention-days: 1, compression-level: 0 }
 
   # Two kinds of computer, as there is not always one of a kind to be had
   start:
