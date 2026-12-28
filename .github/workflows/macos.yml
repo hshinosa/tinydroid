@@ -31,7 +31,7 @@ jobs:
       - run: bash tests/apk.sh tests/hello out/hello.apk && bash tests/apk.sh tests/suite out/suite.apk && cp ~/tinydroid-alat/android-15/lib/apksigner.jar out/
       # OpenGL by the graphics card (tests/macgl.sh)
       - run: |
-          bash tests/apk.sh tests/putaran out/putaran.apk; bash tests/apk.sh tests/letters out/letters.apk; cp tests/macgl.sh out/run.sh; cp tests/macletters.sh out/letters.sh
+          bash tests/apk.sh tests/putaran out/putaran.apk; bash tests/apk.sh tests/letters out/letters.apk; cp tests/macgl.sh out/run.sh; cp tests/macletters.sh out/letters.sh; cp tests/macall.sh out/all.sh; cp tests/kabar/do.js out/
           (cd tools/gl/harness && MACOSX_DEPLOYMENT_TARGET=11.0 cargo zigbuild --release --target x86_64-apple-darwin --target-dir /tmp/glh) && cp /tmp/glh/x86_64-apple-darwin/release/glh out/
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with: { name: program, path: out, retention-days: 1, compression-level: 0 }
