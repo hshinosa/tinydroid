@@ -213,8 +213,15 @@ pub struct Heap {
 #[cfg(not(target_arch = "wasm32"))]
 extern "C" {
     fn mmap(a: *mut u8, len: usize, prot: i32, flags: i32, fd: i32, off: i64) -> *mut u8;
+    #[cfg(not(target_os = "macos"))]
     fn madvise(a: *mut u8, len: usize, adv: i32) -> i32;
 }
+/// Private memory of nobody, and only address space until somebody writes to it
+#[cfg(not(target_arch = "wasm32"))]
+const SPACE: i32 = if cfg!(target_os = "macos") { 0x1042 } else { 0x4022 };
+/// On macOS memory that is not needed keeps its contents, and here it has to be zeros: new memory comes to its place.
+#[cfg(target_os = "macos")]
+unsafe fn madvise(a: *mut u8, len: usize, adv: i32) -> i32 { if adv == 4 { mmap(a, len, 3, SPACE | 0x10, -1, 0); } 0 }
 
 /// Where objects begin: a bit for each four bytes of the heap
 pub struct Starts(Vec<u64>);
@@ -227,9 +234,9 @@ impl Heap {
     pub fn new() -> Heap {
         unsafe {
             // PROT_READ|WRITE, MAP_PRIVATE|ANON|NORESERVE: address space only
-            let base = mmap(std::ptr::null_mut(), RESERVE, 3, 0x4022, -1, 0) as usize;
+            let base = mmap(std::ptr::null_mut(), RESERVE, 3, SPACE, -1, 0) as usize;
             let tables = (RESERVE >> CARD_SHIFT << 1) + (RESERVE >> 5) + Heap::TABLES;
-            let cards = mmap(std::ptr::null_mut(), tables, 3, 0x4022, -1, 0);
+            let cards = mmap(std::ptr::null_mut(), tables, 3, SPACE, -1, 0);
             assert!(base as isize != -1 && cards as isize != -1, "cannot reserve the heap");
             madvise(base as *mut u8, RESERVE, 15); // no transparent huge pages
             madvise(cards, tables, 15);

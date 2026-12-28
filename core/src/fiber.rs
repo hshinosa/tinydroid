@@ -10,9 +10,10 @@ pub type Work = unsafe extern "C" fn(*mut c_void);
 #[cfg(all(unix, target_arch = "x86_64"))]
 mod way {
     use super::*;
+    use crate::a64::trap::named;
     // (saves where this stack is, goes on with the other one; what a function has to keep is on the stack that is left)
     std::arch::global_asm!(
-        ".globl tinydroid_swap", "tinydroid_swap:",
+        named!(".globl ", "tinydroid_swap", ""), named!("", "tinydroid_swap", ":"),
         "push rbp", "push rbx", "push r12", "push r13", "push r14", "push r15", "sub rsp, 8", "stmxcsr [rsp]", "fnstcw [rsp + 4]",
         "mov [rdi], rsp", "mov rsp, rsi",
         "ldmxcsr [rsp]", "fldcw [rsp + 4]", "add rsp, 8", "pop r15", "pop r14", "pop r13", "pop r12", "pop rbx", "pop rbp", "ret");
@@ -27,7 +28,7 @@ mod way {
         /// Something runs on it as soon as `enter` is called.
         pub fn new() -> Option<Box<Stack>> {
             // private, of nobody, and not counted before it is used
-            let flags = 2 | if cfg!(target_os = "linux") { 0x20 | 0x4000 } else { 0x1000 };
+            let flags = 2 | if cfg!(target_os = "linux") { 0x20 | 0x4000 } else { 0x1040 };
             let at = unsafe { mmap(std::ptr::null_mut(), ROOM, 3, flags, -1, 0) };
             if at as isize == -1 { return None; }
             unsafe { mprotect(at, 4096, 0); }

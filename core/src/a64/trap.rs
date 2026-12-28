@@ -52,17 +52,29 @@ core::arch::global_asm!(
     "pop rcx", "pop r15", "pop r14", "pop r13", "pop r12", "pop rbx", "pop rbp", "ret",
     ".seh_endproc",
 );
+/// What the linker calls a function: on macOS there is a line in front. (fiber.rs needs it, too)
+#[cfg(target_os = "macos")]
+macro_rules! named { ($a:literal, $n:literal, $z:literal) => { concat!($a, "_", $n, $z) } }
+#[cfg(not(target_os = "macos"))]
+macro_rules! named { ($a:literal, $n:literal, $z:literal) => { concat!($a, $n, $z) } }
+#[cfg(all(unix, target_arch = "x86_64"))]
+pub(crate) use named;
+// (and there the linker may put everything that has a name elsewhere, unless it is a second way into something)
+#[cfg(target_os = "macos")]
+macro_rules! inside { () => { ".alt_entry _tinydroid_land" } }
+#[cfg(not(target_os = "macos"))]
+macro_rules! inside { () => { "" } }
 #[cfg(all(target_arch = "x86_64", not(windows)))]
 core::arch::global_asm!(
-    ".globl tinydroid_guard", "tinydroid_guard:",
+    named!(".globl ", "tinydroid_guard", ""), named!("", "tinydroid_guard", ":"),
     "push rbp", "push rbx", "push r12", "push r13", "push r14", "push r15", "push rcx",
     "mov [rcx], rsp", "mov rax, rdi", "mov rdi, rsi", "mov rsi, rdx", "call rax",
-    ".globl tinydroid_land", "tinydroid_land:",
+    named!(".globl ", "tinydroid_land", ""), inside!(), named!("", "tinydroid_land", ":"),
     "pop rcx", "pop r15", "pop r14", "pop r13", "pop r12", "pop rbx", "pop rbp", "ret",
 );
 // The same for a function of the system's own kind with one argument: where the kinds differ, nobody has to save ten registers for numbers once more
 #[cfg(all(target_arch = "x86_64", not(windows)))]
-core::arch::global_asm!(".globl tinydroid_guard1", "tinydroid_guard1:", "jmp tinydroid_guard");
+core::arch::global_asm!(named!(".globl ", "tinydroid_guard1", ""), named!("", "tinydroid_guard1", ":"), named!("jmp ", "tinydroid_guard", ""));
 #[cfg(all(target_arch = "x86_64", windows))]
 core::arch::global_asm!(
     ".globl tinydroid_guard1", ".def tinydroid_guard1", ".scl 2", ".type 32", ".endef", ".seh_proc tinydroid_guard1", "tinydroid_guard1:",

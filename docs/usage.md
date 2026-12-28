@@ -49,7 +49,7 @@ Apps have no network unless you say `--net`.
 
 ## macOS
 
-There is no program for macOS itself yet. `tools/mac.sh` sets up a small Linux machine, builds Tinydroid in there, and opens its screen in the browser of the Mac. In the folder with the source code, in Terminal:
+There is no tried program for macOS itself yet ([an untried one](building.md#macos) can be built). `tools/mac.sh` sets up a small Linux machine, builds Tinydroid in there, and opens its screen in the browser of the Mac. In the folder with the source code, in Terminal:
 
     tools/mac.sh                 # the first time it sets everything up, later it only starts it
     tools/mac.sh stop            # ends it, and gives the memory of the machine back
