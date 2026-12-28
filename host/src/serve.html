@@ -7,9 +7,11 @@ canvas{display:block;height:min(calc(100vh - 150px),960px);object-fit:contain;bo
 canvas.lie{height:auto;width:min(calc(100vw - 48px),calc((100vh - 150px) * var(--a)),1280px)}canvas:fullscreen{width:100vw;height:100vh;border-radius:0;background:#000}
 #k{display:grid;grid-template-columns:repeat(5,1fr)}#k button{height:46px;border:0;border-radius:12px;background:none;color:#dbe7ff;font:inherit;cursor:pointer}#k button:hover{background:#182443}
 #s select{margin-left:12px;padding:4px 8px;border:1px solid #3a5aa8;border-radius:8px;background:#12337d;color:#fff;font:inherit}#t{position:fixed;width:240px;padding:0;border:0;font-size:16px;opacity:0;pointer-events:none}#s{color:#cfe0fb}
+#b{position:fixed;top:16px;right:16px;width:min(320px,calc(100vw - 32px));display:grid;gap:10px;font-size:15px}#b div{padding:14px 16px;border-radius:14px;background:#fff;color:#14213d;box-shadow:0 12px 32px #040d2680}#b p{margin:0 0 10px;overflow-wrap:anywhere}#b button{margin-right:8px;padding:7px 14px;border:0;border-radius:9px;background:#e5ebf8;color:#14213d;font:inherit;cursor:pointer}#b button.go{background:#1a56db;color:#fff}
 </style></head><body>
 <div id="p"><canvas id="c" tabindex="0"></canvas><input id="t" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="[[Keyboard]]"><div id="k"><button data-k="4">[[Back]]</button><button data-k="3">[[Home]]</button><button id="kb">[[Keyboard]]</button><button id="r">[[Rotate]]</button><button id="w">[[Full screen]]</button></div></div>
 <div id="s"><span id="m">[[Connecting]]</span><select id="f" aria-label="[[Frames per second]]"><option value="0">[[Dynamic FPS]]</option><option value="30">30 FPS</option><option value="60">60 FPS</option><option value="90">90 FPS</option><option value="120">120 FPS</option></select></div>
+<div id="b" role="status"></div>
 <script>
 const $ = i => document.getElementById(i), c = $('c'), g = c.getContext('2d', { alpha: false });
 let ws, img, px, down = false, last = '', typing = false, half = false;
@@ -42,7 +44,7 @@ function open() {
 // ---- camera, microphone and so on of this computer, for as long as the device wants them (core/src/fw/senses.rs): the first word says which one ----
 const S = {}, lent = {}, tell = m => say('sense ' + m);
 // (nothing at all: another app is there now, or nobody)
-const sense = ([k, ...r]) => { if (!k) for (const f in S) S[f](['off']); else if (S[k]) S[k](r); else tell(k + ' no'); };
+const sense = ([k, ...r]) => { if (!k) { for (const f in S) S[f].off ? S[f].off() : S[f](['off']); radio(); } else if (S[k]) S[k](r); else tell(k + ' no'); };
 const why = e => (e && e.name || 'none') + '';
 let looked, eye = 0;   // the number of the wish that counts: whoever comes back with an older one has nothing to do any more
 S.eye = async ([id, w, h, fps, turn]) => {
@@ -106,6 +108,137 @@ S.ear = async ([on]) => {
     if (me === ear) tell('ear ok');
   } catch (e) { if (me === ear) tell('ear no ' + why(e)); }
 };
+// Bluetooth (java/tinydroid/Blue.java has the lines). The browser shows its own list of what is near, after a click and for one device at a time; it tells nothing about any other, and
+// releases only services that are named before the choice. bd: what was chosen here, by the name that the browser gives it
+const bd = new Map(), cards = new Map(), enc = encodeURIComponent, dec = s => s === '-' ? '' : decodeURIComponent(s), fill = (t, ...v) => t.replace(/\{(\d)\}/g, (_, i) => v[i]);
+let seek, quiet = 0, stay, air = '';
+const radio = async () => {
+  const b = navigator.bluetooth; let ok = false; air = Math.random().toString(36).slice(2);
+  try { ok = !!b && await b.getAvailability(); } catch (e) { }
+  if (ok) b.onavailabilitychanged = e => tell('bluetooth ' + (e.value ? 'yes ' + air : 'no adapter'));
+  // (only with a flag of Chrome: those of an earlier page)
+  if (ok && b.getDevices) try { const old = JSON.parse(sessionStorage.bt || '{}'); for (const d of await b.getDevices()) if (old[d.id] && !bd.has(d.id)) known(d, old[d.id]); } catch (e) { }
+  tell('bluetooth ' + (ok ? 'yes ' + air : 'no ' + (b ? 'adapter' : 'browser')));
+};
+const card = (key, text, go, end) => {
+  const old = cards.get(key); if (old) old.remove(); cards.delete(key); if (!text) return;
+  const d = document.createElement('div'), p = document.createElement('p'), b = (t, f, c) => { const x = document.createElement('button'); x.textContent = t; x.className = c; x.onclick = f; d.append(x); };
+  p.textContent = text; d.append(p);
+  if (go) b(`[[Choose a device]]`, async () => { try { await go(); } catch (e) { if (e.name !== 'NotFoundError') p.textContent = text + ' ' + fill(`[[The browser says: {0}]]`, e.message); } }, 'go');
+  b(go ? `[[Stop]]` : `[[Close]]`, () => { card(key); if (end) end(); c.focus(); }, '');
+  cards.set(key, d); $('b').append(d);
+};
+const known = (d, x) => {
+  bd.set(d.id, Object.assign(x, { d, q: Promise.resolve() }));
+  d.addEventListener('gattserverdisconnected', () => { x.h = null; if (x.on) { x.on = false; tell('gatt gone ' + d.id); } });
+  d.gatt.onmaxwritewithoutresponsesizechanged = () => tell(`gatt mtu ${d.id} ${size(d)}`);
+  return x;
+};
+const size = d => d.gatt.maxWriteWithoutResponseSize ? d.gatt.maxWriteWithoutResponseSize + 3 : 0;
+// what every device may have, by its number in the standard, but for input devices: no page may use those
+const COMMON = Array.from({ length: 0x60 }, (_, i) => 0x1800 + i).filter(i => i !== 0x1812);
+// `like`: filters of an app, or none for every device; `more`: services that it knows. The answer is what is remembered about the device: which apps it was chosen for, and what is released.
+const pick = async (app, like, more, note) => {
+  const o = { optionalServices: [...COMMON, ...more] };
+  if (like) o.filters = like; else o.acceptAllDevices = true;
+  const d = await navigator.bluetooth.requestDevice(o), x = bd.get(d.id) || known(d, { apps: {}, free: [] });
+  x.apps[app] = note || x.apps[app] || {}; x.free = [...new Set([...x.free, ...more])];
+  sessionStorage.bt = JSON.stringify(Object.fromEntries([...bd].map(([k, v]) => [k, { apps: v.apps, free: v.free }])));
+  return x;
+};
+const list = s => s === '-' ? [] : s.split(','), raw = s => new Uint8Array(s === '-' ? 0 : s.length / 2).map((_, i) => parseInt(s.slice(2 * i, 2 * i + 2), 16)), hex = v => { let s = ''; for (let i = 0; i < v.byteLength; i++) s += v.getUint8(i).toString(16).padStart(2, '0'); return s || '-'; };
+const like = f => {
+  if (f[0] === '*') return null;
+  return f.map(t => { const o = {}; for (const p of t.split(';')) { const v = p.slice(2); if (p[0] === 'n') o.name = dec(v); else if (p[0] === 's') o.services = [v]; else { const [id, d, m] = v.split(':'), y = { companyIdentifier: +id }; if (d !== '-') y.dataPrefix = raw(d); if (m !== '-') y.mask = raw(m); o.manufacturerData = [y]; } } return o; });
+};
+S.bt = ([k, app, label, more, sure, ...f]) => {
+  if (k === 'none') { card('none', fill(navigator.bluetooth ? `[[{0} wants to use Bluetooth, but this computer has none, or it is turned off.]]` : `[[{0} wants to use Bluetooth. This browser can't lend it. Chrome and Edge can, Safari and Firefox can't.]]`, dec(app))); return; }
+  clearTimeout(stay);
+  const now = Date.now(), key = f.join(' ');
+  if (k === 'off') {
+    // many apps look for a few seconds only, and nobody has chosen anything by then: what is chosen now they find the next time
+    if (seek && cards.has('scan') && !seek.found) { const s = seek; card('scan', fill(`[[{0} has stopped looking for Bluetooth devices. If you choose one now, it finds it the next time.]]`, s.label), s.go); stay = setTimeout(() => card('scan'), 30000); } else card('scan');
+    if (quiet) quiet = now;
+    seek = null; return;
+  }
+  const s = seek = { app, label: dec(label), found: false };
+  const found = (x, now) => { s.found = true; tell(`bt found ${x.d.id} ${enc(x.d.name || '') || '-'} ${x.apps[app].sure || '-'} ${+(now || x.apps[app].key === key)}`); };
+  s.go = async () => { const x = await pick(app, like(f), list(more), { key, sure }); card('scan'); if (seek && seek.app === app) found(x, seek === s); };
+  for (const x of bd.values()) if (x.apps[app]) found(x);
+  // whoever has said no is not asked again by an app that begins anew all the time
+  if (quiet && now - quiet < 10000) { quiet = now; return; }
+  quiet = 0; card('scan', fill(`[[{0} is looking for Bluetooth devices.]]`, s.label), s.go, () => { quiet = Date.now(); tell('bt stop'); });
+};
+S.bt.off = () => { clearTimeout(stay); seek = null; quiet = 0; for (const k of [...cards.keys()]) card(k); };
+const none = e => { if (e.name !== 'NotFoundError' && !/not allowed to access any/.test(e.message)) throw e; return []; }, CC = '00002902-0000-1000-8000-00805f9b34fb';
+// handles are numbers in the order of the table, as the device itself has them
+const table = async x => {
+  const h = [null], o = [];
+  for (const s of await x.d.gatt.getPrimaryServices().catch(none)) {
+    o.push(`s${h.push(s) - 1}:${s.uuid}`);
+    for (const c of await s.getCharacteristics().catch(none)) {
+      const p = c.properties; h.push(null);
+      o.push(`c${h.push(c) - 1}:${c.uuid}:${p.broadcast | p.read << 1 | p.writeWithoutResponse << 2 | p.write << 3 | p.notify << 4 | p.indicate << 5 | p.authenticatedSignedWrites << 6}`);
+      const at = h.length - 1; c.oncharacteristicvaluechanged = () => { if (x.held) x.held.push([at, c.value]); else tell(`gatt at ${x.d.id} ${at} ${hex(c.value)}`); };
+      const l = await c.getDescriptors().catch(none);
+      if ((p.notify || p.indicate) && !l.some(d => d.uuid === CC)) l.push(null);
+      for (const d of l) o.push(`d${h.push(d && d.uuid !== CC ? d : { on: c, v: '0000' }) - 1}:${d ? d.uuid : CC}`);
+    }
+  }
+  x.h = h; return o.join(' ');
+};
+const part = async (x, i) => { if (!x.h) await table(x); const o = x.h[i]; if (!o) throw new DOMException('no such handle', 'NotFoundError'); return o; };
+const GATT = {
+  open: async (x, id, direct, name, app, label, more) => {
+    const n = dec(name);
+    // from another day, or from before this page was opened anew
+    if (!x) x = await new Promise((ok, no) => {
+      const all = [n ? [{ name: n }] : null, list(more)];
+      card('open ' + id, fill(n ? `[[{0} wants to connect to {1}, which was chosen earlier. The browser wants you to choose it again.]]` : `[[{0} wants to connect to a Bluetooth device. Choose it here.]]`, dec(label), n), async () => { const x = await pick(app, ...all); card('open ' + id); ok(x); }, () => no(new DOMException('stopped', 'AbortError')));
+      waits.set(id, no);
+    }).finally(() => waits.delete(id));
+    x.want = true;
+    let t;
+    try { await new Promise((ok, no) => { x.stop = no; if (direct === '1') t = setTimeout(() => no(new DOMException('it does not answer', 'NetworkError')), 30000); x.d.gatt.connect().then(() => { if (x.want) ok(); else x.d.gatt.disconnect(); }, no); }); }
+    catch (e) { x.want = false; x.d.gatt.disconnect(); throw e; } finally { clearTimeout(t); x.stop = null; }
+    x.on = true; return `${x.d.id} ${size(x.d)}`;
+  },
+  list: table,
+  read: async (x, id, i) => {
+    const o = await part(x, i);
+    if (o.on) return o.v;
+    // what is read is reported like something that has come by itself: that one is left out
+    x.held = [];
+    let v; try { v = await o.readValue(); } finally { const l = x.held; x.held = null; for (const [at, y] of l) if (y !== v) tell(`gatt at ${id} ${at} ${hex(y)}`); }
+    return hex(v);
+  },
+  write: async (x, id, i, v, answer) => {
+    const o = await part(x, i), b = raw(v);
+    if (o.on) { await (b[0] & 3 ? o.on.startNotifications() : o.on.stopNotifications()); o.v = v; } else if (!o.properties) await o.writeValue(b); else await (answer === '0' ? o.writeValueWithoutResponse(b) : o.writeValueWithResponse(b));
+    return '';
+  },
+};
+const waits = new Map();
+S.gatt = async ([n, cmd, id, ...a]) => {
+  const x = bd.get(id), done = p => p.then(v => tell(`gatt ${n} ok ${v}`), e => tell(`gatt ${n} no ${why(e)} ${enc(e.message || '')}`));
+  // (these two wait for nobody)
+  if (cmd === 'close') { card('open ' + id); if (waits.has(id)) waits.get(id)(new DOMException('no longer', 'AbortError')); if (x) shut(x); return done(Promise.resolve('')); }
+  if (cmd === 'miss') {
+    const [uuid, name, label, more] = a, say = x && !x.free.includes(uuid);
+    if (say) {
+      x.free.push(uuid);
+      const app = Object.keys(x.apps)[0];
+      card('miss ' + id, fill(`[[{0} looks for a service of {1} that the browser has not released: {2}. It releases only those that were named when the device was chosen. Choose it again, and it is among them. Then {0} has to connect again.]]`, dec(label), dec(name), uuid), async () => { await pick(app, x.d.name ? [{ name: x.d.name }] : null, list(more)); card('miss ' + id); x.d.gatt.disconnect(); });
+    }
+    return done(Promise.resolve(+!!say));
+  }
+  if (cmd === 'open' && !x) return done(GATT.open(x, id, ...a));
+  if (!x) return done(Promise.reject(new DOMException('no such device', 'NetworkError')));
+  // one thing after the other, as the browser wants it
+  done(x.q = x.q.catch(() => { }).then(() => GATT[cmd](x, id, ...a)));
+};
+const shut = x => { x.on = x.want = false; x.h = null; card('miss ' + x.d.id); if (x.stop) x.stop(new DOMException('no longer', 'AbortError')); x.d.gatt.disconnect(); };
+S.gatt.off = () => { for (const f of waits.values()) f(new DOMException('no longer', 'AbortError')); for (const x of bd.values()) shut(x); };
 // files that are dropped here go to the device in pieces, each one when the last one is written
 let more;
 const put = async f => {

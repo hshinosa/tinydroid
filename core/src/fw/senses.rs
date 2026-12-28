@@ -5,6 +5,7 @@
 //!   eye <number> <width> <height> <pictures a second> <turn>   a camera is to look: 0 the one at the back, 1 the one in front. Whoever turns such a picture clockwise by `turn` degrees sees it
 //!                                                      upright. "eye off": no longer. The answer: "eye ok <number>", "eye no <why>"
 //!   ear on, ear off                                    the microphone: "ear ok", "ear no <why>"
+//!   bt ..., gatt ...                                   Bluetooth: java/tinydroid/Blue.java
 //! and others for others.
 use crate::video::{Frame, Shot};
 use crate::vm::*;
@@ -97,6 +98,19 @@ pub fn register(n: &mut Nats) {
         th.wake_at = now + 3_000_000;
         Err(Trap::Block(Wait::Sleep))
     });
+    // Bluetooth. A browser releases only services of a device that were named before: those of an app mostly stand in its code
+    n.class("Ltinydroid/Blue;");
+    n.n("named", |vm, _| {
+        let mut l: Vec<String> = vec![];
+        for (k, d) in vm.dexes.iter().enumerate() { if vm.boot_dexes.contains(&(k as u32)) { continue; } for i in 0..d.n_strings {
+            let (s, n) = d.string(i);
+            if n == 36 && s.len() == 36 && s.iter().enumerate().all(|(i, c)| if matches!(i, 8 | 13 | 18 | 23) { *c == b'-' } else { c.is_ascii_hexdigit() }) { l.push(String::from_utf8_lossy(s).to_lowercase()); }
+        } }
+        l.sort(); l.dedup();
+        Ok(vm.str_new(&l.join(",")) as u64)
+    });
+    n.class("Landroid/bluetooth/BluetoothGatt;");
+    n.n("getService(Ljava/util/UUID;)Landroid/bluetooth/BluetoothGattService;", |vm, a| super::codec::ours(vm, a, "Ltinydroid/Blue;"));
 }
 
 #[cfg(test)]

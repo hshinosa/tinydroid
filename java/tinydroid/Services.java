@@ -98,6 +98,8 @@ public final class Services {
             case "file_integrity": return Sys.implement(Small.Whole.class);
             case "slice": return Sys.implement(Small.Slices.class);
             case "device_identifiers": return Sys.implement(Small.Serial.class);
+            case "bluetooth_manager": if (Senses.there()) return Sys.implement(Blue.Manager.class); break;
+            case "companiondevice": return Senses.there() ? Sys.implement(Blue.Pals.class) : null;
             case "account": return Accounts.get();
             case "webviewupdate": return Sys.implement(Web.Update.class);
         }
