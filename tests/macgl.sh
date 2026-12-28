@@ -6,4 +6,6 @@ for c in integrated discrete; do echo "== $c: tinydroid --gl check"; TINYDROID_G
 for t in shared scenes es3 exprs; do echo "== glh $t"; WAY=card ./glh $t 2>&1 | grep -v "error 0$" | cut -c1-300; done
 [ -d "$1" ] || exit 0
 A=$(cd "$1" && pwd); cp tinydroid "$A/Contents/MacOS/tinydroid"; codesign --force -s - "$A"
-for c in cpu gpu; do D=$(mktemp -d); mkdir "$D/p"; cp putaran.apk "$D/"; echo "== the window, --gl $c"; open -W -n "$A" --args --data "$D/d" --shot "$D/p,40000" --gl $c "$D/putaran.apk"; grep -aE "gl:|putaran|frames per second|panick" "$D/d/tinydroid.log" | cut -c1-700; echo "pictures: $D/p"; done
+for c in cpu page gpu; do D=$(mktemp -d); mkdir -p "$D/p" "$D/d/data/system"; cp putaran.apk "$D/"; w=$c; [ $c != page ] || { w=gpu; echo straight=0 > "$D/d/data/system/prefs"; }
+  echo "== the window: $c (cpu: processor; page: card, fetched and sent to the page; gpu: card, straight into the window)"
+  open -W -n "$A" --args --data "$D/d" --shot "$D/p,40000" --gl $w "$D/putaran.apk"; grep -aE "gl:|glass|putaran|frames per second|panick" "$D/d/tinydroid.log" | cut -c1-700; grep -a glass "$D/p/check.txt" "$D/d/window.log"; ls "$D/p"; echo "pictures: $D/p"; done
