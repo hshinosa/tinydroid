@@ -375,7 +375,7 @@ impl Machine {
         crate::fw::sysui::tick(&mut self.vm);
         let s = &self.vm.ext.fw.screen;
         if s.seq == 0 && s.empty != 0 && self.vm.host.now() > s.empty { crate::fw::view::rt_schedule(&mut self.vm); }
-        if self.vm.ext.fw.screen.held && self.vm.host.ready() { self.vm.ext.fw.screen.held = false; crate::fw::view::rt_schedule(&mut self.vm); }
+        if self.vm.ext.fw.screen.held && self.vm.host.ready() { self.vm.ext.fw.screen.held = false; let now = self.vm.host.now(); self.vm.ext.fw.ledger.motion.free(now); crate::fw::view::rt_schedule(&mut self.vm); }
         if std::mem::take(&mut self.vm.ext.fw.trim) && !self.vm.ext.fw.game { self.vm.trim_memory(); }
         crate::fw::web::tick(&mut self.vm);
         let t = self.vm.host.now();

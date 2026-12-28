@@ -313,7 +313,7 @@ pub trait Host {
     fn beat(&mut self, _hz: u32, _game: bool) -> Option<(u64, u64, u64)> { None }
     /// The picture that comes next (`show`) should not be seen before this moment, or things move unevenly. It is nearly always over already.
     fn hold(&mut self, _until: u64) {}
-    /// What there is to say about the way of the last `n` pictures into the window (fw/ledger.rs); 0: count from now on
+    /// What there is to say about the way of the last `n` pictures into the window (fw/ledger.rs); 0: count from now on; the greatest number: all since then
     fn way(&mut self, _n: u32) -> String { String::new() }
     /// The device was turned: from the next picture on it is so big.
     fn turned(&mut self, _w: i32, _h: i32) {}

@@ -73,8 +73,7 @@ impl Host for H {
     fn kept(&mut self, w: i32, h: i32, moving: bool) -> Option<Sheets> { if let View::Window = self.view { os::window::kept(w, h, moving) } else { None } }
     #[cfg(windows)]
     fn there(&mut self, changed: &[IRect]) { if let View::Window = self.view { os::window::there(changed) } }
-    #[cfg(windows)]
-    fn way(&mut self, n: u32) -> String { if let View::Window = self.view { os::window::way(n) } else { String::new() } }
+    fn way(&mut self, _n: u32) -> String { match &self.view { View::Page(w, _) => w.borrow_mut().way(), #[cfg(windows)] View::Window => os::window::way(_n), _ => String::new() } }
     #[cfg(windows)]
     fn beat(&mut self, hz: u32, game: bool) -> Option<(u64, u64, u64)> { if let View::Window = self.view { os::window::beat(self.now(), hz, game) } else { None } }
     #[cfg(windows)]
@@ -566,7 +565,9 @@ fn run(mut o: Opt, raw: Vec<String>) -> Result<(), String> {
                 let mut l = adb.as_ref().map_or(vec![], |a| a.socks());
                 #[cfg(unix)]
                 l.extend(talk.as_ref().and_then(|t| t.sock()));
-                w.borrow().sleep(d.min(if close.is_some() { 20_000_000 } else { 1_000_000_000 }), l);
+                let (d, t) = (d.min(if close.is_some() { 20_000_000 } else { 1_000_000_000 }), std::time::Instant::now());
+                w.borrow().sleep(d, l);
+                w.borrow().woke(d, t.elapsed().as_nanos() as u64);
             }
         }
     }
