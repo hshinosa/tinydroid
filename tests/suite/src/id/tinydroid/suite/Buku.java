@@ -28,7 +28,8 @@ class Buku {
             super.onCreate(b);
             String[] p = getIntent().getStringArrayExtra("p");
             if (b != null) return;
-            if (getIntent().hasExtra("i")) startActivityForResult(getIntent().getParcelableExtra("i"), 9); else if (p != null) requestPermissions(p, 7); else startActivityForResult(getSystemService(RoleManager.class).createRequestRoleIntent(getIntent().getStringExtra("r")), 8);
+            if (getIntent().hasExtra("s")) try { startIntentSenderForResult(getIntent().getParcelableExtra("s"), 9, null, 0, 0, 0); } catch (IntentSender.SendIntentException e) { got.add(e.toString()); }
+            else if (getIntent().hasExtra("i")) startActivityForResult(getIntent().getParcelableExtra("i"), 9); else if (p != null) requestPermissions(p, 7); else startActivityForResult(getSystemService(RoleManager.class).createRequestRoleIntent(getIntent().getStringExtra("r")), 8);
         }
         @Override public void onRequestPermissionsResult(int c, String[] n, int[] g) { got.add(c + Arrays.toString(g)); finish(); }
         @Override protected void onActivityResult(int c, int r, Intent i) { back = i; uri = i == null ? null : i.getData(); got.add(c + " " + r); finish(); }

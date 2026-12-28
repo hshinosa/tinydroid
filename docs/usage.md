@@ -223,6 +223,25 @@ What works: apps find Google Play services in the right version, maps are drawn 
 
 microG runs in the process of the app that needs it, so it adds to its memory, and native code of that app could read what microG has in memory. If that worries you, do not sign in with an account that matters to you.
 
+## Bluetooth
+
+Apps can talk to devices with Bluetooth Low Energy (a heart rate strap, a thermometer, a board that you program) if the page of `--serve` is open in Chrome or Edge and the computer has Bluetooth. On macOS and Windows that works at once; macOS asks whether the browser may use Bluetooth. On Linux Chrome wants the flag `#enable-experimental-web-platform-features`. Safari and Firefox have no Bluetooth for pages.
+
+When an app starts a scan, a panel appears on the page. "Choose a device" opens the browser's own list, and what you choose there is what the app finds. A device that was chosen stays known to this app until the page is closed or loaded again; after that the page asks you to choose it once more when the app wants to connect to it.
+
+The browser sets these limits, and Tinydroid does not get around them:
+
+- One device at a time, after a click. An app never hears about devices that you have not chosen. A scan without a click finds nothing, and one that lasts only a few seconds may end before you have chosen: then the device is found by the next scan.
+- Services have to be named before the choice. The page names those of the Bluetooth standard, those in the filters of the scan, those whose UUID stands as a text in the code of the app, and those that the app has asked for earlier. If an app wants another one, the page says so and lets you choose the device again.
+- Some things no page may use: input devices, security keys, updates without a signature, and serial numbers.
+- Addresses are made up from a name that the browser gives a device. They look like random ones, and are not those that are printed on the device.
+- The strength of the signal is unknown: 127 in a scan, and `readRemoteRssi` fails. What a device advertises is known only as far as the name and the services that it was filtered by.
+- `requestMtu` answers with the size that the browser tells, and with 23 if it tells none, which is what every device takes. Longer values can still be written with an answer, and read.
+- Filters by the data of a service or by an address cannot be handed to the browser; its list is longer then.
+- No bonding by the app: the browser pairs by itself when a device wants it. No signed or reliable writes, no advertising, no GATT server, no L2CAP, and none of the classic kind: a search finds nothing, and sockets fail.
+
+`CompanionDeviceManager` works, too: the list of the browser takes the place of its dialog. In the window of Windows and in the build for the browser there is no Bluetooth.
+
 ## One device per computer
 
 A computer runs one Tinydroid at a time, whichever user starts it, from whichever folder, and whatever the program is called.
@@ -286,7 +305,8 @@ To measure yourself, build Tinydroid and run `python3 tests/memori.py`, or `tool
 - An app has one process. A service that its manifest puts into a second one is not started; if the app binds to it, it runs in the same process.
 - An app can use services, providers and receivers of another installed one that are meant for others. That one is loaded beside it then, and goes away with it. If it fails, it is gone until the app is opened again. It cannot ask for permissions there: open it itself and allow them.
 - Native code only for arm64-v8a.
-- No location, sensors, Bluetooth or telephone.
+- No location, sensors or telephone.
+- Bluetooth is that of the browser that shows the page of `--serve`, and only as a central device for Bluetooth Low Energy. [What that means](#bluetooth)
 - The camera is one of the browser which shows the page of `--serve`; without such a page there is none. An app sees two, one at the back and one in front. Both are whatever camera the browser hands out: a computer with one has the same picture in both, and the browser may ask you first. It has no flash and a fixed focus. Recording video in the camera page does not work, and neither does the camera for native code (`ACameraManager`); an app hears that there is none.
 - The microphone is that of the browser which shows the page of `--serve`; without such a page there is none. Recordings are AAC-LC: an app that asks for AMR in an MP4 or 3GP file gets AAC, and AMR files or Opus do not work.
 - Video: H.264, H.265 and VP9 with 8 bits. AV1 and others only if the app brings a decoder.
