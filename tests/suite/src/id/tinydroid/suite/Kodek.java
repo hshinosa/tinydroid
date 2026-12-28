@@ -1,5 +1,6 @@
 package id.tinydroid.suite;
 
+import android.content.res.AssetFileDescriptor;
 import android.graphics.*;
 import android.media.*;
 import android.media.MediaCodecInfo.CodecCapabilities;
@@ -210,12 +211,41 @@ class Kodek {
             File f = new File(s.getFilesDir(), "cepat.mp4"); MediaRecorder r = new MediaRecorder(); r.setVideoSource(MediaRecorder.VideoSource.SURFACE); r.setOutputFormat(MediaRecorder.OutputFormat.MPEG_4); r.setOutputFile(f); r.setVideoFrameRate(20); r.setCaptureRate(10); r.setVideoSize(W, H); r.setVideoEncoder(MediaRecorder.VideoEncoder.DEFAULT); r.prepare(); Surface p = r.getSurface(); r.start(); for (int n = 0; n < 16; n++) { draw(p, n); Thread.sleep(50); } r.stop(); r.release();
             MediaExtractor e = new MediaExtractor(); e.setDataSource(f.getPath()); e.selectTrack(0); int n = 0; long last = 0; do { n++; last = e.getSampleTime(); } while (e.advance()); e.release(); f.delete(); if (n < 5 || n > 9 || last < 250000 || last > 600000) throw new AssertionError(n + " pictures until " + last);
         });
+        s.test("newer formats beside an encoder", () -> {
+            // HE-AAC, VP9 and AV1, while MediaRecorder is at work and after it: each clip has 30 pictures, half of each one step lighter from one to the next. A decoder hands them to an encoder, and MediaPlayer plays those with ten bits.
+            Rekam.may(s); File f = new File(s.getFilesDir(), "rekam.mp4"), g = new File(s.getFilesDir(), "campur"); MediaRecorder r = new MediaRecorder(); r.setAudioSource(MediaRecorder.AudioSource.MIC); r.setVideoSource(MediaRecorder.VideoSource.SURFACE); r.setOutputFormat(MediaRecorder.OutputFormat.MPEG_4); r.setOutputFile(f); r.setVideoFrameRate(25); r.setVideoSize(W, H); r.setVideoEncoder(MediaRecorder.VideoEncoder.H264); r.setAudioEncoder(MediaRecorder.AudioEncoder.AAC); r.prepare(); Surface p = r.getSurface(); r.start(); draw(p, 0);
+            int[] clips = { R.raw.vp9_gambar, R.raw.vp9_sepuluh, R.raw.av1_gambar, R.raw.av1_sepuluh }; Film m = null;
+            for (int k = 0; k < clips.length; k++) {
+                int off = k == 3 ? 1 : 0; /* it has noise, and only one sample is looked at */
+                if (k == 2) { draw(p, 1); Thread.sleep(100); r.stop(); r.release(); List<int[]> l = play(f, W, H); same(l.get(0), 0, -1); same(l.get(l.size() - 1), 1, -1); f.delete(); }
+                String mime = k < 2 ? "video/x-vnd.on2.vp9" : "video/av01"; MediaExtractor e = clip(s, clips[k]); MediaFormat t = e.getTrackFormat(0); eq(t.getString(MediaFormat.KEY_MIME), mime);
+                MediaCodec c = encoder(format(80, 48, CodecCapabilities.COLOR_FormatSurface, 500000, 10, 1)), d = MediaCodec.createDecoderByType(mime); Surface in = c.createInputSurface(); c.start(); d.configure(t, in, null, 0); d.start(); m = new Film(); MediaCodec.BufferInfo b = new MediaCodec.BufferInfo(); boolean more = true, last = false;
+                for (long till = System.nanoTime() + 10_000_000_000L; !last && System.nanoTime() < till; m.take(c, 0)) {
+                    int i = more ? d.dequeueInputBuffer(1000) : -1; if (i >= 0) { int n = e.readSampleData(d.getInputBuffer(i), 0); more = n >= 0; d.queueInputBuffer(i, 0, Math.max(n, 0), Math.max(e.getSampleTime(), 0), more ? 0 : MediaCodec.BUFFER_FLAG_END_OF_STREAM); e.advance(); }
+                    i = d.dequeueOutputBuffer(b, 1000); if (i < 0) continue; last = (b.flags & MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0; d.releaseOutputBuffer(i, b.size > 0);
+                }
+                eq(last, true); c.signalEndOfInputStream(); for (int i = 0; !m.take(c, 100); i++) eq(i < 50, true); d.release(); c.release(); in.release(); e.release();
+                List<int[]> l = m.look(); eq(l.size(), 30); for (int i = 0; i < 30; i++) { eq(l.get(i)[0], i * 100000); Suara.near(step(l.get(i)), i, off); }
+                if (k % 2 == 1) try (AssetFileDescriptor a = s.getResources().openRawResourceFd(clips[k])) { l = play(q -> q.setDataSource(a.getFileDescriptor(), a.getStartOffset(), a.getLength()), 48, 80); rising(l, off); } // (it lies on its side)
+            }
+            // sound of HE-AAC beside pictures of the encoder, and VP9 with ten bits: written into another file as they are
+            MediaExtractor e = clip(s, R.raw.aac_tinggi_mp4); MediaMuxer x = new MediaMuxer(g.getPath(), MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4); int a = x.addTrack(m.f), b = x.addTrack(e.getTrackFormat(0)); x.start(); for (int n = 0; n < m.d.size(); n++) x.writeSampleData(a, ByteBuffer.wrap(m.d.get(n)), m.i.get(n)); copy(e, x, b); x.release();
+            int[] about = new int[3]; byte[] pcm = Rekam.decode(g, 2, about); eq(about[0] + " " + about[1], "22050 1"); Suara.near(Suara.loud(pcm, 0, 440, 44100), 10790, 300); Suara.near(Suara.loud(pcm, 1, 5263, 44100), 660, 130); rising(play(g, 80, 48), 1);
+            e = clip(s, R.raw.vp9_sepuluh); x = new MediaMuxer(g.getPath(), MediaMuxer.OutputFormat.MUXER_OUTPUT_WEBM); b = x.addTrack(e.getTrackFormat(0)); x.start(); copy(e, x, b); x.release(); rising(play(g, 80, 48), 0); g.delete();
+        });
     }
+    static MediaExtractor clip(Suite s, int id) throws Exception { MediaExtractor e = new MediaExtractor(); try (AssetFileDescriptor a = s.getResources().openRawResourceFd(id)) { e.setDataSource(a.getFileDescriptor(), a.getStartOffset(), a.getLength()); } e.selectTrack(0); return e; }
+    static void copy(MediaExtractor e, MediaMuxer x, int track) { ByteBuffer d = ByteBuffer.allocate(1 << 16); MediaCodec.BufferInfo b = new MediaCodec.BufferInfo(); while ((b.size = e.readSampleData(d, 0)) >= 0) { b.presentationTimeUs = e.getSampleTime(); b.flags = e.getSampleFlags(); x.writeSampleData(track, d, b); e.advance(); } x.stop(); e.release(); }
+    /** Which picture of such a clip it is: how light the lighter half is */
+    static int step(int[] q) { int m = 0; for (int k = 1; k < 5; k++) m = Math.max(m, q[k] >> 8 & 255); return Math.round(m / 8.15f); }
+    static void rising(List<int[]> l, int off) { eq(l.size() >= 15, true); Suara.near(step(l.get(0)), 0, 1); Suara.near(step(l.get(l.size() - 1)), 29, off); for (int i = 1; i < l.size(); i++) eq(step(l.get(i)) >= step(l.get(i - 1)) - 2 * off, true); }
+    interface From { void open(MediaPlayer p) throws Exception; }
     /** What MediaPlayer shows of it */
-    static List<int[]> play(File f, int w, int h) throws Exception {
+    static List<int[]> play(File f, int w, int h) throws Exception { return play(p -> p.setDataSource(f.getPath()), w, h); }
+    static List<int[]> play(From f, int w, int h) throws Exception {
         ImageReader r = ImageReader.newInstance(w, h, ImageFormat.PRIVATE, 3, android.hardware.HardwareBuffer.USAGE_GPU_SAMPLED_IMAGE); HandlerThread t = new HandlerThread("film"); t.start(); Semaphore over = new Semaphore(0); String[] bad = { null }; List<int[]> l = new ArrayList<>();
         r.setOnImageAvailableListener(x -> { try (Image i = x.acquireNextImage()) { if (i != null) synchronized (l) { l.add(quarters(i, 0)); } } }, new Handler(t.getLooper()));
-        MediaPlayer p = new MediaPlayer(); p.setDataSource(f.getPath()); p.setSurface(r.getSurface()); p.setOnCompletionListener(x -> over.release()); p.setOnErrorListener((x, a, b) -> { bad[0] = a + " " + b; over.release(); return true; }); p.prepare(); eq(p.getVideoWidth() + "x" + p.getVideoHeight(), w + "x" + h); p.start();
+        MediaPlayer p = new MediaPlayer(); f.open(p); p.setSurface(r.getSurface()); p.setOnCompletionListener(x -> over.release()); p.setOnErrorListener((x, a, b) -> { bad[0] = a + " " + b; over.release(); return true; }); p.prepare(); eq(p.getVideoWidth() + "x" + p.getVideoHeight(), w + "x" + h); p.start();
         // (completion is told on the main thread, or on this one if it has a looper)
         eq(over.tryAcquire(10, TimeUnit.SECONDS), true); eq(bad[0], null); p.release(); Thread.sleep(100); t.quitSafely(); t.join(); r.close(); return l;
     }

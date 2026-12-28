@@ -30,4 +30,6 @@ t al_sbr_ps_04_new.mp4 95 2
 t al_sbr_ps_06_new.mp4 95 2
 # the same sound, announced in every way there is
 for f in File2.mp4 File4.mp4 sbr_bc-ps_i.mp4 sbr_bic-ps_i.3gp sbr_i-ps_i.mp4 sbr_i-ps_i.aac; do t CT_DecoderCheck/$f 85 2 CT_DecoderCheck/aacPlusv2.wav; done
+# File1.aac does not sound like that wav (23.7 dB), in ffmpeg just as little: the packets themselves are different ones. File1_fixed.aac, which came later, is sbr_i-ps_i.aac. So this one is compared with ffmpeg.
+t CT_DecoderCheck/File1.aac 95 2
 rm -rf $D; echo "$ok alike, $bad different"; [ $bad = 0 ]

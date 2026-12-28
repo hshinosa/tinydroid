@@ -16,7 +16,6 @@ struct Tables { books: Vec<Codes>, steps: Codes, pow: Vec<f32>, /* long and shor
 fn tables() -> &'static Tables {
     static T: OnceLock<Tables> = OnceLock::new();
     T.get_or_init(|| {
-        let sine = |n: usize| (0..n).map(|i| ((i as f64 + 0.5) * std::f64::consts::PI / (2 * n) as f64).sin() as f32).collect();
         let kbd = |n: usize, a: f64| {
             let bessel = |x: f64| { let (mut s, mut t, mut k) = (1., 1., 1.); while t > s * 1e-14 { t *= (x / 2. / k) * (x / 2. / k); s += t; k += 1.; } s };
             let w: Vec<f64> = (0..=n).map(|i| bessel(std::f64::consts::PI * a * (1. - (2. * i as f64 / n as f64 - 1.).powi(2)).max(0.).sqrt())).collect();

@@ -1,4 +1,4 @@
-//! Tables of ISO/IEC 14496-3 for AAC: the codes of its books, and where the bands of the spectrum begin. A code is the number with its length in the five lowest bits.
+//! Tables of ISO/IEC 14496-3 for AAC, for the encoder and the decoder: the codes of its books, and where the bands of the spectrum begin. A code is the number with its length in the five lowest bits.
 /// For each book: how many values a code stands for, how many steps there are for each of them, whether the signs are in the code; the codes
 pub struct Book { pub n: usize, pub base: usize, pub signed: bool, pub code: &'static [u32] }
 /// Number 0 is for nothing but zeros.
@@ -19,6 +19,8 @@ const S8: [u16; 16] = [0, 4, 8, 12, 16, 20, 24, 28, 36, 44, 52, 60, 72, 88, 108,
 const S16: [u16; 16] = [0, 4, 8, 12, 16, 20, 24, 28, 32, 40, 48, 60, 72, 88, 108, 128];
 const S24: [u16; 16] = [0, 4, 8, 12, 16, 20, 24, 28, 36, 44, 52, 64, 76, 92, 108, 128];
 const S64: [u16; 13] = [0, 4, 8, 12, 16, 20, 24, 32, 40, 48, 64, 92, 128];
+/// The rising half of a window of 2n samples
+pub fn sine(n: usize) -> Vec<f32> { (0..n).map(|i| ((i as f64 + 0.5) * std::f64::consts::PI / (2 * n) as f64).sin() as f32).collect() }
 pub const RATES: [u32; 13] = [96000, 88200, 64000, 48000, 44100, 32000, 24000, 22050, 16000, 12000, 11025, 8000, 7350];
 /// The bands of a long window and of a short one, for number `i` of RATES
 pub fn bands(i: usize) -> (&'static [u16], &'static [u16]) { match i { 0 | 1 => (&L96, &S64), 2 => (&L64, &S64), 3 | 4 => (&L48, &S48), 5 => (&L32, &S48), 6 | 7 => (&L24, &S24), 8..=10 => (&L16, &S16), _ => (&L8, &S8) } }
