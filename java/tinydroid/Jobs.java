@@ -116,7 +116,8 @@ public abstract class Jobs extends IJobScheduler.Stub {
         Job j = new Job();
         j.i = i; j.pkg = Pm.me();
         long t = now();
-        j.from = t + (i.isPeriodic() ? i.getIntervalMillis() - i.getFlexMillis() : i.hasEarlyConstraint() ? i.getMinLatencyMillis() : 0);
+        // (one more: `t` may have begun almost a millisecond ago, and a job never starts too early)
+        j.from = t + (i.isPeriodic() ? i.getIntervalMillis() - i.getFlexMillis() : i.hasEarlyConstraint() && i.getMinLatencyMillis() > 0 ? i.getMinLatencyMillis() + 1 : 0);
         j.until = !i.isPeriodic() && i.hasLateConstraint() ? t + i.getMaxExecutionDelayMillis() : Long.MAX_VALUE;
         if (w != null) { w.setWorkId(++ids); j.work.add(w); }
         l.add(j);
