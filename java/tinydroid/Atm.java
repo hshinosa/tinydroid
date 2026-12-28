@@ -34,6 +34,9 @@ public abstract class Atm extends IActivityTaskManager.Stub {
         Bundle options; Act waits;
     }
     /** It changes behind the lock of this object, but whoever starts or asks something may walk through it at any time: he sees it as it was when he began. */
+    /** Pages of guests have come or gone */
+    private String guests = "";
+    private void guests() { StringBuilder s = new StringBuilder(); if (Pm.get().app != null) for (Act a : stack) if (!a.info.packageName.equals("android") && !a.info.packageName.equals(Pm.get().app.packageName) && !Store.ours(a.info.name)) s.append(a.info.packageName).append(' ').append(a.info.applicationInfo.sourceDir).append('\n'); if (!guests.contentEquals(s)) Sys.pages(guests = s.toString()); }
     final java.util.concurrent.CopyOnWriteArrayList<Act> stack = new java.util.concurrent.CopyOnWriteArrayList<>();
     Act resumed, pausing;
 
@@ -50,6 +53,7 @@ public abstract class Atm extends IActivityTaskManager.Stub {
     synchronized ActivityInfo info(IBinder t) { Act a = of(t); return a == null ? null : a.info; }
     /** Place in the stack; windows of nobody go in front. */
     int level(IBinder t) { int i = 0; for (Act a : stack) { if (a.token == t) return i; i++; } return Integer.MAX_VALUE; }
+    private static boolean same(Act a, ActivityInfo b) { return a.info.name.equals(b.name) && a.info.packageName.equals(b.packageName); }
     private Act of(IBinder t) { for (Act a : stack) if (a.token == t) return a; return null; }
     Act top() { Act t = null; for (Act a : stack) if (!a.finishing) t = a; return t; }
     private ArrayList<ClientTransaction> held;
@@ -275,7 +279,7 @@ public abstract class Atm extends IActivityTaskManager.Stub {
         return r;
     }
     private static Intent intent(Parcel p) { Intent i = Intent.CREATOR.createFromParcel(p); i.replaceExtras(bundle(p)); return i; }
-    private static final int FORMAT = 0x4d33;
+    private static final int FORMAT = 0x4d34;
     // how often the app has started itself again within a minute; its process was ended by an activity in another one; it has crashed
     private int again;
     private long since;
@@ -316,7 +320,7 @@ public abstract class Atm extends IActivityTaskManager.Stub {
         try {
             p.writeLong(System.currentTimeMillis()); p.writeInt(FORMAT); p.writeInt(Pm.get().app.mVersionCode); p.writeInt(again); p.writeLong(since); p.writeInt(l.size());
             for (Act a : l) {
-                p.writeString(a.info.name); put(p, a.intent); p.writeInt(a.to == null ? -1 : l.indexOf(a.to)); p.writeInt(a.req); p.writeString(a.who);
+                p.writeString(a.info.packageName); p.writeString(a.info.name); put(p, a.intent); p.writeInt(a.to == null ? -1 : l.indexOf(a.to)); p.writeInt(a.req); p.writeString(a.who);
                 // state that holds live objects cannot be written; the activity starts afresh then
                 put(p, a.icicle);
             }
@@ -337,7 +341,9 @@ public abstract class Atm extends IActivityTaskManager.Stub {
             ArrayList<Act> l = new ArrayList<>();
             for (int n = p.readInt(); n > 0; n--) {
                 Act a = new Act();
-                a.info = Pm.get().getActivityInfo(new ComponentName(Pm.get().app.packageName, p.readString()), 0x80, 0);
+                String pkg = p.readString();
+                PackageParser.Package of = pkg.equals("android") ? null : Pm.get().load(pkg);
+                a.info = of == null && !pkg.equals("android") ? null : Pm.get().getActivityInfo(new ComponentName(pkg, p.readString()), 0x80, 0);
                 a.intent = intent(p);
                 int to = p.readInt();
                 a.req = p.readInt(); a.who = p.readString();
@@ -350,6 +356,7 @@ public abstract class Atm extends IActivityTaskManager.Stub {
             }
             if (l.isEmpty()) return false;
             stack.addAll(l);
+            guests();
             returning = true;
             next();
             return true;
@@ -396,13 +403,17 @@ public abstract class Atm extends IActivityTaskManager.Stub {
     /** Any thread may start an activity, and several may do so at the same time. Finding out which one is meant takes long; the stack changes behind the lock of this object. */
     int start(Intent i, String type, IBinder to, int req, String who, Bundle wish) {
         Log.d("ActivityTaskManager", "START u0 " + i + (req >= 0 ? " for result " + req : ""));
+        boolean aside = Pm.get().app != null && !Pm.me().equals(Pm.get().app.packageName);
         if (Ask.PERMS.equals(i.getAction()) && i.getComponent() == null) {
-            if (of(to) == null || Ask.open(i.getStringArrayExtra(Ask.NAMES)).isEmpty()) { permissions(i, of(to), req, who); return 0; }
+            // (a guest is given nothing here: its questions come when it is the app that is open)
+            if (of(to) == null || aside || Ask.open(i.getStringArrayExtra(Ask.NAMES)).isEmpty()) { permissions(i, of(to), req, who); return 0; }
             return start(new Intent(i).setPackage(null).setComponent(new ComponentName("android", "tinydroid.Ask")), null, to, req, who == null ? "@android:requestPermissions:" : who, wish);
         }
         // as on a phone: whoever says that it uses the camera itself may not have others use it before it was allowed to
-        if (MediaStore.ACTION_IMAGE_CAPTURE.equals(i.getAction()) && Senses.there() && Pm.get().app.requestedPermissions.contains("android.permission.CAMERA") && Pm.get().perm("android.permission.CAMERA", Pm.get().app.packageName) != 0)
-            throw new SecurityException("Permission Denial: starting " + i + " from " + Pm.get().app.packageName + " with revoked permission android.permission.CAMERA");
+        if (MediaStore.ACTION_IMAGE_CAPTURE.equals(i.getAction()) && Senses.there()) {
+            String n = Pm.me(); android.content.pm.PackageParser.Package p = Pm.get().pkg(n);
+            if (p != null && p.requestedPermissions.contains("android.permission.CAMERA") && Pm.get().perm("android.permission.CAMERA", n) != 0) throw new SecurityException("Permission Denial: starting " + i + " from " + n + " with revoked permission android.permission.CAMERA");
+        }
         // the page has another name here, so the intent says what it is about
         if (i.getComponent() != null && Vpn.ASK.equals(i.getComponent().getClassName())) return start(new Intent(Vpn.ASK).setComponent(new ComponentName("android", "tinydroid.Ask")), null, to, req, who, wish);
         if (i.getComponent() != null && Ask.RECORD.equals(i.getComponent().getClassName())) return start(new Intent(Ask.RECORD).setComponent(new ComponentName("android", "tinydroid.Ask")), null, to, req, who, wish);
@@ -415,6 +426,15 @@ public abstract class Atm extends IActivityTaskManager.Stub {
         if (r != null && r.activityInfo.name.equals(Pm.WHICH)) return start(Share.which(i, type), null, to, req, who, wish);
         if (r == null && i.getComponent() != null) r = Pm.get().someone(i, type, 0);
         if (r != null && (r.activityInfo.name.equals(Pm.WEB) || r.activityInfo.name.equals(Pm.PAGE))) r = null;
+        if (aside && r != null && r.activityInfo.name.equals("tinydroid.Ask") && !i.hasExtra(android.accounts.AccountManager.KEY_ACCOUNTS)) { Act a = of(to); if (req >= 0 && a != null) result(a, req, 0, null, who); return 0; }
+        if (r != null && beside(r.activityInfo, i, to, req)) {
+            ActivityInfo a = Pm.get().getActivityInfo(new ComponentName(r.activityInfo.packageName, r.activityInfo.name), 0x80, 0);
+            String from = Pm.me();
+            if (a == null || Guest.call(a.packageName) == null) { Act b = of(to); if (req >= 0 && b != null) result(b, req, 0, null, who); return req >= 0 ? 0 : -91; }
+            if (!a.packageName.equals(from) && !Pm.get().may(from, a.permission, a.packageName)) throw new SecurityException("Permission Denial: starting " + i + " from " + from + " requires " + a.permission);
+            if (!from.equals(a.packageName)) { Am.allow(i, a.packageName); i = Far.copy(i); }
+            return push(i, a, to, req, who, scene(wish));
+        }
         if (r == null || !r.activityInfo.packageName.equals(Pm.get().app.packageName)) {
             // somebody else's: that app takes over, this one is put away
             String n = i.getComponent() != null ? i.getComponent().getPackageName() : i.getPackage();
@@ -428,6 +448,19 @@ public abstract class Atm extends IActivityTaskManager.Stub {
         if (r == null) { Log.i("tinydroid", "nobody handles " + i); if (req >= 0) { Act a = of(to); if (a != null) result(a, req, 0, null, who); } return -91; /* START_INTENT_NOT_RESOLVED */ }
         return push(i, r.activityInfo, to, req, who, scene(wish));
     }
+    /**
+     * A page of another app that comes among those of this one, as it does on a phone if nobody says that it is to have a task of its own: when somebody waits for its answer (to choose something, to sign in), and
+     * when a guest opens a page of its own. All others open their app.
+     */
+    private boolean beside(ActivityInfo a, Intent i, IBinder to, int req) {
+        if (a.packageName.equals(Pm.get().app.packageName) || a.packageName.equals("android") || Store.ours(a.name) || Pm.get().home()) return false;
+        return a.packageName.equals(Pm.me()) || req >= 0 && of(to) != null && (i.getFlags() & Intent.FLAG_ACTIVITY_NEW_TASK) == 0;
+    }
+    /** A guest has fallen: its pages go, and who waits for one of them hears that nothing came of it. */
+    synchronized void gone(String pkg) {
+        for (Act a : new ArrayList<>(stack)) if (a.info.packageName.equals(pkg) && !a.finishing) { a.finishing = true; if (a.to != null) result(a.to, a.req, 0, null, a.who); if (a != resumed) destroy(a); }
+        next();
+    }
     private synchronized int push(Intent i, ActivityInfo info, IBinder to, int req, String who, Bundle options) {
         away = false;
         Act t = top();
@@ -438,11 +471,11 @@ public abstract class Atm extends IActivityTaskManager.Stub {
         boolean anew = (f & (Intent.FLAG_ACTIVITY_CLEAR_TASK | Intent.FLAG_ACTIVITY_NEW_TASK)) == (Intent.FLAG_ACTIVITY_CLEAR_TASK | Intent.FLAG_ACTIVITY_NEW_TASK);
         boolean single = info.launchMode != ActivityInfo.LAUNCH_MULTIPLE || (f & Intent.FLAG_ACTIVITY_SINGLE_TOP) != 0;
         Act old = null;
-        if (!anew && (f & Intent.FLAG_ACTIVITY_REORDER_TO_FRONT) != 0 && (f & Intent.FLAG_ACTIVITY_CLEAR_TOP) == 0) for (Act a : stack) if (!a.finishing && a.info.name.equals(info.name)) old = a;
+        if (!anew && (f & Intent.FLAG_ACTIVITY_REORDER_TO_FRONT) != 0 && (f & Intent.FLAG_ACTIVITY_CLEAR_TOP) == 0) for (Act a : stack) if (!a.finishing && same(a, info)) old = a;
         if (old != null) { stack.remove(old); stack.add(old); Wm.get().restack(); single = true; t = old; }
         if (anew) { }
-        else if (t != null && single && t.info.name.equals(info.name)) old = t;
-        else if ((f & Intent.FLAG_ACTIVITY_CLEAR_TOP) != 0 || info.launchMode >= ActivityInfo.LAUNCH_SINGLE_TASK) for (Act a : stack) if (!a.finishing && a.info.name.equals(info.name)) old = a;
+        else if (t != null && single && same(t, info)) old = t;
+        else if ((f & Intent.FLAG_ACTIVITY_CLEAR_TOP) != 0 || info.launchMode >= ActivityInfo.LAUNCH_SINGLE_TASK) for (Act a : stack) if (!a.finishing && same(a, info)) old = a;
         if (old != null) {
             for (int k = stack.size() - 1; stack.get(k) != old; k--) { Act a = stack.get(k); if (!a.finishing) { a.finishing = true; if (a != resumed) destroy(a); } }
             if (!single && info.launchMode == ActivityInfo.LAUNCH_MULTIPLE && (f & Intent.FLAG_ACTIVITY_SINGLE_TOP) == 0) { old.finishing = true; if (old != resumed) destroy(old); }
@@ -461,6 +494,7 @@ public abstract class Atm extends IActivityTaskManager.Stub {
         if (req >= 0) { a.to = of(to); a.req = req; a.who = who; }
         if ((f & Intent.FLAG_ACTIVITY_FORWARD_RESULT) != 0) { Act s = of(to); if (s != null) { a.to = s.to; a.req = s.req; a.who = s.who; s.to = null; } }
         stack.add(a);
+        guests();
         next();
         return 0;
     }
@@ -492,9 +526,11 @@ public abstract class Atm extends IActivityTaskManager.Stub {
     private void permissions(Intent i, Act a, int req, String who) {
         // what the device has nothing of is refused; what is about the owner's own things is asked (Ask)
         String[] n = i.getStringArrayExtra(Ask.NAMES);
-        if (a != null) result(a, req, -1, Ask.answer(n), who == null ? "@android:requestPermissions:" : who);
+        if (a != null) result(a, req, -1, Ask.answer(n, a.info.packageName), who == null ? "@android:requestPermissions:" : who);
     }
     private synchronized void result(Act a, int req, int code, Intent data, String who) {
+        // whoever gets it may look at what is handed over with it
+        if (data != null && !a.info.packageName.equals(Pm.me())) { Am.allow(data, a.info.packageName); data = Far.copy(data); }
         ResultInfo r = new ResultInfo(who, req, code, data);
         if (a.state == RESUMED || a.state == PAUSED || a.state == STOPPED) { ClientTransaction t = tx(a); t.addCallback(ActivityResultItem.obtain(new ArrayList<>(Arrays.asList(r)))); send(t); }
         else { if (a.results == null) a.results = new ArrayList<>(); a.results.add(r); }
@@ -571,7 +607,7 @@ public abstract class Atm extends IActivityTaskManager.Stub {
         return true;
     }
     private void destroy(Act a) {
-        if (a.state == NEW) { stack.remove(a); return; }
+        if (a.state == NEW) { stack.remove(a); guests(); return; }
         ClientTransaction x = tx(a);
         x.setLifecycleStateRequest(DestroyActivityItem.obtain(true, 0));
         send(x);
@@ -631,7 +667,7 @@ public abstract class Atm extends IActivityTaskManager.Stub {
         } catch (Throwable e) { return false; } finally { if (ta != null) ta.recycle(); }
     }
     public synchronized void activityStopped(IBinder t, Bundle b, PersistableBundle p, CharSequence d) { Act a = of(t); if (a != null) a.icicle = b; if (leaving != null && pausing == a) { pausing = null; next(); } }
-    public synchronized void activityDestroyed(IBinder t) { Act a = of(t); if (a != null) stack.remove(a); }
+    public synchronized void activityDestroyed(IBinder t) { Act a = of(t); if (a != null) { stack.remove(a); guests(); } }
     public synchronized boolean finishActivity(IBinder t, int code, Intent data, int task) {
         Act a = of(t);
         if (a == null || a.finishing) return a != null;
@@ -670,8 +706,8 @@ public abstract class Atm extends IActivityTaskManager.Stub {
     public String getPackageForToken(IBinder t) { Act a = of(t); return a == null ? null : a.info.packageName; }
     public ComponentName getCallingActivity(IBinder t) { Act a = of(t); return a == null || a.to == null ? null : new ComponentName(a.to.info.packageName, a.to.info.name); }
     public String getCallingPackage(IBinder t) { Act a = of(t); return a == null || a.to == null ? null : a.to.info.packageName; }
-    public String getLaunchedFromPackage(IBinder t) { return Pm.get().app.packageName; }
-    public int getLaunchedFromUid(IBinder t) { return Pm.UID; }
+    public String getLaunchedFromPackage(IBinder t) { Act a = of(t); return a == null || a.to == null ? Pm.get().app.packageName : a.to.info.packageName; }
+    public int getLaunchedFromUid(IBinder t) { return Pm.uid(getLaunchedFromPackage(t)); }
     public int getTaskForActivity(IBinder t, boolean root) { Act a = of(t); return a == null || root && level(t) > root() ? -1 : 1; }
     /** The root is the lowest one that stays: an activity that only showed a picture and ends does not count, nor one that does not want to be it. */
     private int root() {

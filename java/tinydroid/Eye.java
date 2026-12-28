@@ -48,18 +48,19 @@ final class Eye {
     long ns; int up;
     private Eye(int id, String app, Runnable gone) { this.id = id; this.app = app; this.gone = gone; }
 
-    /** 0: the app may use the camera, 1: it has no permission, 2: somebody has forbidden it to this app (appops) */
-    static int may(String app) {
+    /** May whoever is asking use the camera? 0: yes, 1: it has no permission, 2: somebody has forbidden it (appops). Which package that is does not come from what it says: another one may live beside the app. */
+    static int may() {
         if (android.os.Binder.getCallingUid() == 1000) return 0;
+        String app = Pm.me();
         if (Pm.get().perm("android.permission.CAMERA", app) != 0) return 1;
         return Ops.get().checkOperation(AppOpsManager.OP_CAMERA, Ops.uid(app), app) == AppOpsManager.MODE_ALLOWED ? 0 : 2;
     }
     /** @param gone somebody else has opened one, and this one is of no use any more */
-    static Eye open(int id, String app, Runnable gone) {
-        Eye e = new Eye(id, android.os.Binder.getCallingUid() == 1000 ? null : app, gone), old;
+    static Eye open(int id, Runnable gone) {
+        Eye e = new Eye(id, android.os.Binder.getCallingUid() == 1000 ? null : Pm.me(), gone), old;
         synchronized (Eye.class) { old = now; now = e; }
         if (old != null) { old.close(); old.gone.run(); }
-        if (e.app != null) Ops.get().startOperation(null, AppOpsManager.OP_CAMERA, Ops.uid(app), app, null, true, false, null, false);
+        if (e.app != null) Ops.get().startOperation(null, AppOpsManager.OP_CAMERA, Ops.uid(e.app), e.app, null, true, false, null, false);
         Lens.changed(id, false);
         return e;
     }

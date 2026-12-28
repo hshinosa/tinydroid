@@ -178,7 +178,7 @@ public final class Store {
     // ---- screens of the system, which run in the process of the app ----
     static boolean ours(String cls) { return cls.startsWith("tinydroid."); }
     /** Those that can be asked for by name */
-    private static final List<String> SCREENS = Arrays.asList("tinydroid.Pick", "tinydroid.Downloads", "tinydroid.Paper", "tinydroid.Share", "tinydroid.Allow", "tinydroid.Ask", "tinydroid.Crop", "tinydroid.Whom", "tinydroid.Install", "tinydroid.Snap", Tempat.PAGE);
+    private static final List<String> SCREENS = Arrays.asList("tinydroid.Pick", "tinydroid.Downloads", "tinydroid.Paper", "tinydroid.Share", "tinydroid.Allow", "tinydroid.Ask", "tinydroid.Crop", "tinydroid.Voice", "tinydroid.Whom", "tinydroid.Install", "tinydroid.Snap", Tempat.PAGE);
     static ActivityInfo screen(String cls) {
         ActivityInfo a = new ActivityInfo();
         ApplicationInfo p = a.applicationInfo = new ApplicationInfo();
@@ -205,6 +205,7 @@ public final class Store {
         switch (a) {
             case Crop.ACTION: return "tinydroid.Crop";
             case android.provider.MediaStore.ACTION_IMAGE_CAPTURE: case android.provider.MediaStore.ACTION_IMAGE_CAPTURE_SECURE: case android.provider.MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA: case android.provider.MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA_SECURE: return Senses.there() ? "tinydroid.Snap" : null;
+            case android.provider.MediaStore.Audio.Media.RECORD_SOUND_ACTION: return Senses.there() ? "tinydroid.Voice" : null;
             case android.app.DownloadManager.ACTION_VIEW_DOWNLOADS: return "tinydroid.Downloads";
             case Intent.ACTION_GET_CONTENT: case Intent.ACTION_OPEN_DOCUMENT: case Intent.ACTION_CREATE_DOCUMENT: case Intent.ACTION_OPEN_DOCUMENT_TREE: case "android.provider.action.PICK_IMAGES": return "tinydroid.Pick";
             case Intent.ACTION_PICK: { Uri u = i.getData(); return u != null && MEDIA.equals(u.getAuthority()) || t != null && (t.startsWith("image/") || t.startsWith("video/") || t.startsWith("audio/")) ? "tinydroid.Pick" : null; }

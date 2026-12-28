@@ -1,5 +1,8 @@
 //! Sound files: what is in them comes out as 16-bit samples, a piece at a time. The file is read where
 //! it is, so a long piece of music takes no more memory than a short one.
+mod aactab;
+pub mod aac;
+pub mod adts;
 pub mod flac;
 pub mod mp3;
 mod mp3tab;
@@ -42,7 +45,7 @@ pub fn open(s: &mut dyn Src, len: u64) -> Option<Box<dyn Decoder>> {
         b"RIFF" | b"RF64" if &h[8..] == b"WAVE" => wav::Wav::open(s, len).map(|d| Box::new(d) as Box<dyn Decoder>),
         b"fLaC" => flac::Flac::open(s, len).map(|d| Box::new(d) as Box<dyn Decoder>),
         b"OggS" => vorbis::Vorbis::open(s, len).map(|d| Box::new(d) as Box<dyn Decoder>).or_else(|| opus::Opus::open(s, len).map(|d| Box::new(d) as Box<dyn Decoder>)),
-        _ => mp3::Mp3::open(s, len).map(|d| Box::new(d) as Box<dyn Decoder>),
+        _ => adts::Adts::open(s, len).map(|d| Box::new(d) as Box<dyn Decoder>).or_else(|| mp3::Mp3::open(s, len).map(|d| Box::new(d) as Box<dyn Decoder>)),
     }
 }
 

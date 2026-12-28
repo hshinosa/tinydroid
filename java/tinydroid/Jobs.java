@@ -21,7 +21,7 @@ public abstract class Jobs extends IJobScheduler.Stub {
     /** No job begins at once on a phone: apps hand over several pieces of work one after the other, and all of them belong to one round. */
     private static final int SOON = 30;
     static final class Job {
-        JobInfo i; long from, until; int fails;
+        JobInfo i; long from, until; int fails; /* who wants it */ String pkg = Pm.name(Pm.UID);
         final ArrayList<JobWorkItem> work = new ArrayList<>(), given = new ArrayList<>();
         /** while it runs */
         Run run;
@@ -95,7 +95,7 @@ public abstract class Jobs extends IJobScheduler.Stub {
         ArrayList<Job> k = new ArrayList<>(), l;
         synchronized (me) { l = new ArrayList<>(me.l); }
         // what holds something alive ends with this process, and so does work that was handed over piece by piece
-        for (Job j : l) if (j.i.getClipData() == null && j.i.getTransientExtras().isEmpty() && j.i.getTriggerContentUris() == null && j.work.isEmpty() && j.given.isEmpty()) k.add(j);
+        for (Job j : l) if (j.pkg.equals(Pm.name(Pm.UID)) && j.i.getClipData() == null && j.i.getTransientExtras().isEmpty() && j.i.getTriggerContentUris() == null && j.work.isEmpty() && j.given.isEmpty()) k.add(j);
         if (k.isEmpty()) { f.delete(); return; }
         Parcel p = Parcel.obtain();
         p.writeInt(Pm.get().app.mVersionCode); p.writeInt(k.size());
@@ -104,17 +104,17 @@ public abstract class Jobs extends IJobScheduler.Stub {
         p.recycle();
     }
 
-    private Job find(int id) { for (Job j : l) if (j.i.getId() == id) return j; return null; }
+    private Job find(int id) { String me = Pm.me(); for (Job j : l) if (j.i.getId() == id && j.pkg.equals(me)) return j; return null; }
     private synchronized int put(JobInfo i, JobWorkItem w) {
         ComponentName n = i.getService();
         android.content.pm.ServiceInfo s = Pm.get().getServiceInfo(n, 0, 0);
-        if (s == null) throw new IllegalArgumentException("No such service " + n);
+        if (s == null || !s.packageName.equals(Pm.me())) throw new IllegalArgumentException("No such service " + n);
         if (!android.Manifest.permission.BIND_JOB_SERVICE.equals(s.permission)) throw new IllegalArgumentException("Scheduled service " + n + " does not require android.permission.BIND_JOB_SERVICE permission");
         Job old = find(i.getId());
         if (w != null && old != null) { synchronized (old) { w.setWorkId(++ids); old.work.add(w); } wake(SOON); return JobScheduler.RESULT_SUCCESS; }
         cancel(i.getId());
         Job j = new Job();
-        j.i = i;
+        j.i = i; j.pkg = Pm.me();
         long t = now();
         j.from = t + (i.isPeriodic() ? i.getIntervalMillis() - i.getFlexMillis() : i.hasEarlyConstraint() ? i.getMinLatencyMillis() : 0);
         j.until = !i.isPeriodic() && i.hasLateConstraint() ? t + i.getMaxExecutionDelayMillis() : Long.MAX_VALUE;
@@ -129,8 +129,8 @@ public abstract class Jobs extends IJobScheduler.Stub {
     public int enqueue(JobInfo i, JobWorkItem w) { return put(i, w); }
     public int scheduleAsPackage(JobInfo i, String pkg, int user, String tag) { return put(i, null); }
     public synchronized void cancel(int id) { Job j = find(id); if (j != null) { l.remove(j); blind(j); if (j.run != null) stop(j.run); } }
-    public synchronized void cancelAll() { for (Job j : new ArrayList<>(l)) cancel(j.i.getId()); }
-    public synchronized ParceledListSlice getAllPendingJobs() { ArrayList<JobInfo> r = new ArrayList<>(); for (Job j : l) r.add(j.i); return new ParceledListSlice<>(r); }
+    public synchronized void cancelAll() { { String me = Pm.me(); for (Job j : new ArrayList<>(l)) if (j.pkg.equals(me)) cancel(j.i.getId()); } }
+    public synchronized ParceledListSlice getAllPendingJobs() { ArrayList<JobInfo> r = new ArrayList<>(); { String me = Pm.me(); for (Job j : l) if (j.pkg.equals(me)) r.add(j.i); } return new ParceledListSlice<>(r); }
     public synchronized JobInfo getPendingJob(int id) { Job j = find(id); return j == null ? null : j.i; }
 
     private final Runnable pump = this::pump;
@@ -148,7 +148,7 @@ public abstract class Jobs extends IJobScheduler.Stub {
             n++;
             j.run = new Run(j);
             Am am = Am.get();
-            if (am.bindIsolatedService(am.app, null, new Intent().setComponent(j.i.getService()), null, j.run, Context.BIND_AUTO_CREATE, null, Pm.get().app.packageName, 0) == 0) { j.run = null; l.remove(j); }
+            if (am.bind(j.i.getService(), null, j.run, Context.BIND_AUTO_CREATE) == 0) { j.run = null; l.remove(j); }
         }
         if (next != Long.MAX_VALUE) wake(Math.min(next, 3600_000));
     }

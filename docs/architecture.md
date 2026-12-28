@@ -18,7 +18,7 @@ This document explains the ideas and says in which files they are. [Building](bu
 | `core/src/fw/` | native side of the framework: `view.rs` screen, `pulse.rs` time of the frames, `input.rs`, `text.rs`, `res.rs`, `audio.rs`, `os.rs` |
 | `core/src/gfx/` | 2D drawing, fonts, picture files |
 | `core/src/gl/` | OpenGL ES: a renderer of our own, and `host.rs` for the graphics card |
-| `core/src/h264/`, `h265/`, `sound/` | decoders for video and sound |
+| `core/src/h264/`, `h265/`, `sound/` | decoders for video and sound, and the encoder for AAC |
 | `core/src/natives/` | native methods of `java.*`: files, ICU, SQLite, sockets, cryptography, heap dumps |
 | `core/src/pack/`, `host/src/cold.rs` | memory compression |
 | `core/src/adb/` | adb, the shell and its commands |
@@ -39,6 +39,24 @@ This document explains the ideas and says in which files they are. [Building](bu
 - A service is made when somebody asks for it. Methods that nobody has written answer with default values; their classes are generated at run time (`Sys.implement`).
 - There is no compositor process and no framebuffer while nothing moves. What has changed is drawn in strips of 128 rows straight into the window.
 - One app is alive at a time. When another one opens, the state of the first is saved as Android saves it before it ends a process, and the process is replaced: `exec` on Linux, a new process on Windows, with `--open <apk> [intent]`. Nothing of the old app can stay in memory.
+
+### Another app beside it
+
+Sometimes an app needs another one: it binds to a service, asks a provider, sends a broadcast to a receiver, or waits for the answer of a page. That one is then loaded into the same process as a guest (`java/tinydroid/Guest.java`), with only what was asked for.
+
+- A guest has its own `LoadedApk`, class loader, `Application`, resources, data folder, permissions and uid (10086 and up), and with the class loader its own static fields. `createPackageContext` with the code of a guest gives the app a third copy of the classes, which runs in the name of the app.
+- Whose code is it that asks? The nearest frame on the stack whose class does not come from the boot class path says so (`who` in `core/src/fw/guests.rs`). `Process.myUid`, `Binder.getCallingUid`, `ActivityThread.currentApplication` and the services go by it. Every `Binder` remembers who has made it. As long as there is no guest, none of this looks at anything.
+- A call to a `Binder` of the other side goes through `Far.java`, as a message does on a phone: `queryLocalInterface` answers null, so everything is written into parcels; the one who is called sees uid and pid of the caller; exceptions come back in the reply; one-way calls arrive later and in their order; calls from the main thread do not arrive on the main thread, and a call back while somebody waits comes to the thread that waits. Intents and results cross over as parcels, too.
+- `Pm` says what is exported, which permission is needed, and which packages an app sees (`<queries>`, `Seek.java`). Rights for single addresses of a provider (`FLAG_GRANT_READ_URI_PERMISSION`) hold as long as the process.
+- If a guest throws and nobody catches it, the guest is gone: its pages close, `onServiceDisconnected` and `binderDied` are called, and the app goes on.
+- Web pages of a guest have cookies and storage of their own. There is one engine at a time, and it starts anew when the other side shows a page.
+- For automation the page of a guest counts as that app: if it is not debuggable, nobody gets in through one that is (`robot.rs`).
+
+What is not separate: the main thread, the memory of native code, native libraries by name and signals, and the way to files. Java code of one side does not reach objects of the other by accident, but native code can read all of the process, and whoever knows the path of a file can open it, as before. A native crash of a guest takes the app with it.
+
+### microG
+
+`Micro.java` is all there is about it. microG asks systems to show other apps the signature that stands in its manifest (`fake-signature`), and only for microG. A package gets that only if it is called `com.google.android.gms` or `com.android.vending`, if it is signed with the key of microG's releases (the SHA-256 of the certificate is in the file) and all of its bytes agree with the signature, and if the user has turned it on. It changes what `PackageInfo` says, and lets all apps see the two packages. Checks among signatures, updates and who has installed an app stay as they are.
 
 ## Java code
 
@@ -298,6 +316,10 @@ Video players often put the planes of a picture into textures and compute the co
 
 Sound files are decoded in `core/src/sound` (MP3, Vorbis, Opus, FLAC, WAV; AAC by Symphonia), a piece at a time. `fw/audio.rs` mixes what all tracks have. OpenSL ES and AAudio are on top of the same mixer (`a64/sound.rs`).
 
+The way back begins at the microphone (`fw/senses.rs`), which has 48 kHz and one channel. `fw/record.rs` keeps for each one who records the samples as he wants them: AudioRecord, and below it OpenSL ES, AAudio and MediaRecorder. The rate changes through a table of sin(x) / x, so that tones which do not fit are left out and do not come back as others. As long as nothing comes, because the browser still asks or because the microphone is mute, there is silence that takes just as long. If the browser says no, `startRecording` fails as if another app had the microphone. Who records now is known to AudioManager (`Mic.java`).
+
+`sound/aac.rs` is the encoder for AAC-LC. A model of hearing says how much noise each band of the spectrum hides; from that follow the scale factors, and what does not fit into the bits of a packet makes the noise of all bands louder. Sudden sounds get short windows. `Encoder.java` is the side of MediaCodec that compresses, with one `Kind` for each format; `Recorder.java` is MediaRecorder, with one `Side` for sound and a place for one for pictures, and writes through `Muxer.java`.
+
 ## Game mode
 
 A game may use as much memory, as many cores and as many frames as it wants. `Setelan.decide` says whether an app is one before any of its code runs. In game mode the keeper of the memory does nothing, the ARM64 translator starts earlier and has all of its space, OpenGL gets as many helpers as there are cores, and the app sees a device with 4 GB of RAM (`game` in `fw/os.rs`). Every app gets a new process, so nothing has to be undone.
@@ -317,7 +339,7 @@ When several activities take an intent equally well, `Pm.resolveIntent` answers 
 - `Jobs.java` runs jobs of `JobScheduler` while their app is open. Unfinished ones are written down and go on when it is opened again. Nothing runs in the background. The same holds for alarms and for `Sync.java`, which wakes the `SyncAdapter` of an app.
 - `Accounts.java` is the account manager. It has the accounts that apps make themselves, in `data/system/app-accounts`. That file is sealed on Windows and hidden from apps (`host/src/vault.rs`).
 - Permissions are asked for once for each group (`Ask.java`). After two refusals nobody asks again; the page of the app in the settings changes them. What is granted is in `data/system/grants`. The camera and the telephone do not exist, so these are refused without a question.
-- The app runs in the same process as the services. Permissions are checked by the providers (`Table.need`); they do not protect files against an app that opens their path itself. Tinydroid is not a sandbox for malware. See "What an app can reach".
+- The app runs in the same process as the services, and so does another app that it uses. Permissions are checked by the providers (`Table.need`); they do not protect files against an app that opens their path itself. Tinydroid is not a sandbox for malware. See "What an app can reach".
 
 ### Notifications, printing, the start of an app
 

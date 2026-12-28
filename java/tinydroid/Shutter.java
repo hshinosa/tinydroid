@@ -31,7 +31,7 @@ final class Shutter implements Runnable {
     private Surface to; private boolean mine;
     private final ArrayDeque<byte[]> bowls = new ArrayDeque<>();
     private final LinkedHashMap<String, String> set = new LinkedHashMap<>();
-    private Shutter(Object me, int id, String pkg) {
+    private Shutter(Object me, int id) {
         this.me = me; this.id = id;
         StringBuilder s = new StringBuilder(), z = new StringBuilder();
         for (Size x : Eye.SIZES) s.append(s.length() == 0 ? "" : ",").append(x);
@@ -48,7 +48,7 @@ final class Shutter implements Runnable {
             "max-num-detected-faces-hw", "0", "max-num-detected-faces-sw", "0",
         };
         for (int i = 0; i < l.length; i += 2) set.put(l[i], l[i + 1]);
-        eye = Eye.open(id, pkg, () -> { synchronized (this) { open = false; notifyAll(); } post(ERROR, EVICTED, null); });
+        eye = Eye.open(id, () -> { synchronized (this) { open = false; notifyAll(); } post(ERROR, EVICTED, null); });
     }
     private static Method post;
     private void post(int what, int arg, Object o) {
@@ -63,8 +63,8 @@ final class Shutter implements Runnable {
     static void about(int id, Camera.CameraInfo i) { i.facing = id == Eye.FRONT ? Camera.CameraInfo.CAMERA_FACING_FRONT : Camera.CameraInfo.CAMERA_FACING_BACK; i.orientation = Eye.sits(id); i.canDisableShutterSound = true; }
     static int native_setup(Camera c, Object weak, int id, int hal, String pkg) {
         if (id < 0 || id >= getNumberOfCameras()) return -19 /* ENODEV */;
-        if (Eye.may(pkg) != 0) return -13 /* EACCES */;
-        Shutter s = new Shutter(weak, id, pkg);
+        if (Eye.may() != 0) return -13 /* EACCES */;
+        Shutter s = new Shutter(weak, id);
         all.put(c, s);
         new Thread(s, "Camera" + id).start();
         return 0;
@@ -89,7 +89,7 @@ final class Shutter implements Runnable {
     // ---- for a film: the same pictures once more, as the camera sees them; the file says how they are turned ----
     private Surface film; private int filmW, filmH, filmFps;
     static void show(Object c, Surface to, int w, int h, int fps) { Shutter s = of((Camera) c); synchronized (s) { if (!s.preview) s.round++; s.preview = true; s.film = to; s.filmW = w; s.filmH = h; s.filmFps = fps; s.notifyAll(); } }
-    static void leave(Object c, Surface to) { Shutter s = all.get((Camera) c); if (s != null) synchronized (s) { if (s.film == to) s.film = null; } }
+    static void leave(Object c, Surface to) { Shutter s; try { s = of((Camera) c); } catch (RuntimeException e) { /* it is closed already */ return; } synchronized (s) { if (s.film == to) s.film = null; } }
     static void _stopPreview(Camera c) { Shutter s = of(c); synchronized (s) { s.preview = false; s.round++; s.bowls.clear(); } }
     static boolean previewEnabled(Camera c) { Shutter s = of(c); synchronized (s) { return s.preview; } }
     /** @param own the app brings the memory for them; otherwise it says after each one that it wants another */

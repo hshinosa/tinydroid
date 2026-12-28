@@ -173,6 +173,20 @@ Caches of apps stay in memory and are not written to the disk. Everything else i
 
 An app that needs more than its budget of memory gets it. It is only asked to give back caches, as on a phone that is short of memory.
 
+## microG
+
+[microG](https://microg.org) is an open replacement for a part of Google's Play services. It is not included, and nothing of Google's is. This fork only recognises it if you install it yourself:
+
+1. Get `com.google.android.gms` and `com.android.vending` from [microG's releases](https://github.com/microg/GmsCore/releases) (the files without `-hw` or `-user` in their names) and install both like any other app.
+2. Open the settings of Tinydroid, and turn on "Stand in for Google Play services" under microG. It is off at first. The line is there only if microG is installed and signed with microG's own key.
+3. Open microG's own settings. "Self-Check" says what works. Let it have the location there if apps shall get theirs through it. Device registration and Cloud Messaging are off until you turn them on, and only then microG speaks to Google's servers for them.
+
+From then on microG may show other apps the signature that it asks for, as its [documentation](https://github.com/microg/GmsCore/wiki/Signature-Spoofing) wants it from a system. Every byte of its files is checked against microG's key first. No other app can do this, whatever it is called.
+
+What works: apps find Google Play services in the right version, maps are drawn (by MapLibre, with maps of microG's providers), and the page to sign in opens. Questions for the location go to microG, which takes it from this device, as far as that has one. What does not: messages could arrive only while the app that wants them is open, checks like Play Integrity and SafetyNet are not passed, and there is no store, no purchase and no licence.
+
+microG runs in the process of the app that needs it, so it adds to its memory, and native code of that app could read what microG has in memory. If that worries you, do not sign in with an account that matters to you.
+
 ## One device per computer
 
 A computer runs one Tinydroid at a time, whichever user starts it, from whichever folder, and whatever the program is called.
@@ -190,7 +204,7 @@ To run the tests of an app on many devices at the same time, use the official em
 
 These limits are part of the source code as well. [CONTRIBUTING.md](../CONTRIBUTING.md#what-is-not-accepted) says what that means for changes.
 
-**No Google services.** Google Play Services and the Play Store belong to Google and are not included. Nothing pretends to be them either: an app that asks hears that the package is not there, as on every phone without Google. Many apps get along with that. Those that need Google to sign in, to receive push messages, for maps or for purchases do not, or only partly. A link to the Play Store shows a page that says so and offers F-Droid or your browser.
+**No Google services.** Google Play Services and the Play Store belong to Google and are not included. Nothing of Tinydroid pretends to be them either: an app that asks hears that the package is not there, as on every phone without Google. You can install [microG](#microg) yourself, which stands in for some of them. Many apps get along with that. Without microG, those that need Google to sign in, to receive push messages, for maps or for purchases do not, or only partly. A link to the Play Store shows a page that says so and offers F-Droid or your browser.
 
 **No automation of released apps.** A person at the window can do anything. A program can tap, type, and read the views of an app only while the app is debuggable, which is what Android Studio builds while you work on it, and what released apps are not. Our own home screen and settings are open to it as well. This holds for `adb`, for scripts, and for other apps. Pictures of the screen are not covered: `screencap` takes one of any app, as the button of your keyboard does. And what comes in through the window, or through the page of `--serve`, counts as a person; a program that moves the mouse cannot be told from one. Automating the apps of others is what bots do, and Tinydroid shall not be a tool for that. If you test your own app, use its debug build.
 
@@ -234,8 +248,10 @@ To measure yourself, build Tinydroid and run `python3 tests/memori.py`, or `tool
 
 - One app at a time. Nothing goes on in the background: jobs and alarms run while their app is open. So does what it notifies about: a dot beside the clock says that there is something, and pulling at the status bar shows it.
 - An app has one process. A service that its manifest puts into a second one is not started; if the app binds to it, it runs in the same process.
+- An app can use services, providers and receivers of another installed one that are meant for others. That one is loaded beside it then, and goes away with it. If it fails, it is gone until the app is opened again. It cannot ask for permissions there: open it itself and allow them.
 - Native code only for arm64-v8a.
-- No camera, microphone, location, sensors, Bluetooth or telephone.
+- No camera, location, sensors, Bluetooth or telephone.
+- The microphone is that of the browser which shows the page of `--serve`; without such a page there is none. Recordings are AAC-LC: an app that asks for AMR in an MP4 or 3GP file gets AAC, and AMR files or Opus do not work.
 - Video: H.264, H.265 and VP9 with 8 bits. AV1 and others only if the app brings a decoder.
 - Sound: AAC, MP3, Ogg Vorbis, Opus, FLAC and WAV. HE-AAC plays without its high frequencies.
 - Without a graphics card OpenGL ES 1.1 to 3.0 is drawn by the processor. That is fine for 2D games and too slow for heavy 3D games.

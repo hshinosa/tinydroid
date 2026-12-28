@@ -40,11 +40,11 @@ public abstract class Lens extends ICameraService.Stub {
     public void setTorchMode(String id, boolean on, IBinder b) { throw bad("Camera \"" + id + "\" does not have a flash unit"); }
     public CameraMetadataNative getCameraCharacteristics(String id) { return new CameraMetadataNative(about(id(id))); }
     public ICameraDeviceUser connectDevice(ICameraDeviceCallbacks to, String id, String pkg, String feature, int uid) {
-        int n = id(id), no = Eye.may(pkg);
+        int n = id(id), no = Eye.may();
         if (no == 1) throw new ServiceSpecificException(ERROR_PERMISSION_DENIED, "Caller \"" + pkg + "\" (PID " + android.os.Process.myPid() + ", UID " + Binder.getCallingUid() + ") cannot open camera \"" + id + "\" without camera permission");
         if (no == 2) throw new ServiceSpecificException(ERROR_DISABLED, "Camera \"" + id + "\" disabled by policy");
         Device d = Sys.implement(Device.class);
-        d.begin(to, n, pkg);
+        d.begin(to, n);
         return d;
     }
 
@@ -132,10 +132,10 @@ public abstract class Lens extends ICameraService.Stub {
         /** Somebody waits until nothing is left to do: whoever has no picture yet gets none if the camera is still closed, as when the browser asks whether we may use it. */
         private int hurry;
 
-        void begin(ICameraDeviceCallbacks to, int id, String pkg) {
+        void begin(ICameraDeviceCallbacks to, int id) {
             this.to = to; this.id = id;
             HandlerThread t = new HandlerThread("CameraCallbacks"); t.start(); mail = new Handler(t.getLooper());
-            eye = Eye.open(id, pkg, () -> fail(ICameraDeviceCallbacks.ERROR_CAMERA_DISCONNECTED));
+            eye = Eye.open(id, () -> fail(ICameraDeviceCallbacks.ERROR_CAMERA_DISCONNECTED));
             new Thread(this, "Camera" + id).start();
         }
         private void tell(Tell t) { if (!shut) mail.post(() -> { try { t.now(to); } catch (RemoteException | RuntimeException e) { Log.w("Lens", "camera " + id, e); } }); }
