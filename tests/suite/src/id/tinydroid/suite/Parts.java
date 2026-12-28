@@ -104,7 +104,10 @@ class Parts {
             s.test("a terminal", () -> { for (int k = 0; k < 2; k++) eq(terminal(), 17); });
         }
         s.test("programs without a linker", () -> {
-            for (int type = 2; type <= 3; type++) { File f = new File(s.getFilesDir(), "sendiri" + type); java.nio.file.Files.write(f.toPath(), alone(type)); eq(f.setExecutable(true), true); Process p = new ProcessBuilder(f.getPath()).start(); eq(new BufferedReader(new InputStreamReader(p.getInputStream())).readLine(), "ok"); eq(p.waitFor(), 5); }
+            for (int type = 2; type <= 3; type++) { File f = new File(s.getFilesDir(), "sendiri" + type); java.nio.file.Files.write(f.toPath(), alone(type)); eq(f.setExecutable(true), true); Process p = new ProcessBuilder(f.getPath()).start();
+                // (macOS has no room for the one that says where it lies, and Tinydroid says so)
+                if (type == 2 && p.waitFor() == 126) { eq(new BufferedReader(new InputStreamReader(p.getErrorStream())).readLine().endsWith(": Exec format error"), true); continue; }
+                eq(new BufferedReader(new InputStreamReader(p.getInputStream())).readLine(), "ok"); eq(p.waitFor(), 5); }
         });
         s.test("resources made at run time", () -> {
             Context c = s.createConfigurationContext(new Configuration()); int was = c.getColor(R.color.uji_warna);
