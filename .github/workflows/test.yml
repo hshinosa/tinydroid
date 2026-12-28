@@ -35,9 +35,10 @@ jobs:
       - run: bash tools/dev/java.sh
       - run: cargo build --profile quick -p tinydroid
       - run: cargo test --profile quick -p tinydroid-core --lib
-      - run: bash tests/semua.sh
+      # (Ubuntu lets the Chrome of the package have its sandbox, and not the Chromium that lies beside it, which then ends at once)
+      - run: TINYDROID_BROWSER=/usr/bin/google-chrome-stable bash tests/semua.sh
       - if: failure()
-        run: tail -n 60 target/tes/*.log
+        run: tail -n 60 target/tes/*.log /tmp/web.log
 
   windows:
     if: ${{ !github.event.repository.private }}

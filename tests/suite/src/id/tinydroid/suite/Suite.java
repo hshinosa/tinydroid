@@ -475,9 +475,12 @@ public class Suite extends Activity {
             // the one of this computer, if it says anything: an answer to this question or an error, once, and nothing after somebody has lost interest
             android.net.DnsResolver r = android.net.DnsResolver.getInstance(); List<Object> got = Collections.synchronizedList(new ArrayList<>()); android.os.CancellationSignal no = new android.os.CancellationSignal();
             r.rawQuery(null, q, android.net.DnsResolver.FLAG_NO_RETRY, getMainExecutor(), no, new android.net.DnsResolver.Callback<byte[]>() { public void onAnswer(byte[] a, int c) { got.add(a); got.add(c); } public void onError(android.net.DnsResolver.DnsException e) { got.add(e); } });
-            r.query(null, "localhost", android.net.DnsResolver.FLAG_EMPTY, getMainExecutor(), no, new android.net.DnsResolver.Callback<List<InetAddress>>() { public void onAnswer(List<InetAddress> a, int c) { got.add(a); } public void onError(android.net.DnsResolver.DnsException e) { got.add(e); } });
+            // (not on the main thread: before it tells an answer, Android looks which address is the best one with a socket, which nobody may do there)
+            ExecutorService x = Executors.newSingleThreadExecutor();
+            r.query(null, "localhost", android.net.DnsResolver.FLAG_EMPTY, x, no, new android.net.DnsResolver.Callback<List<InetAddress>>() { public void onAnswer(List<InetAddress> a, int c) { got.add(a); } public void onError(android.net.DnsResolver.DnsException e) { got.add(e); } });
             for (int i = 0; i < 60 && got.size() < 3; i++) Thread.sleep(50); no.cancel(); int n = got.size(); Thread.sleep(100); eq(got.size(), n);
             for (Object o : got) if (o instanceof byte[]) { byte[] a = (byte[]) o; eq(a[0] + a[1], 16); eq(a[2] < 0, true); eq(got.contains(a[3] & 15), true); } else if (o instanceof Exception) eq(((Exception) o).getCause() instanceof android.system.ErrnoException || ((android.net.DnsResolver.DnsException) o).code == android.net.DnsResolver.ERROR_PARSE, true);
+            x.shutdown();
             android.util.Log.i("Suite", "the name server: " + got);
         });
         test("channels with several buffers at once", () -> {
