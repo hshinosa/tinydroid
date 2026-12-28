@@ -57,9 +57,16 @@ pub fn hard(vm: &Vm, o: Ref) -> Option<&'static Rc<Hard>> { let h = if o == 0 { 
 fn hb(h: i64) -> &'static Rc<Hard> { unsafe { &*(h as usize as *const Rc<Hard>) } }
 fn java(vm: &mut Vm, h: Rc<Hard>) -> NRes { let c = vm.boot("Landroid/hardware/HardwareBuffer;"); let t = vm.t(); vm.ensure_init(t, c)?; let h = crate::handle(h); mk(vm, c, "(J)V", &[h as u32, (h >> 32) as u32]) }
 
-/// What waits for an ImageReader. `out`: how many the app has; `weak`: the reader for its events; `seen`: when it was here last
-pub struct Line { pub fmt: i32, max: u32, usage: u64, out: u32, q: VecDeque<(Rc<Bmp>, i64)>, pub weak: u32, seen: u64 }
+/// What waits for an ImageReader, or for an encoder. `out`: how many the app has; `weak`: the reader for its events; `waits`: the thread of the encoder if it has nothing to do; `seen`: when
+/// one of them was here last
+pub struct Line { pub fmt: i32, max: u32, usage: u64, out: u32, q: VecDeque<(Rc<Bmp>, i64)>, pub weak: u32, pub waits: u32, /* the encoder has to look at something else */ stir: bool, seen: u64 }
 impl Line {
+    pub fn to_encoder(now: u64) -> Line { Line { fmt: PRIVATE, max: 2, usage: 0, out: 0, q: VecDeque::new(), weak: 0, waits: 0, stir: false, seen: now } }
+    pub fn next(&mut self, now: u64) -> Option<(Rc<Bmp>, i64)> { self.seen = now; self.waits = 0; self.q.pop_front() }
+    pub fn stir(&mut self) -> u32 { self.stir = true; self.waits }
+    /// True if somebody has called `stir`. Otherwise this thread wants to know when there is a picture.
+    pub fn stirred(&mut self, me: u32) -> bool { if std::mem::take(&mut self.stir) { return true; } self.waits = me; false }
+    pub fn forget(&mut self) { self.q.clear(); self.waits = 0; }
     fn room(&self) -> usize { self.max.clamp(1, 3) as usize + 1 }
     /// Whoever fills it waits for whoever empties it, as long as somebody still comes to do that.
     pub fn full(&self, now: u64) -> bool { self.q.len() >= self.room() && now < self.seen + 500_000_000 }
@@ -109,7 +116,7 @@ pub fn register(n: &mut Nats) {
     n.n("nativeInit", |vm, a| {
         // this, weak self, width, height, format, how many the app can have at a time, usage
         let (weak, seen, mut s) = (vm.global(a.r(1)), vm.host.now(), Surf::aside(vm, "ImageReader", a.i(2), a.i(3)));
-        s.line = Some(Box::new(Line { fmt: a.i(4), max: a.u(5), usage: a.j(6) as u64, out: 0, q: VecDeque::new(), weak, seen }));
+        s.line = Some(Box::new(Line { fmt: a.i(4), max: a.u(5), usage: a.j(6) as u64, out: 0, q: VecDeque::new(), weak, waits: 0, stir: false, seen }));
         let h = crate::handle(Rc::new(RefCell::new(s)));
         vm.set_field(a.r(0), "mNativeContext", h);
         Ok(0)

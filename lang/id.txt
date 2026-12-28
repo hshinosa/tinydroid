@@ -685,11 +685,11 @@ Permintaan sambungan
 {0} wants to set up a VPN connection that allows it to monitor network traffic. Only accept if you trust the source.
 {0} ingin menyiapkan sambungan VPN yang memungkinkannya memantau traffic jaringan. Terima hanya jika Anda memercayai sumber.
 
-Can't record the screen
-Tidak bisa merekam layar
+{0} will start capturing everything that is shown on your screen.
+{0} akan mulai merekam semua yang ditampilkan di layar Anda.
 
-{0} wants to record or share the screen. This device can't do that yet.
-{0} ingin merekam atau membagikan layar. Perangkat ini belum bisa melakukannya.
+Start now
+Mulai sekarang
 
 # ---- What an app asks for ----
 
@@ -827,9 +827,6 @@ Tidak ada telepon di sini
 This device has no camera
 Tidak ada kamera di sini
 
-This device can't record videos yet
-Perangkat ini belum bisa merekam video
-
 The browser doesn't lend its camera to Tinydroid
 Browser tidak meminjamkan kameranya ke Tinydroid
 
@@ -847,6 +844,15 @@ Ulangi
 
 Use this photo
 Pakai foto ini
+
+Record a video
+Rekam video
+
+Use this video
+Pakai video ini
+
+The video can't be saved
+Video tidak bisa disimpan
 
 Saved: {0}
 Tersimpan: {0}

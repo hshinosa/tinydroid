@@ -70,6 +70,33 @@ static void *pictures(void *x) {
     OK(got == 10); for (int k = 0; k < 200 && !heard; k++) usleep(5000);
     OK(heard); AMediaCodec_delete(c); AMediaExtractor_delete(e); AImageReader_delete(r); return 0;
 }
+// The encoder: a bar that goes to the right, drawn into its surface by hand, and then the same in buffers
+typedef struct { int w, h, line, format; void *bits; u32 more[6]; } view;
+static void *encode(void *x) {
+    void *m = dlopen("libandroid.so", 2); OK(m); F(int, ANativeWindow_lock, void *, view *, void *); F(int, ANativeWindow_unlockAndPost, void *); F(void, ANativeWindow_release, void *); F(int, ANativeWindow_setBuffersGeometry, void *, int, int, int); m = dlopen("libmediandk.so", 2); OK(m);
+    F(void *, AMediaFormat_new, void); F(void, AMediaFormat_setInt32, void *, const char *, int); F(void, AMediaFormat_setString, void *, const char *, const char *); F(_Bool, AMediaFormat_getBuffer, void *, const char *, void **, unsigned long *); F(int, AMediaFormat_delete, void *);
+    F(void *, AMediaCodec_createEncoderByType, const char *); F(int, AMediaCodec_configure, void *, void *, void *, void *, u32); F(int, AMediaCodec_createInputSurface, void *, void **); F(int, AMediaCodec_signalEndOfInputStream, void *); F(int, AMediaCodec_setParameters, void *, void *); F(int, AMediaCodec_start, void *); F(int, AMediaCodec_stop, void *); F(int, AMediaCodec_delete, void *);
+    F(i64, AMediaCodec_dequeueInputBuffer, void *, i64); F(u8 *, AMediaCodec_getInputBuffer, void *, unsigned long, unsigned long *); F(int, AMediaCodec_queueInputBuffer, void *, unsigned long, i64, unsigned long, unsigned long, u32); F(i64, AMediaCodec_dequeueOutputBuffer, void *, info *, i64); F(u8 *, AMediaCodec_getOutputBuffer, void *, unsigned long, unsigned long *); F(int, AMediaCodec_releaseOutputBuffer, void *, unsigned long, _Bool); F(void *, AMediaCodec_getOutputFormat, void *);
+    for (int kind = 0; kind < 2; kind++) {
+        void *f = AMediaFormat_new(), *c = AMediaCodec_createEncoderByType("video/avc"), *w = 0; OK(c); AMediaFormat_setString(f, "mime", "video/avc"); AMediaFormat_setInt32(f, "width", 160); AMediaFormat_setInt32(f, "height", 96); AMediaFormat_setInt32(f, "bitrate", 400000); AMediaFormat_setInt32(f, "frame-rate", 30); AMediaFormat_setInt32(f, "i-frame-interval", 10);
+        OK(AMediaCodec_configure(c, f, 0, 0, 1) != 0); AMediaFormat_setInt32(f, "color-format", kind ? 21 : 0x7f000789); OK(AMediaCodec_configure(c, f, 0, 0, 1) == 0); AMediaFormat_delete(f);
+        if (!kind) { OK(AMediaCodec_createInputSurface(c, &w) == 0 && w); OK(ANativeWindow_setBuffersGeometry(w, 0, 0, 1) == 0); } OK(AMediaCodec_start(c) == 0);
+        int put = 0, got = 0, keys = 0, end = 0, setup = 0; i64 before = -1;
+        for (int k = 0; k < 4000 && !end; k++) {
+            if (!kind && put == got && put < 8) { view v; OK(ANativeWindow_lock(w, &v, 0) == 0 && v.w == 160 && v.h == 96); for (int y = 0; y < 96; y++) for (int i = 0; i < 160; i++) ((u32 *)v.bits)[y * v.line + i] = i / 20 == put ? 0xffffffff : 0xff800000; OK(ANativeWindow_unlockAndPost(w) == 0); if (++put == 8) OK(AMediaCodec_signalEndOfInputStream(c) == 0); }
+            if (kind && put <= 8) { i64 i = AMediaCodec_dequeueInputBuffer(c, 1000); if (i >= 0) { unsigned long n = 0; u8 *b = AMediaCodec_getInputBuffer(c, i, &n); OK(b && n >= 160 * 96 * 3 / 2); if (put < 8) for (int k = 0; k < 160 * 96 * 3 / 2; k++) b[k] = k >= 160 * 96 ? 128 : k % 160 / 20 == put ? 235 : 40;
+                OK(AMediaCodec_queueInputBuffer(c, i, 0, put < 8 ? 160 * 96 * 3 / 2 : 0, put * 33000, put < 8 ? 0 : 4) == 0); put++; } }
+            info o; i64 i = AMediaCodec_dequeueOutputBuffer(c, &o, 1000);
+            if (i == -2) { void *p = 0; unsigned long n = 0; f = AMediaCodec_getOutputFormat(c); OK(AMediaFormat_getBuffer(f, "csd-0", &p, &n) && n > 8 && (((u8 *)p)[4] & 31) == 7); AMediaFormat_delete(f); setup++; }
+            if (i < 0) continue;
+            if (o.size > 0 && !(o.flags & 2)) { unsigned long n; u8 *b = AMediaCodec_getOutputBuffer(c, i, &n); OK(b && setup == 1 && !b[0] && !b[1]); OK(o.us > before && (!kind || o.us == got * 33000)); before = o.us; keys += o.flags & 1; got++; if (got == 4) { f = AMediaFormat_new(); AMediaFormat_setInt32(f, "request-sync", 0); OK(AMediaCodec_setParameters(c, f) == 0); AMediaFormat_delete(f); } }
+            end = o.flags & 4; OK(AMediaCodec_releaseOutputBuffer(c, i, 0) == 0);
+        }
+        OK(end && got == 8); OK(kind ? keys >= 1 : keys == 2); OK(AMediaCodec_stop(c) == 0); OK(AMediaCodec_delete(c) == 0); if (w) ANativeWindow_release(w);
+    }
+    return 0;
+}
 /** 0, or the line that is wrong */
+int Java_id_tinydroid_suite_Kodek_ndk(void **env, void *cls) { long t; void *r = (void *)1; if (pthread_create(&t, 0, encode, 0)) return -1; pthread_join(t, &r); return (int)(long)r; }
 int Java_id_tinydroid_suite_Suara_ndk(void **env, void *cls, int fd, i64 off, i64 len) { in.fd = fd; in.off = off; in.len = len; long t; void *r = (void *)1; if (pthread_create(&t, 0, work, 0)) return -1; pthread_join(t, &r); return (int)(long)r; }
 int Java_id_tinydroid_suite_Suara_gambarNdk(void **env, void *cls, int fd, i64 off, i64 len) { in.fd = fd; in.off = off; in.len = len; long t; void *r = (void *)1; if (pthread_create(&t, 0, pictures, 0)) return -1; pthread_join(t, &r); return (int)(long)r; }

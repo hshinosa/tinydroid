@@ -2,17 +2,17 @@
 use super::pixels::*;
 use super::*;
 
-const BX: [usize; 16] = [0, 1, 0, 1, 2, 3, 2, 3, 0, 1, 0, 1, 2, 3, 2, 3];
-const BY: [usize; 16] = [0, 0, 1, 1, 0, 0, 1, 1, 2, 2, 3, 3, 2, 2, 3, 3];
+pub(super) const BX: [usize; 16] = [0, 1, 0, 1, 2, 3, 2, 3, 0, 1, 0, 1, 2, 3, 2, 3];
+pub(super) const BY: [usize; 16] = [0, 0, 1, 1, 0, 0, 1, 1, 2, 2, 3, 3, 2, 2, 3, 3];
 /// Decoding order of the 4x4 blocks, by row and column.
-const ORDER: [u8; 16] = [0, 1, 4, 5, 2, 3, 6, 7, 8, 9, 12, 13, 10, 11, 14, 15];
+pub(super) const ORDER: [u8; 16] = [0, 1, 4, 5, 2, 3, 6, 7, 8, 9, 12, 13, 10, 11, 14, 15];
 /// Which lists the partitions of B macroblock types 1 to 21 use: bit 0 list 0, bit 1 list 1.
 const B_USE: [(u8, u8); 21] = [(1, 1), (2, 2), (3, 3), (1, 1), (1, 1), (2, 2), (2, 2), (1, 2), (1, 2), (2, 1), (2, 1), (1, 3), (1, 3), (2, 3), (2, 3), (3, 1), (3, 1), (3, 2), (3, 2), (3, 3), (3, 3)];
 /// Lists and shape (0 8x8, 1 8x4, 2 4x8, 3 4x4) of B sub-macroblock types.
 const B_SUB: [(u8, u8); 13] = [(0, 0), (1, 0), (2, 0), (3, 0), (1, 1), (1, 2), (2, 1), (2, 2), (3, 1), (3, 2), (1, 3), (2, 3), (3, 3)];
 
 /// `i` and `u`: what is known about this macroblock and the one above it is there in `Pic::info`.
-struct Mb { m: usize, i: usize, u: usize, x: usize, y: usize, a: bool, b: bool, c: bool, d: bool, nz: [[u8; 5]; 5], nc: [[[u8; 3]; 3]; 2] }
+pub(super) struct Mb { pub m: usize, pub i: usize, pub u: usize, pub x: usize, pub y: usize, pub a: bool, pub b: bool, pub c: bool, pub d: bool, pub nz: [[u8; 5]; 5], pub nc: [[[u8; 3]; 3]; 2] }
 /// What the residual of the macroblock looks like.
 #[derive(Default, Clone, Copy)]
 struct Res { cbp: u32, t8: bool, i16: bool, intra: bool }
@@ -45,7 +45,7 @@ fn one<const C: bool>(p: &mut Pic, s: &mut Slice, co: &mut [i32; 384]) -> Option
             k.sl = s.num; k.nz = [0; 24]; k.cbp = 0; k.cpm = 0; k.ipm = [2; 8]; k.qp = s.qp as u8; k.mvd = [[[0; 2]; 8]; 2];
             if s.kind == 0 {
                 k.ty = SKIP; k.dir = 0; k.grain = 0;
-                let v = skip_vector(p, s, &mb);
+                let v = skip_vector(p, &mb);
                 set(p, &mb, 0, 0, 0, 4, 4, 0, s.rid[0][0], v);
                 set(p, &mb, 1, 0, 0, 4, 4, -1, 255, [0; 2]);
                 inter(p, s, &mb, 0, 0, 4, 4);
@@ -71,7 +71,7 @@ fn one<const C: bool>(p: &mut Pic, s: &mut Slice, co: &mut [i32; 384]) -> Option
         s.dqp = false;
         return next::<C>(p, s, false);
     }
-    borders(p, s, &mut mb, t >= 100);
+    borders(p, &mut mb);
     let mut r = Res { intra: t >= 100, ..Default::default() };
     if t >= 100 {
         // which neighbours may be predicted from
@@ -159,7 +159,7 @@ fn one<const C: bool>(p: &mut Pic, s: &mut Slice, co: &mut [i32; 384]) -> Option
     next::<C>(p, s, false)
 }
 /// The row above is smoothed already, but prediction wants its last line as it was: exchange the piece that it looks at.
-fn swap_top(p: &mut Pic, x: usize, y: usize) {
+pub(super) fn swap_top(p: &mut Pic, x: usize, y: usize) {
     if y == 0 { return; }
     for c in 0..3 {
         let (o, st) = p.f.plane(c);
@@ -187,8 +187,7 @@ fn cabac_type(s: &mut Slice, mb: &Mb, ta: u8, tb: u8) -> usize {
     }
 }
 /// Coefficient counts around the macroblock.
-fn borders(p: &Pic, s: &Slice, mb: &mut Mb, intra: bool) {
-    let _ = (s, intra);
+pub(super) fn borders(p: &Pic, mb: &mut Mb) {
     if mb.b { let z = &p.info[mb.u].nz; for i in 0..4 { mb.nz[0][i + 1] = z[12 + i]; } for c in 0..2 { for i in 0..2 { mb.nc[c][0][i + 1] = z[16 + c * 4 + 2 + i]; } } }
     if mb.a { let z = &p.info[mb.i - 1].nz; for i in 0..4 { mb.nz[i + 1][0] = z[i * 4 + 3]; } for c in 0..2 { for i in 0..2 { mb.nc[c][i + 1][0] = z[16 + c * 4 + i * 2 + 1]; } } }
 }
@@ -296,15 +295,15 @@ fn residual<const C: bool>(p: &mut Pic, s: &mut Slice, mb: &mut Mb, r: &mut Res,
 // ---- motion ----
 /// Set reference and vector of an area given in 4x4 blocks.
 #[inline(always)]
-fn set(p: &mut Pic, mb: &Mb, l: usize, bx: usize, by: usize, w: usize, h: usize, r: i8, id: u8, v: [i16; 2]) {
+pub(super) fn set(p: &mut Pic, mb: &Mb, l: usize, bx: usize, by: usize, w: usize, h: usize, r: i8, id: u8, v: [i16; 2]) {
     let k = &mut p.info[mb.i];
     for y in by..by + h { k.mv[l][y * 4 + bx..][..w].fill(v); }
     for y in by / 2..(by + h + 1) / 2 { for x in bx / 2..(bx + w + 1) / 2 { k.rf[l][y * 2 + x] = r; k.rid[l][y * 2 + x] = id; } }
 }
-fn no_motion(p: &mut Pic, mb: &Mb) { let k = &mut p.info[mb.i]; k.mv = [[[0; 2]; 16]; 2]; k.rf = [[-1; 4]; 2]; k.rid = [[255; 4]; 2]; }
+pub(super) fn no_motion(p: &mut Pic, mb: &Mb) { let k = &mut p.info[mb.i]; k.mv = [[[0; 2]; 16]; 2]; k.rf = [[-1; 4]; 2]; k.rid = [[255; 4]; 2]; }
 /// Reference index and vector next to the macroblock or in it; -2 if there is none.
 #[inline(always)]
-fn near(p: &Pic, mb: &Mb, l: usize, x: isize, y: isize, order: u8) -> (i8, [i16; 2]) {
+pub(super) fn near(p: &Pic, mb: &Mb, l: usize, x: isize, y: isize, order: u8) -> (i8, [i16; 2]) {
     let (ok, i) = if y < 0 { if x < 0 { (mb.d, mb.u.wrapping_sub(1)) } else if x < 4 { (mb.b, mb.u) } else { (mb.c, mb.u + 1) } } else if x < 0 { (mb.a, mb.i.wrapping_sub(1)) } else { (x < 4 && ORDER[(y * 4 + x) as usize] < order, mb.i) };
     if !ok { return (-2, [0; 2]); }
     let k = &p.info[i];
@@ -313,7 +312,7 @@ fn near(p: &Pic, mb: &Mb, l: usize, x: isize, y: isize, order: u8) -> (i8, [i16;
 }
 fn mid(a: i16, b: i16, c: i16) -> i16 { a.max(b).min(a.min(b).max(c)) }
 /// The predicted vector of a partition `w` blocks wide. `shape`: 1 upper, 2 lower half; 3 left, 4 right half.
-fn predict(p: &Pic, mb: &Mb, l: usize, x: usize, y: usize, w: usize, r: i8, shape: u8) -> [i16; 2] {
+pub(super) fn predict(p: &Pic, mb: &Mb, l: usize, x: usize, y: usize, w: usize, r: i8, shape: u8) -> [i16; 2] {
     let (x, y) = (x as isize, y as isize);
     let o = ORDER[(y * 4 + x) as usize];
     let a = near(p, mb, l, x - 1, y, 16);
@@ -324,8 +323,7 @@ fn predict(p: &Pic, mb: &Mb, l: usize, x: usize, y: usize, w: usize, r: i8, shap
     if b.0 == -2 && c.0 == -2 && a.0 != -2 { return a.1; }
     match (a.0 == r, b.0 == r, c.0 == r) { (true, false, false) => a.1, (false, true, false) => b.1, (false, false, true) => c.1, _ => [mid(a.1[0], b.1[0], c.1[0]), mid(a.1[1], b.1[1], c.1[1])] }
 }
-fn skip_vector(p: &Pic, s: &Slice, mb: &Mb) -> [i16; 2] {
-    let _ = s;
+pub(super) fn skip_vector(p: &Pic, mb: &Mb) -> [i16; 2] {
     let (a, b) = (near(p, mb, 0, -1, 0, 16), near(p, mb, 0, 0, -1, 16));
     if a.0 == -2 || b.0 == -2 || a == (0, [0; 2]) || b == (0, [0; 2]) { return [0; 2]; }
     predict(p, mb, 0, 0, 0, 4, 0, 0)

@@ -113,7 +113,7 @@ class Kamera {
             }
             try { m.getCameraCharacteristics("7"); eq(1, 2); } catch (IllegalArgumentException e) { }
             try { m.setTorchMode("0", true); eq(1, 2); } catch (IllegalArgumentException e) { }
-            eq(p.queryIntentActivities(new Intent(MediaStore.ACTION_IMAGE_CAPTURE), 0).size(), 1); eq(new Intent(MediaStore.ACTION_VIDEO_CAPTURE).resolveActivity(p), null);
+            eq(p.queryIntentActivities(new Intent(MediaStore.ACTION_IMAGE_CAPTURE), 0).size(), 1); eq(p.queryIntentActivities(new Intent(MediaStore.ACTION_VIDEO_CAPTURE), 0).size(), 1);
         });
         s.test("camera: only with permission", () -> {
             if (s.checkSelfPermission("android.permission.CAMERA") == 0) return;
@@ -271,7 +271,7 @@ class Kamera {
                 // it stands still after a photo
                 q.clear(); c.setOneShotPreviewCallback((x, y) -> q.add(x)); eq(q.poll(300, TimeUnit.MILLISECONDS), null); c.startPreview(); soon(q);
                 // a film gets the pictures as the sensor has them, in its own size, and goes on when somebody takes a photo meanwhile
-                Class<?> k = Class.forName("tinydroid.Shutter"); java.lang.reflect.Method show = k.getDeclaredMethod("show", Object.class, Surface.class, int.class, int.class, int.class), leave = k.getDeclaredMethod("leave", Object.class, Surface.class); show.setAccessible(true); leave.setAccessible(true);
+                Class<?> k = Class.forName("tinydroid.Shutter"); java.lang.reflect.Method show = k.getDeclaredMethod("show", Camera.class, Surface.class, int.class, int.class, int.class), leave = k.getDeclaredMethod("leave", Camera.class, Surface.class); show.setAccessible(true); leave.setAccessible(true);
                 ImageReader film = ImageReader.newInstance(1280, 720, ImageFormat.YUV_420_888, 3); LinkedBlockingQueue<Image> fs = images(film, h);
                 show.invoke(null, c, film.getSurface(), 1280, 720, 30); Image i = soon(fs); eq(i.getWidth() + " " + corners(i), "1280 " + (front ? FRONT : BACK)); i.close();
                 c.takePicture(null, null, (x, y) -> photo.add(x)); soon(photo); while (!fs.isEmpty()) fs.poll().close(); for (int g = 0; g < 3; g++) soon(fs).close();
@@ -297,10 +297,69 @@ class Kamera {
             Buku.until(s, () -> s.hasWindowFocus() && Touch.windows().size() == 1); eq(Buku.ask(s, new Intent(s, Buku.Minta.class).putExtra("i", i), "Cancel"), "9 0");
         });
     }
+    static String corners(int[] q) { return name(q[1]) + " " + name(q[2]) + " " + name(q[3]) + " " + name(q[4]); }
+    /** A film of a camera that is `turn` degrees from upright, with the tone of the microphone if it has sound; how many pictures one sees of it */
+    static void film(File f, int w, int h, int turn, String want, boolean loud) throws Exception {
+        MediaMetadataRetriever i = new MediaMetadataRetriever(); i.setDataSource(f.getPath()); eq(i.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH) + "x" + i.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT) + " " + i.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION), w + "x" + h + " " + turn); eq(corners(i.getFrameAtTime(0)), UP); i.release();
+        // the decoder shows it as the camera has seen it
+        MediaExtractor e = new MediaExtractor(); e.setDataSource(f.getPath()); eq(e.getTrackCount(), loud ? 2 : 1); int t = 0; while (!e.getTrackFormat(t).getString(MediaFormat.KEY_MIME).startsWith("video/")) t++; e.selectTrack(t);
+        Kodek.Film m = new Kodek.Film(); m.f = e.getTrackFormat(t); eq(m.f.getInteger(MediaFormat.KEY_ROTATION, 0), turn); m.f.setInteger(MediaFormat.KEY_ROTATION, 0); ByteBuffer b = ByteBuffer.allocate(1 << 20);
+        do { b.clear(); byte[] d = new byte[e.readSampleData(b, 0)]; b.get(d); MediaCodec.BufferInfo n = new MediaCodec.BufferInfo(); n.presentationTimeUs = e.getSampleTime(); m.d.add(d); m.i.add(n); } while (e.advance()); e.release();
+        List<int[]> l = m.look(); eq(l.size(), m.d.size()); if (l.size() < 5) throw new AssertionError(l.size() + " pictures"); for (int[] q : l) eq(corners(q), want);
+        if (loud) { int[] a = new int[3]; byte[] d = Rekam.decode(f, 2, a); eq(Suara.tones(d, a[1], a[0]), a[1] == 2 ? "440 440" : "440"); }
+        eq(Kodek.play(f, turn % 180 == 0 ? w : h, turn % 180 == 0 ? h : w).size() >= 3, true); f.delete();
+    }
+    static MediaRecorder recorder(File f, int eye, boolean loud) { MediaRecorder r = new MediaRecorder(); if (loud) r.setAudioSource(MediaRecorder.AudioSource.CAMCORDER); r.setVideoSource(eye); return r; }
+    static void films(Suite s) {
+        s.test("filming with camera2", () -> {
+            allow(s); Rekam.may(s); File f = new File(s.getFilesDir(), "film.mp4"); StreamConfigurationMap k = s.getSystemService(CameraManager.class).getCameraCharacteristics("0").get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP); eq(k.isOutputSupportedFor(MediaRecorder.class) && k.isOutputSupportedFor(MediaCodec.class), true); eq(Arrays.asList(k.getOutputSizes(MediaRecorder.class)).contains(new Size(1280, 720)), true);
+            for (String id : new String[] { "0", "1" }) try (Two c = new Two(s, id)) {
+                boolean front = id.equals("1"); int turn = front ? 270 : 90; ImageReader y = ImageReader.newInstance(640, 480, ImageFormat.YUV_420_888, 4); LinkedBlockingQueue<Image> ys = images(y, c.h);
+                MediaRecorder r = recorder(f, MediaRecorder.VideoSource.SURFACE, true); r.setOutputFormat(MediaRecorder.OutputFormat.MPEG_4); r.setOutputFile(f); r.setVideoSize(640, 480); r.setVideoFrameRate(30); r.setVideoEncodingBitRate(1500000); r.setVideoEncoder(MediaRecorder.VideoEncoder.H264); r.setAudioEncoder(MediaRecorder.AudioEncoder.AAC); r.setAudioSamplingRate(48000); r.setOrientationHint(turn); r.prepare();
+                Surface to = r.getSurface(); c.session(y.getSurface(), to); c.c.setRepeatingRequest(c.ask(CameraDevice.TEMPLATE_RECORD, y.getSurface(), to).build(), c.back, c.h); soon(ys); r.start(); Thread.sleep(700); r.stop(); c.c.stopRepeating(); r.release(); film(f, 640, 480, turn, front ? FRONT : BACK, true); y.close();
+            }
+            // and into an encoder of one's own, with the times of the pictures
+            try (Two c = new Two(s, "0")) {
+                MediaCodec e = Kodek.encoder(Kodek.format(1280, 720, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface, 3000000, 30, 1)); Surface to = e.createInputSurface(); e.start(); Kodek.Film m = new Kodek.Film(); c.session(to); c.c.setRepeatingRequest(c.ask(CameraDevice.TEMPLATE_RECORD, to).build(), c.back, c.h);
+                for (long end = System.nanoTime() + 5000000000L; m.d.size() < 6 && System.nanoTime() < end; ) m.take(e, 20); c.c.stopRepeating(); while (!"all".equals(soon(c.turns))) { } e.signalEndOfInputStream(); for (int i = 0; !m.take(e, 100); i++) eq(i < 50, true); e.release();
+                List<int[]> l = m.look(); eq(l.size() >= 6, true); for (int[] q : l) eq(corners(q), BACK); List<Long> at = new ArrayList<>(); for (TotalCaptureResult r : c.results) at.add(r.get(CaptureResult.SENSOR_TIMESTAMP) / 1000); for (MediaCodec.BufferInfo i : m.i) eq(at.contains(i.presentationTimeUs), true);
+            }
+        });
+        s.test("filming with android.hardware.Camera", () -> {
+            allow(s); Rekam.may(s); Layar l = layar(s); File f = new File(s.getFilesDir(), "film.mp4"); HandlerThread t = new HandlerThread("film"); t.start(); Handler h = new Handler(t.getLooper());
+            for (int id = 0; id < 2; id++) {
+                boolean front = id == 1; int turn = front ? 270 : 90, n = id; FutureTask<Camera> o = new FutureTask<>(() -> Camera.open(n)); h.post(o); Camera c = o.get(); LinkedBlockingQueue<byte[]> q = new LinkedBlockingQueue<>(); c.setPreviewDisplay(l.v.getHolder()); c.setDisplayOrientation(90); c.startPreview(); c.setOneShotPreviewCallback((d, x) -> q.add(d)); soon(q);
+                c.unlock(); MediaRecorder r = new MediaRecorder(); r.setCamera(c); r.setAudioSource(MediaRecorder.AudioSource.CAMCORDER); r.setVideoSource(MediaRecorder.VideoSource.CAMERA); CamcorderProfile p = CamcorderProfile.get(id, CamcorderProfile.QUALITY_480P); r.setProfile(p); r.setOutputFile(f.getPath()); r.setOrientationHint(turn); r.setPreviewDisplay(l.v.getHolder().getSurface()); r.prepare(); r.start(); Thread.sleep(300); l.until(l::shown, front ? MIRROR : UP); Thread.sleep(400); r.stop(); r.release(); c.reconnect();
+                // it is still there afterwards
+                c.setOneShotPreviewCallback((d, x) -> q.add(d)); soon(q); c.lock(); c.stopPreview(); c.release(); film(f, 640, 480, turn, front ? FRONT : BACK, true);
+            }
+            // whoever names none gets the one at the back, and it is free again afterwards; at another speed
+            MediaRecorder r = recorder(f, MediaRecorder.VideoSource.DEFAULT, false); r.setOutputFormat(MediaRecorder.OutputFormat.THREE_GPP); r.setVideoEncoder(MediaRecorder.VideoEncoder.DEFAULT); r.setVideoSize(320, 240); r.setVideoFrameRate(15); r.setOutputFile(f); r.setOrientationHint(90); r.prepare(); r.start(); Thread.sleep(700); r.stop(); r.release(); film(f, 320, 240, 90, BACK, false);
+            FutureTask<Camera> o = new FutureTask<>(() -> Camera.open(0)); h.post(o); o.get().release();
+            // one that is closed already films nothing
+            Camera c = Camera.open(0); c.release(); MediaRecorder x = new MediaRecorder(); x.setCamera(c); x.setVideoSource(MediaRecorder.VideoSource.CAMERA); x.setOutputFormat(MediaRecorder.OutputFormat.MPEG_4); x.setVideoEncoder(MediaRecorder.VideoEncoder.H264); x.setOutputFile(f); x.prepare(); try { x.start(); eq(1, 2); } catch (RuntimeException e) { } x.release(); f.delete();
+            t.quitSafely(); s.runOnUiThread(l::finish);
+        });
+        s.test("a video from the camera app", () -> {
+            allow(s); Rekam.may(s); ContentResolver r = s.getContentResolver(); File f = new File(s.getFilesDir(), "film.mp4"); ContentValues v = new ContentValues(); v.put("_display_name", "pendek.mp4"); v.put("mime_type", "video/mp4"); Uri u = r.insert(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, v);
+            for (Uri to : new Uri[] { u, null }) {
+                Buku.until(s, () -> s.hasWindowFocus() && Touch.windows().size() == 1); Buku.Minta.got.clear(); Buku.Minta.back = null;
+                Intent x = new Intent(MediaStore.ACTION_VIDEO_CAPTURE); if (to != null) x.putExtra(MediaStore.EXTRA_OUTPUT, to).putExtra(MediaStore.EXTRA_DURATION_LIMIT, 1).putExtra(MediaStore.EXTRA_VIDEO_QUALITY, 0); s.runOnUiThread(() -> s.startActivity(new Intent(s, Buku.Minta.class).putExtra("i", x)));
+                // once it ends by itself, once somebody ends it
+                press(s, "Record a video"); if (to == null) { Thread.sleep(600); View[] b = { null }; Buku.until(s, () -> { for (View w : Touch.windows()) { ArrayList<View> l = new ArrayList<>(); w.findViewsWithText(l, "Stop", View.FIND_VIEWS_WITH_CONTENT_DESCRIPTION); if (!l.isEmpty()) { b[0] = l.get(0); return true; } } return false; }); s.runOnUiThread(b[0]::performClick); }
+                Touch.tap(s, "Use this video"); eq(soon(Buku.Minta.got), "9 -1"); Uri d = Buku.Minta.back.getData(); if (to != null) eq(d, to);
+                try (android.database.Cursor c = r.query(d, new String[] { "relative_path", "mime_type" }, null, null, null)) { eq(c.moveToFirst(), true); eq(c.getString(1), "video/mp4"); if (to == null) eq(c.getString(0), "DCIM/Camera/"); }
+                try (InputStream i = r.openInputStream(d); OutputStream o = new FileOutputStream(f)) { o.write(Suite.all(i)); } eq(r.delete(d, null, null), 1); if (to != null) { MediaPlayer p = new MediaPlayer(); p.setDataSource(f.getPath()); p.prepare(); if (p.getDuration() < 700 || p.getDuration() > 1300) throw new AssertionError("a second takes " + p.getDuration() + " ms"); p.release(); }
+                film(f, to != null ? 640 : 1280, to != null ? 480 : 720, 90, BACK, true);
+            }
+            Buku.until(s, () -> s.hasWindowFocus() && Touch.windows().size() == 1); eq(Buku.ask(s, new Intent(s, Buku.Minta.class).putExtra("i", new Intent(MediaStore.ACTION_VIDEO_CAPTURE)), "Cancel"), "9 0");
+        });
+    }
+    static void press(Suite s) throws Exception { press(s, "Take a photo"); }
     /** The round button, once there is a picture to be seen */
-    static void press(Suite s) throws Exception {
+    static void press(Suite s, String what) throws Exception {
         View[] f = new View[1];
-        Buku.until(s, () -> { for (View w : Touch.windows()) { ArrayList<View> l = new ArrayList<>(); w.findViewsWithText(l, "Take a photo", View.FIND_VIEWS_WITH_CONTENT_DESCRIPTION); for (View v : l) if (w.hasWindowFocus()) { f[0] = v; return true; } } return false; });
+        Buku.until(s, () -> { for (View w : Touch.windows()) { ArrayList<View> l = new ArrayList<>(); w.findViewsWithText(l, what, View.FIND_VIEWS_WITH_CONTENT_DESCRIPTION); for (View v : l) if (w.hasWindowFocus()) { f[0] = v; return true; } } return false; });
         TextureView[] t = new TextureView[1];
         Buku.until(s, () -> { ViewGroup g = (ViewGroup) ((ViewGroup) f[0].getParent().getParent()).getChildAt(0); t[0] = (TextureView) g.getChildAt(0); Bitmap b = t[0].getBitmap(); return b != null && corners(b).equals(UP); });
         s.runOnUiThread(f[0]::performClick);

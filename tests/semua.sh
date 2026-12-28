@@ -25,7 +25,7 @@ want pergi && run pergi bash tests/pergi.sh $B $SYS
 want jit && run jit cargo test -j2 --profile $P -p tinydroid-core jit &
 { want acak && MAKE=1 bash tests/acak.sh $F $N; want gc && MAKE=1 bash tests/acak.sh $((F + 100000)) 3; } > $O/programs.log 2>&1 & M=$!
 want suite2 && run suite2 env TINYDROID_HANDS='4!' TINYDROID_JAVA=16 WEB=0 bash tests/suite.sh
-want suite3 && run suite3 env MS=240000 T=300 TINYDROID_JAVA=16 TINYDROID_NEAR=3 TINYDROID_ANSWERS=1 TINYDROID_GC=512 TINYDROID_STEPS=300 WEB=0 bash tests/suite.sh
+want suite3 && run suite3 env MS=480000 T=540 TINYDROID_JAVA=16 TINYDROID_NEAR=3 TINYDROID_ANSWERS=1 TINYDROID_GC=512 TINYDROID_STEPS=300 WEB=0 bash tests/suite.sh
 want mati && run mati bash tests/mati.sh 5
 want rusak && run rusak bash tests/rusak.sh $B
 want simpan && run simpan bash tests/simpan.sh
