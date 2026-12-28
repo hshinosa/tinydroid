@@ -923,7 +923,26 @@ pub fn register(n: &mut Nats) {
     n.n("nGetUniqueId", |_, a| Ok(nd(a).id));
     n.n("nSetDisplayList", |vm, a| { let mut n = nd(a); n.valid = a.j(2) != 0; let ops = if n.valid { *unsafe { Box::from_raw(a.j(2) as usize as *mut Vec<Op>) } } else { vec![] }; crate::gfx::damage::replaced(&mut n, Rc::new(ops), vm.ext.fw.screen.round); Ok(0) });
     n.n("nIsValid", |_, a| Ok(nd(a).valid as u64));
-    for s in ["nOutput", "nRequestPositionUpdates", "nSetProjectBackwards", "nSetProjectionReceiver", "nSetUsageHint"] { n.n(s, |_, _| Ok(0)); }
+    for s in ["nOutput", "nSetProjectBackwards", "nSetProjectionReceiver", "nSetUsageHint"] { n.n(s, |_, _| Ok(0)); }
+    n.n("nRequestPositionUpdates", |vm, a| {
+        let p = a.j(0);
+        // those of views that are gone
+        let (mut all, me) = (std::mem::take(&mut vm.ext.fw.places), node(p).clone());
+        all.retain(|(g, n)| {
+            let n = n.upgrade();
+            if vm.heap.r32(vm.globals[*g as usize], vm.heap.referent_off) != 0 && n.as_ref().is_some_and(|n| !Rc::ptr_eq(n, &me)) { return true; }
+            if let Some(n) = n { let mut n = n.borrow_mut(); n.asks = 0; n.told.set(Default::default()); }
+            vm.drop_global(*g);
+            false
+        });
+        vm.ext.fw.places = all;
+        if a.r(2) == 0 { return Ok(0); }
+        // (the listener has the view, and the view has the node)
+        let k = vm.boot("Ljava/lang/ref/WeakReference;");
+        let w = vm.heap.new_obj(k);
+        let m = vm.method(k, "<init>", "(Ljava/lang/Object;)V");
+        Err(Trap::call(m, &[w, a.r(2)]).then(move |vm, st, _| { let (g, n) = (vm.global(st[0]), node((st[1] as u64 | (st[2] as u64) << 32) as i64)); vm.ext.fw.places.push((g, Rc::downgrade(n))); n.borrow_mut().asks = g; Ok(0) }, &[w, p as u32, (p as u64 >> 32) as u32], 1))
+    });
     n.n("nGetUsageSize", |_, a| Ok(std::mem::size_of::<Node>() as u64 + nd(a).ops.len() as u64 * 64));
     n.n("nGetAllocatedSize", |_, a| Ok(std::mem::size_of::<Node>() as u64 + nd(a).ops.len() as u64 * 64));
     macro_rules! prop { ($g:expr, $s:expr, $f:ident, F) => { n.n($g, |_, a| Ok(nd(a).$f.to_bits() as u64)); n.n($s, |_, a| { let mut n = nd(a); let v = a.f(2); let c = n.$f != v; n.$f = v; Ok(c as u64) }); };

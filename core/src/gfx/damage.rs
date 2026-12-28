@@ -162,9 +162,9 @@ pub fn marks(ops: &[Op]) -> Vec<Mark> {
     out_
 }
 
-pub struct Walk { pub round: u32, pub items: Vec<Item>, gone: Vec<N>, /* the screen; photos that are on it, or soon may be, and are not below something that hides all of it; those that will be seen when that goes; how many of the nodes around this one are not simply drawn as they are */ full: IRect, pub near: Vec<Rc<Bmp>>, pub under: Vec<Rc<Bmp>>, /* something has hidden all of it */ pub page: bool, faint: u32 }
+pub struct Walk { /* for `Node::asks` */ pub places: Vec<(u32, IRect)>, pub round: u32, pub items: Vec<Item>, gone: Vec<N>, /* the screen; photos that are on it, or soon may be, and are not below something that hides all of it; those that will be seen when that goes; how many of the nodes around this one are not simply drawn as they are */ full: IRect, pub near: Vec<Rc<Bmp>>, pub under: Vec<Rc<Bmp>>, /* something has hidden all of it */ pub page: bool, faint: u32 }
 impl Walk {
-    pub fn new(round: u32) -> Walk { Walk { round, items: vec![], gone: vec![], full: IRect::default(), near: vec![], under: vec![], page: false, faint: 0 } }
+    pub fn new(round: u32) -> Walk { Walk { round, items: vec![], gone: vec![], full: IRect::default(), near: vec![], under: vec![], page: false, faint: 0, places: vec![] } }
     /// Look for photos, too.
     pub fn photos(&mut self, screen: &IRect) { self.full = *screen; }
     /// Around the screen by a sixth of it: a list that is thrown takes four pictures or more for that, and a photo is there in one
@@ -193,6 +193,8 @@ impl Walk {
         let whole = q.m == Matrix::ID;
         let size = Rect::new(0., 0., n.w(), n.h());
         let dev = |r: &Rect| IRect::of(&q.m.map_rect(r)).by(q.o.0, q.o.1);
+        // Where a SurfaceView is, its own thread says before each picture, but not that it is scaled, or something around it: that is for whoever paints. Once that has spoken it goes on, the other one is silent then.
+        if n.asks != 0 { let r = dev(&size); if r != n.told.get() && (!n.told.get().empty() || (r.w(), r.h()) != (n.r - n.l, n.b - n.t)) { n.told.set(r); self.places.push((n.asks, r)); } }
         let (mut clip, mut soft) = (up, none);
         for r in [n.clip.then_some(size), n.clipr.map(|c| c.f())].into_iter().flatten() { if q.m.rect_to_rect() { clip = clip.sect(&q.snap(&r)); } else { clip = clip.sect(&dev(&r.grow(1.))); soft = clip; } }
         let mut round = None;

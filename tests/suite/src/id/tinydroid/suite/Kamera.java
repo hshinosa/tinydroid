@@ -213,6 +213,19 @@ class Kamera {
             Two c = new Two(s, "0"); Camera old = Camera.open(1); eq(soon(c.said), "gone"); old.release(); c.d.close();
             y.close(); o.close();
         });
+        s.test("camera: a SurfaceView that is scaled", () -> {
+            // this is how libraries for cameras put a picture that lies on its side into a view that stands
+            Layar l = layar(s); int[] at = new int[2];
+            Callable<String> where = () -> Tabel.read(l.v, SurfaceView.class, "mRTLastReportedPosition").toString();
+            eq(where.call(), "Rect(0, 0 - 0, 0)");
+            l.runOnUiThread(() -> { l.v.setPivotX(0); l.v.setPivotY(0); l.v.setScaleX(.5f); l.v.setScaleY(2); l.v.getLocationInWindow(at); });
+            Buku.until(s, () -> { try { return !where.call().equals("Rect(0, 0 - 0, 0)"); } catch (Exception e) { throw new AssertionError(e); } });
+            l.until(where, "Rect(" + at[0] + ", " + at[1] + " - " + (at[0] + 150) + ", " + (at[1] + 800) + ")");
+            // from here on every move comes the same way, and the end of it as well
+            l.runOnUiThread(() -> { l.v.setScaleX(1); l.v.setScaleY(1); l.v.setTranslationX(20); });
+            l.until(where, "Rect(" + (at[0] + 20) + ", " + at[1] + " - " + (at[0] + 320) + ", " + (at[1] + 400) + ")");
+            l.finish();
+        });
         s.test("camera: held another way", () -> {
             allow(s);
             ImageReader y = ImageReader.newInstance(640, 480, ImageFormat.YUV_420_888, 3);
