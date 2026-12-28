@@ -8,7 +8,7 @@ canvas.lie{height:auto;width:min(calc(100vw - 48px),calc((100vh - 150px) * var(-
 #k{display:grid;grid-template-columns:repeat(5,1fr)}#k button{height:46px;border:0;border-radius:12px;background:none;color:#dbe7ff;font:inherit;cursor:pointer}#k button:hover{background:#182443}
 #s select{margin-left:12px;padding:4px 8px;border:1px solid #3a5aa8;border-radius:8px;background:#12337d;color:#fff;font:inherit}#t{position:fixed;width:240px;padding:0;border:0;font-size:16px;opacity:0;pointer-events:none}#s{color:#cfe0fb}
 #tb{margin-left:12px;padding:4px 12px;border:1px solid #3a5aa8;border-radius:8px;background:#12337d;color:#fff;font:inherit;cursor:pointer}#tb[aria-expanded=true]{background:#2a56b8}
-#tilt{position:fixed;right:24px;bottom:24px;width:228px;padding:12px;border-radius:24px;background:#0a0f1c;color:#dbe7ff;font-size:14px;box-shadow:0 0 0 2px #27375f,0 30px 60px -20px #040d26}#tilt[hidden]{display:none}@media(max-width:1000px){#tilt{position:static}}
+#tilt{position:fixed;right:24px;bottom:24px;width:228px;padding:12px;border-radius:24px;background:#0a0f1c;color:#dbe7ff;font-size:14px;box-shadow:0 0 0 2px #27375f,0 30px 60px -20px #040d26}#tilt[hidden]{display:none}#tilt.below{position:static}
 #hold{height:168px;display:grid;place-content:center;border-radius:14px;background:#182443;perspective:420px;cursor:grab;touch-action:none}#hold:active{cursor:grabbing}#hold i{display:block;border:3px solid #dbe7ff;border-radius:11px;background:linear-gradient(#5b8bea,#12337d 55%);pointer-events:none}
 #tilt label{display:flex;align-items:center;gap:8px;padding:10px 4px 6px}#tilt input{flex:1;min-width:0;accent-color:#5b8bea}#tilt output{width:34px;text-align:end}
 #tilt div+label+div{display:grid;grid-template-columns:1fr 1fr}#tilt button{height:40px;border:0;border-radius:12px;background:none;color:inherit;font:inherit;cursor:pointer;touch-action:none}#tilt button:hover{background:#182443}
@@ -139,12 +139,14 @@ S.motion = ([on]) => {
   pose();
 };
 const phone = $('hold').firstChild, show = () => {
+  $('tilt').classList.toggle('below', innerWidth - Math.max($('p').offsetWidth, $('s').offsetWidth) < 520);   // no room beside the device: it covers nothing there
   const lies = c.width > c.height, k = Math.min(c.width, c.height) / Math.max(c.width, c.height, 1);
   phone.style.width = (lies ? 104 : 104 * k) + 'px'; phone.style.height = (lies ? 104 * k : 104) + 'px';
   phone.style.transform = `rotateZ(${held[1]}deg) rotateX(${held[0]}deg)`; $('head').value = held[2]; $('head').nextSibling.value = held[2] + '°';
 };
 const hold = (lean, roll, head) => { const r = v => (v + 540) % 360 - 180; held = [r(lean), r(roll), head]; mine = true; show(); pose(); };
-$('tb').onclick = () => { const h = $('tilt').hidden = !$('tilt').hidden; $('tb').setAttribute('aria-expanded', !h); show(); };
+$('tb').onclick = () => { const h = $('tilt').hidden = !$('tilt').hidden; $('tb').setAttribute('aria-expanded', !h); show(); if (!h) $('tilt').scrollIntoView({ block: 'nearest' }); };
+onresize = show;
 $('hold').onpointerdown = e => { if (!e.button) $('hold').setPointerCapture(e.pointerId); };
 $('hold').onpointermove = e => { if ($('hold').hasPointerCapture(e.pointerId)) hold(held[0] - e.movementY * .7, held[1] + e.movementX * .7, held[2]); };
 $('hold').onkeydown = e => { const d = { ArrowUp: [5, 0], ArrowDown: [-5, 0], ArrowRight: [0, 5], ArrowLeft: [0, -5] }[e.key]; if (d) { e.preventDefault(); hold(held[0] + d[0], held[1] + d[1], held[2]); } };
