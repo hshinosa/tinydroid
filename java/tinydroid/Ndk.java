@@ -47,8 +47,11 @@ final class Ndk {
     private static Constructor<Surface> made;
     private static Surface window(long w) throws ReflectiveOperationException {
         if (w == 0) return null;
+        return surfaceOf(surface(w));
+    }
+    static Surface surfaceOf(long held) throws ReflectiveOperationException {
         if (made == null) { made = Surface.class.getDeclaredConstructor(long.class); made.setAccessible(true); }
-        return made.newInstance(surface(w));
+        return made.newInstance(held);
     }
     private static String text(long p) {
         if (p == 0) return null;

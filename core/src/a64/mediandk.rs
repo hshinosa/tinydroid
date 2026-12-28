@@ -34,10 +34,14 @@ pub fn key(name: &str) -> Option<u64> {
     Some(std::ffi::CString::new(k).unwrap().into_raw() as usize as u64)
 }
 fn call(vm: &mut Vm, c: &mut Ctx, op: u32) -> NRes {
-    let k = super::jni::ready(vm, "Ltinydroid/Ndk;")?;
+    let x = std::array::from_fn(|i| if i == 2 && FNS[op as usize].1 { if FNS[op as usize].0.ends_with("Float") { c.cpu.v[0][0] & 0xffff_ffff } else { c.cpu.v[0][0] } } else { c.cpu.x[i] });
+    ask(vm, "Ltinydroid/Ndk;", op, x)
+}
+/// The function `call` of a class of ours, whose answer is that of the function that native code has called
+pub(super) fn ask(vm: &mut Vm, class: &str, op: u32, x: [u64; 6]) -> NRes {
+    let k = super::jni::ready(vm, class)?;
     let m = vm.method(k, "call", "(IJJJJJJ)J");
-    let mut a = vec![op];
-    for i in 0..6 { let x = if i == 2 && FNS[op as usize].1 { if FNS[op as usize].0.ends_with("Float") { c.cpu.v[0][0] & 0xffff_ffff } else { c.cpu.v[0][0] } } else { c.cpu.x[i] }; a.push(x as u32); a.push((x >> 32) as u32); }
+    let a: Vec<u32> = std::iter::once(op).chain(x.into_iter().flat_map(|x| [x as u32, (x >> 32) as u32])).collect();
     Err(Trap::call(m, &a).then(|vm, _, r| { let c = vm.ctx().unwrap(); c.cpu.w(0, r.unwrap_or(-10000i64 as u64)); Ok(0) }, &[], 0).catching().retry())
 }
 fn go(vm: &mut Vm, c: &mut Ctx) -> NRes {

@@ -93,6 +93,14 @@ class Kamera {
     static LinkedBlockingQueue<Image> images(ImageReader r, Handler h) { LinkedBlockingQueue<Image> q = new LinkedBlockingQueue<>(); r.setOnImageAvailableListener(x -> { for (Image o; q.size() >= x.getMaxImages() - 1 && (o = q.poll()) != null; ) o.close(); Image i = x.acquireNextImage(); if (i != null) q.add(i); }, h); return q; }
     static int exif(byte[] j) throws IOException { return new ExifInterface(new ByteArrayInputStream(j)).getAttributeInt("Orientation", 0); }
 
+    // libcamera2ndk: jni/kamera_uji.c
+    static native int denied();
+    static native int begin(int id, Surface a, Surface b);
+    static native int step(int next);
+    static native int end();
+    static void until(int want) throws Exception { int k = 0; for (int i = 0; i < 6000 && (k = step(0)) != want && k >= 0; i++) Thread.sleep(5); eq(k, want); }
+    static final boolean NATIVE = Kamera.class.getClassLoader().getResource("lib/arm64-v8a/libkamera_uji.so") != null;
+
     static void all(Suite s) {
         s.sense("camera: what it says about itself", () -> {
             android.content.pm.PackageManager p = s.getPackageManager();
@@ -120,6 +128,7 @@ class Kamera {
             CameraManager m = s.getSystemService(CameraManager.class);
             try { m.openCamera("0", new CameraDevice.StateCallback() { public void onOpened(CameraDevice d) { } public void onDisconnected(CameraDevice d) { } public void onError(CameraDevice d, int e) { } }, new Handler(Looper.getMainLooper())); eq(1, 2); } catch (SecurityException e) { }
             try { Camera.open(0); eq(1, 2); } catch (RuntimeException e) { eq(e.getMessage(), "Fail to connect to camera service"); }
+            if (NATIVE) { System.loadLibrary("kamera_uji"); eq(denied(), 0); }
             // an app that says that it uses the camera may not let others do it instead
             try { s.startActivity(new Intent(MediaStore.ACTION_IMAGE_CAPTURE)); eq(1, 2); } catch (SecurityException e) { }
         });
@@ -164,6 +173,15 @@ class Kamera {
                 eq(soon(free), "free " + id); y.close(); j.close();
             }
             m.unregisterAvailabilityCallback(a); s.runOnUiThread(l::finish);
+        });
+        if (NATIVE) s.sense("camera: for native code", () -> {
+            allow(s); System.loadLibrary("kamera_uji"); Layar l = layar(s);
+            for (int id = 0; id < 2; id++) {
+                boolean front = id == 1; SurfaceTexture x = l.t.getSurfaceTexture(); x.setDefaultBufferSize(640, 480); Surface t = new Surface(x); eq(begin(id, t, l.v.getHolder().getSurface()), 0); t.release();
+                until(2); l.until(l::seen, front ? MIRROR : UP); l.until(l::shown, front ? MIRROR : UP); step(1);
+                until(3); try (Two c = new Two(s, "" + (1 - id))) { eq(end(), 0); }
+            }
+            s.runOnUiThread(l::finish);
         });
         s.sense("camera2: bursts, triggers, zoom and flush", () -> {
             allow(s);

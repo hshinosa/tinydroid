@@ -22,7 +22,6 @@ Nothing here has a date.
 | `<queries>` in a manifest is not looked at: an app for Android 11 without `QUERY_ALL_PACKAGES` does not see the others | `sees` in `java/tinydroid/Pm.java` |
 | The debugger cannot change code while it runs ("Apply Changes"), drop frames, count the objects of a class, or tell when threads wait for each other's locks; there is none for native code | `core/src/debug/jdwp.rs`, `core/src/a64/` |
 | Location for pages in a WebView (`onGeolocationPermissionsShowPrompt`) | `java/tinydroid/WebPage.java`, `java/tinydroid/Place.java` |
-| The camera for native code (`ACameraManager`) | `core/src/a64/parts.rs`, `java/tinydroid/Lens.java` |
 | A decoder for H.265 with more than 8 bits; now only apps that bring their own can play these | `core/src/vp9/` shows how one keeps more than 8 bits |
 | Encoders for AMR and Opus: recordings are AAC | `core/src/sound/aac.rs` shows how one is built in, `java/tinydroid/Encoder.java` how it gets to the apps |
 | Encoders for H.265 and VP9; H.264 is there | `core/src/h264/encode.rs` shows how one is built in, `java/tinydroid/Avc.java` how it gets to the apps |

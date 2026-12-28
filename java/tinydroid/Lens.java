@@ -119,7 +119,8 @@ public abstract class Lens extends ICameraService.Stub {
         private ICameraDeviceCallbacks to;
         private int id;
         private Eye eye;
-        private Handler mail;
+        /** (also for what NdkCamera has to say) */
+        Handler mail;
         private final SparseArray<Out> outs = new SparseArray<>();
         private int streams, requests, sound;
         /** What waits for a picture; what follows for ever when nothing does; its number, and that of its last picture so far */
@@ -244,7 +245,8 @@ public abstract class Lens extends ICameraService.Stub {
             for (Req r : q) { r.w = w; r.h = h; }
             long was = last;
             if (streaming) { again = q; againId = n; last = -1; } else { queue.addAll(q); was = next + queue.size() - 1; }
-            notifyAll();
+            // (also if all of it is thrown away before the thread gets to it: whoever has asked for something hears when the camera rests again)
+            idle = false; notifyAll();
             return new SubmitInfo(n, was);
         }
         public synchronized long cancelRequest(int n) {
