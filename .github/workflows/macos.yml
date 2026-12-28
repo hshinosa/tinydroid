@@ -52,6 +52,8 @@ jobs:
         with: { name: program, path: out }
       - run: mkdir -p shots && tar -xJf out/mac.tar.xz -C /tmp && cp /tmp/tinydroid-macos-x86_64/Tinydroid.app/Contents/MacOS/tinydroid out/ && bash out/all.sh /tmp/tinydroid-macos-x86_64/Tinydroid.app shots/all; cut -c1-400 shots/all/all.txt
       - if: always()
+        run: bash tests/macnote.sh /tmp/tinydroid-macos-x86_64/Tinydroid.app 2>&1 | tee shots/note.txt
+      - if: always()
         run: bash tests/macos.sh out shots
       - if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
