@@ -71,7 +71,7 @@ public final class Setelan {
     static void stays(boolean on) { put(own("background"), on ? "1" : null); }
     /** May it do anything at all while it is not open? Yes, as long as nobody says no. */
     public static boolean works(String pkg) { return !get("background." + pkg, "").equals("0"); }
-    public static void works(String pkg, boolean on) { if (on != works(pkg)) put("background." + pkg, on ? null : "0"); if (!on) Later.end(pkg); else Later.get().wake(0); }
+    public static void works(String pkg, boolean on) { if (on != works(pkg)) put("background." + pkg, on ? null : "0"); if (!on) Later.end(pkg); else { Later.get().wake(0); Jobs.wake(); } }
     static void held(int r) { put(own("rotate"), r == 0 ? null : "" + r); }
     /** From the window. The first time it says how one gets out again. */
     static void full(String v) {

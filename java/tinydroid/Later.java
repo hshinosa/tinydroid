@@ -105,6 +105,8 @@ final class Later {
         long[] k = know(pkg);
         if (k[0] >= 3) return NEVER;
         if (k[0] > 0 && t < k[1]) return k[1] - t;
+        // the one that is open uses it right now: then it is not in the background
+        if (g != null && !g.hidden && (cur == null || cur.pkg.equals(pkg)) && Am.get().busy(pkg)) return 0;
         // the app that somebody has just opened comes first
         long young = born + ms(home() ? 1500 : 4000) - up;
         if (young > 0) return young;
