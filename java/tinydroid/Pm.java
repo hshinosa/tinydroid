@@ -150,7 +150,8 @@ public abstract class Pm extends IPackageManager.Stub {
     boolean sees(String n) {
         if (app == null || n == null) return false;
         if (n.equals("android") || n.equals(app.packageName) || n.equals(me()) || near.contains(n) || sees()) return true;
-        return Seek.of(mine()).finds(n);
+        // (what stands in for a part of the system everybody sees, as on a phone)
+        return Micro.may(n) || Seek.of(mine()).finds(n);
     }
     /** Something happened to this app. */
     void changed(String n) { if (app == null || !n.equals(app.packageName)) pkgs.remove(n); }
@@ -241,7 +242,7 @@ public abstract class Pm extends IPackageManager.Stub {
         if ((flags & 0x1000) != 0) for (String s : p.requestedPermissions) if (perm(s, n) == 0) g.add(s);
         // as long as nobody says so, it does not matter whether a component could run before the user unlocks the phone
         if ((flags & (PackageManager.MATCH_DIRECT_BOOT_AWARE | PackageManager.MATCH_DIRECT_BOOT_UNAWARE)) == 0) flags |= PackageManager.MATCH_DIRECT_BOOT_AWARE | PackageManager.MATCH_DIRECT_BOOT_UNAWARE;
-        return PackageParser.generatePackageInfo(p, null, flags, installed, installed, g, st, 0);
+        return Micro.show(PackageParser.generatePackageInfo(p, null, flags, installed, installed, g, st, 0));
     }
     public InstrumentationInfo getInstrumentationInfo(ComponentName n, int flags) {
         PackageParser.Package p = pkg(n.getPackageName());
@@ -269,10 +270,10 @@ public abstract class Pm extends IPackageManager.Stub {
             sign(q, a.file);
             if (q.mSigningDetails.signatures != null) { if ((flags & PackageManager.GET_SIGNATURES) != 0) p.signatures = q.mSigningDetails.signatures.clone(); if ((flags & PackageManager.GET_SIGNING_CERTIFICATES) != 0) p.signingInfo = new SigningInfo(q.mSigningDetails); }
         }
-        return p;
+        return Micro.show(p);
     }
     /** The others that whoever asks sees */
-    private List<Apps.App> seen() { ArrayList<Apps.App> l = new ArrayList<>(); if (app == null || !sees() && Seek.of(mine()).none()) return l; for (Apps.App a : Apps.list()) if (!a.pkg.equals(app.packageName) && sees(a.pkg)) l.add(a); return l; }
+    private List<Apps.App> seen() { ArrayList<Apps.App> l = new ArrayList<>(); if (app == null || !sees() && !Setelan.microg() && Seek.of(mine()).none()) return l; for (Apps.App a : Apps.list()) if (!a.pkg.equals(app.packageName) && sees(a.pkg)) l.add(a); return l; }
     public ParceledListSlice getInstalledPackages(int flags, int user) { ArrayList<PackageInfo> l = new ArrayList<>(); if (app != null) l.add(getPackageInfo(app.packageName, flags, 0)); for (Apps.App a : seen()) l.add(brief(a, flags)); l.add(getPackageInfo("android", flags, 0)); return new ParceledListSlice<>(l); }
     public ParceledListSlice getInstalledApplications(int flags, int user) { ArrayList<ApplicationInfo> l = new ArrayList<>(); if (app != null) l.add(getApplicationInfo(app.packageName, flags, 0)); for (Apps.App a : seen()) l.add(Apps.info(a).applicationInfo); l.add(getApplicationInfo("android", flags, 0)); return new ParceledListSlice<>(l); }
     /** With a SIM card this is a phone, without one a tablet: apps that want a number ask for it. */
