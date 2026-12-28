@@ -68,7 +68,7 @@ final class Recorder {
     /** As it was in the beginning */
     private void forget() {
         for (Side s : sides()) s.close();
-        sound = pictures = null; mic = null; source = encoder = format = eye = film = -1; width = height = fps = 0; set.clear();
+        sound = pictures = null; mic = null; given = null; camera = null; source = encoder = format = eye = film = -1; width = height = fps = 0; set.clear();
         if (file != null) try { file.close(); } catch (IOException e) { }
         if (next != null) try { next.close(); } catch (IOException e) { }
         file = next = null; mux = 0; plain = null; waiting.clear(); begun = 0; stood = 0; still = 0; over = near = false; most = -1; bytes = 0; packets = 0;
@@ -162,9 +162,31 @@ final class Recorder {
         mic = a;
         return new Sound(this, a, best, ch, Math.max(bits, amr ? 24000 : 8000));
     }
-    /** The pictures: for `eye` (MediaRecorder.VideoSource), as `film` (VideoEncoder), `width`, `height`, `fps` and `set` say. Null: that does not go, and `prepare` fails. */
-    private Side look() { android.util.Log.e("MediaRecorder", "no encoder for pictures"); return null; }
-    static Surface getSurface(MediaRecorder r) { Recorder x = of(r); throw new IllegalStateException("failed to get surface"); }
+    /** The pictures, as `film` (VideoEncoder), `width`, `height`, `fps` and `set` say. Null: that does not go, and `prepare` fails. */
+    private Side look() {
+        if (film != MediaRecorder.VideoEncoder.DEFAULT && film != MediaRecorder.VideoEncoder.H264) {
+            if (film != MediaRecorder.VideoEncoder.H263 && film != MediaRecorder.VideoEncoder.MPEG_4_SP) { android.util.Log.e("MediaRecorder", "Unsupported video encoder: " + film); return null; }
+            android.util.Log.w("MediaRecorder", "there is no encoder for " + (film == MediaRecorder.VideoEncoder.H263 ? "H.263" : "MPEG-4") + ": the pictures are recorded as H.264");
+        }
+        if (eye != MediaRecorder.VideoSource.SURFACE && (camera == null || eyes == null)) { android.util.Log.e("MediaRecorder", "no camera was set"); return null; }
+        Map<String, Object> f = new HashMap<>();
+        f.put(MediaFormat.KEY_MIME, MediaFormat.MIMETYPE_VIDEO_AVC); f.put(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface);
+        f.put(MediaFormat.KEY_WIDTH, width == 0 ? 176 : width); f.put(MediaFormat.KEY_HEIGHT, height == 0 ? 144 : height); f.put(MediaFormat.KEY_FRAME_RATE, fps == 0 ? 30 : fps);
+        f.put(MediaFormat.KEY_BIT_RATE, (int) num("video-param-encoding-bitrate", 192000)); f.put(MediaFormat.KEY_I_FRAME_INTERVAL, (int) num("video-param-i-frames-interval", 1));
+        return new Film(this, f, given);
+    }
+    /** The app's own Surface that pictures come from (setInputSurface) */
+    private Surface given;
+    static void native_setInputSurface(MediaRecorder r, Surface s) { Recorder x = of(r); synchronized (x) { x.at(IDLE, SOURCES, FORMAT); x.given = s; } }
+    static Surface getSurface(MediaRecorder r) {
+        Recorder x = of(r);
+        synchronized (x) { x.at(PREPARED, RECORDING); if (x.eye != MediaRecorder.VideoSource.SURFACE || x.given != null || !(x.pictures instanceof Film)) throw new IllegalStateException("failed to get surface"); return Avc.surface(((Film) x.pictures).window); }
+    }
+    /** Who shows the pictures of an android.hardware.Camera in a Surface for as long as it is recorded: set by the camera, for VideoSource.CAMERA */
+    interface Eyes { void show(Object camera, Surface to, int w, int h, int fps); void leave(Object camera, Surface to); }
+    static Eyes eyes;
+    private Object camera;
+    static void setCamera(MediaRecorder r, android.hardware.Camera c) { Recorder x = of(r); synchronized (x) { x.camera = c; } }
 
     static void start(MediaRecorder r) {
         Recorder x = of(r);
@@ -328,6 +350,65 @@ final class Recorder {
             mem.freeMemory(p);
         }
         private synchronized long when(long moment) { while (from.size() > 1) { long[] a = from.poll(); if (from.peek()[0] > moment) { from.addFirst(a); break; } } long[] a = from.peek(); return a[1] + (moment - a[0]) * 1000000 / rate; }
+    }
+
+    // ---- pictures ----
+    private static final class Film extends Side implements Runnable {
+        private static final sun.misc.Unsafe mem = sun.misc.Unsafe.getUnsafe();
+        final long window; private final boolean mine; private final Map<String, Object> as; private final int fps;
+        /** Of pictures that are taken faster or slower than they are shown: how many a second. 0: as they come */
+        private final double taken;
+        private long e; private Thread t; private Surface shown; private volatile boolean on, last; private boolean closed;
+        Film(Recorder of, Map<String, Object> f, Surface given) {
+            super(of); as = f; new Avc().check(f);
+            int w = Encoder.num(f, MediaFormat.KEY_WIDTH, 0), h = Encoder.num(f, MediaFormat.KEY_HEIGHT, 0); fps = Encoder.num(f, MediaFormat.KEY_FRAME_RATE, 30);
+            double c = 0; try { if (of.num("time-lapse-enable", 0) != 0) c = Double.parseDouble(of.set.getOrDefault("time-lapse-fps", "0")); } catch (NumberFormatException x) { }
+            taken = c > 0 && c != fps ? c : 0;
+            window = given == null ? Avc.window(w, h) : Avc.adopt(given, w, h); mine = given == null;
+            if (window == 0) throw new IllegalArgumentException("not a surface of createPersistentInputSurface()");
+        }
+        boolean begin() {
+            int w = Encoder.num(as, MediaFormat.KEY_WIDTH, 0), h = Encoder.num(as, MediaFormat.KEY_HEIGHT, 0), gap = Encoder.num(as, MediaFormat.KEY_I_FRAME_INTERVAL, 1);
+            e = Avc.open(w, h, Encoder.num(as, MediaFormat.KEY_BIT_RATE, 0), fps * 1000, gap < 0 ? 0 : Math.max(1, gap * fps), false, -1, -1, true, false);
+            if (e == 0) return false;
+            on = true;
+            t = new Thread(null, this, "recorder", 256 << 10); t.setDaemon(true); t.start();
+            if (of.eye != MediaRecorder.VideoSource.SURFACE) eyes.show(of.camera, shown = Avc.surface(window), w, h, fps);
+            return true;
+        }
+        void pause() { on = false; }
+        void resume() { on = true; }
+        void end() {
+            if (shown != null) { eyes.leave(of.camera, shown); shown.release(); shown = null; }
+            last = true; Avc.stir(window);
+            boolean hit = false;
+            while (t != null && t.isAlive()) try { t.join(); } catch (InterruptedException x) { hit = true; }
+            if (hit) Thread.currentThread().interrupt();
+        }
+        void close() { if (closed) return; closed = true; end(); if (e != 0) Avc.close(e); e = 0; Avc.leave(window, mine); }
+        @Override public void run() {
+            android.os.Process.setThreadPriority(-8);
+            long before = -1, room = 0, at = 0;
+            while (true) {
+                boolean stop = last;
+                long ns = Avc.pull(window, e, stop ? 0 : 1000), now = System.nanoTime();
+                if (ns == Long.MIN_VALUE) { if (stop) break; continue; }
+                // times that do not count like the clock of the device say nothing about when that was
+                long us = of.clock(Math.abs(ns - now) > 5_000_000_000L ? now : ns);
+                if (!on || us < 0) continue;
+                if (taken > 0) { us = (long) (us * taken / fps); if (before >= 0 && us - before < 900000 / fps) continue; }
+                if (us <= before) us = before + 1;
+                before = us;
+                Avc.begin(e, us, false);
+                while (!Avc.work(e, 150)) { }
+                int n = Avc.finish(e);
+                if (f == null) { int[] c = Avc.colours(e); as.put("csd-0", ByteBuffer.wrap(Avc.sets(e, 0))); as.put("csd-1", ByteBuffer.wrap(Avc.sets(e, 1))); as.put(MediaFormat.KEY_COLOR_RANGE, c[0] != 0 ? 1 : 2); as.put(MediaFormat.KEY_COLOR_STANDARD, c[1] != 0 ? 1 : 4); as.put(MediaFormat.KEY_COLOR_TRANSFER, 3); of.format(this, as); }
+                if (n > room) { if (at != 0) mem.freeMemory(at); room = n * 3 / 2; at = mem.allocateMemory(room); }
+                boolean key = Avc.take(e, at);
+                of.sample(this, Codec.view(at, n), us, key ? MediaCodec.BUFFER_FLAG_KEY_FRAME : 0);
+            }
+            if (at != 0) mem.freeMemory(at);
+        }
     }
     static int getPortId(AudioRecord a) { return a == null ? 0 : a.getPortId(); }
     static int native_getPortId(MediaRecorder r) { AudioRecord a = of(r).mic; if (a == null) throw new IllegalStateException(); return getPortId(a); }

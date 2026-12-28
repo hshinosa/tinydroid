@@ -134,7 +134,7 @@ public final class Codec implements Runnable {
     private static Encoder enc(MediaCodec c) { Codec x = of(c); if (x.enc == null) throw new IllegalStateException("this codec cannot encode"); return x.enc; }
     static void native_setInputSurface(MediaCodec c, Surface s) { enc(c).surface(s); }
     static Surface createInputSurface(MediaCodec c) { return enc(c).surface(); }
-    static Object native_createPersistentInputSurface() {
+    static Object lasting() {
         try { Constructor<?> k = Class.forName("android.media.MediaCodec$PersistentSurface").getDeclaredConstructor(); k.setAccessible(true); Surface s = (Surface) k.newInstance(); Avc.persist(s); return s; }
         catch (ReflectiveOperationException e) { throw new RuntimeException(e); }
     }

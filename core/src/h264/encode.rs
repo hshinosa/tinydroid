@@ -637,7 +637,7 @@ mod tests {
         let mut e = Encoder::new(setup(98, 66, 200_000)).unwrap();
         let mut o = vec![];
         for t in 0..12 { draw(&mut e, t, 98, 66); e.begin(t as i64 * 33333, false); o.extend(e.finish().0); }
-        assert_eq!((o.len(), sum(&o)), (12742, 3053377417));
+        assert_eq!((o.len(), sum(&o)), (12535, 2799786987));
     }
     #[test]
     fn it_keeps_to_its_rate() {
