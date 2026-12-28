@@ -288,10 +288,16 @@ pub fn start_thread(vm: &mut Vm, peer: Ref) -> u32 {
     t.peer = peer;
     t.nice = nice(vm.heap.r32(peer, vm.k.th_prio) as i32);
     vm.heap.w64(peer, vm.k.th_peer, id as u64);
+    if vm.dbg.on { crate::debug::born(vm, t); }
     let run = vm.method(vm.k.thread, "run", "()V");
     let run = vm.select(vm.heap.class_of(peer), run);
     crate::interp::on_trap(vm, t, Trap::call(run, &[peer]).then(thread_exit, &[peer, 0], 1).catching());
     id
+}
+
+pub fn interrupt(vm: &mut Vm, t: &mut Thread) {
+    t.interrupted = true;
+    if matches!(t.wait, Wait::Cond(_) | Wait::Sleep | Wait::Park) { t.wait = Wait::None; t.wake_at = u64::MAX; t.signaled = true; let id = t.id; vm.called(id); }
 }
 
 /// What Android makes of a Java priority from 1 to 10.
@@ -521,10 +527,7 @@ pub fn register(n: &mut Nats) {
     n.l("getNativeTid", |vm, _| Ok(vm.tid() as u64));
     n.n("holdsLock", |vm, a| if a.r(0) == 0 { err(NPE, "object == null") } else { Ok(vm.holds(vm.t().id, a.r(0)) as u64) });
     n.n("interrupt0", |vm, a| {
-        if let Some(t) = thread_of(vm, a.r(0)) {
-            t.interrupted = true;
-            if matches!(t.wait, Wait::Cond(_) | Wait::Sleep | Wait::Park) { t.wait = Wait::None; t.wake_at = u64::MAX; t.signaled = true; let id = t.id; vm.called(id); }
-        }
+        if let Some(t) = thread_of(vm, a.r(0)) { interrupt(vm, t); }
         Ok(0)
     });
     n.l("interrupted", |vm, _| { let t = vm.t(); let i = t.interrupted; t.interrupted = false; Ok(i as u64) });
@@ -622,7 +625,10 @@ pub fn register(n: &mut Nats) {
         n.n(s, |_, _| Ok(0));
     }
     n.class("Ldalvik/system/VMDebug;");
-    for s in ["allowHiddenApiReflectionFrom", "isDebuggerConnected", "isDebuggingEnabled", "getLoadedClassCount", "startAllocCounting", "stopAllocCounting", "getAllocCount", "resetAllocCount", "getHeapSpaceStats", "lastDebuggerActivity"] { n.n(s, |_, _| Ok(0)); }
+    for s in ["allowHiddenApiReflectionFrom", "getLoadedClassCount", "startAllocCounting", "stopAllocCounting", "getAllocCount", "resetAllocCount", "getHeapSpaceStats"] { n.n(s, |_, _| Ok(0)); }
+    n.n("isDebuggerConnected", |vm, _| Ok(vm.dbg.there() as u64));
+    n.n("isDebuggingEnabled", |vm, _| Ok(crate::robot::debuggee(vm) as u64));
+    n.n("lastDebuggerActivity", |vm, _| Ok(crate::debug::quiet(vm) as u64));
     n.n("getVmFeatureList", |vm, _| Ok(vm.arr_strs(&[]) as u64));
     // art.gc.gc-count, gc-time, bytes-allocated, bytes-freed, blocking-gc-count, blocking-gc-time and two lists of how often in each time; nobody counts here
     n.n("getRuntimeStatInternal", |vm, _| Ok(vm.str_new("0") as u64));
@@ -724,7 +730,7 @@ pub fn register(n: &mut Nats) {
     n.class("Llibcore/util/NativeAllocationRegistry;");
     n.n("applyFreeFunction", |vm, a| crate::free_native(vm, a.j(0) as u64, a.j(2) as u64));
     n.class("Lorg/apache/harmony/dalvik/ddmc/DdmServer;");
-    n.n("nativeSendChunk", |_, _| Ok(0));
+    n.n("nativeSendChunk", |vm, a| { let d = vm.cut(a.r(1), a.u(2), a.u(3))?; crate::debug::chunk(vm, a.u(0), d); Ok(0) });
     let _ = for_name as fn(&mut Vm, Ref, bool, Ref) -> NRes;
     n.class("Ljava/lang/Class;");
     n.n("classForName", |vm, a| for_name(vm, a.r(0), a.z(1), a.r(2)));

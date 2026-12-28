@@ -891,6 +891,7 @@ impl Vm {
         }
         self.enter_class(c, loader, h);
         self.nloaded += 1;
+        if self.dbg.on { crate::debug::loaded(self, c); }
         if self.trace & T_CLASS != 0 { self.log(3, "class", &format!("load {} from {}", pretty(desc), d.name)); }
         Ok(c)
     }

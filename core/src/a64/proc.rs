@@ -302,7 +302,7 @@ pub fn start(vm: &mut Vm) -> Result<(), String> {
         set_environ(vm, "LD_LIBRARY_PATH", None);
         super::jni::setup(vm);
         let k = vm.new_thread("maker");
-        vm.thread(k).held = true;
+        (vm.thread(k).held, vm.thread(k).lent) = (true, true);
         match born(vm, tid, k) { Ok(c) => { c.sigmask = !0; vm.proc().maker = k; } Err(t) => vm.log(5, "native", &format!("no thread that makes others: {}", why(&t))) }
     }
     if let Some(w) = super::jit::why() { vm.log(5, "native", &format!("native code is only interpreted, which is slow: {w}")); }

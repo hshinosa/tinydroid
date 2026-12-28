@@ -43,13 +43,16 @@ public abstract class Am extends IActivityManager.Stub {
             Bundle core = new Bundle();
             core.putString("time_12_24", Boot.hours());
             core.putInt("debug_view_attributes", 0);
-            t.bindApplication(ai.processName, ai, ProviderInfoList.fromList(pm.providers()), test == null ? null : test.name, null, test == null ? null : test.args, test, test == null ? null : Sys.implement(Probe.Hand.class), 0, false, false, false, false,
+            t.bindApplication(ai.processName, ai, ProviderInfoList.fromList(pm.providers()), test == null ? null : test.name, null, test == null ? null : test.args, test, test == null ? null : Sys.implement(Probe.Hand.class), Adb.debug(ai), false, false, false, false,
                 new Configuration(Boot.config()), compat(), null, core, "unknown", null, null, new long[0]);
         } catch (RemoteException e) { throw new RuntimeException(e); }
         Boot.clock();
         Setelan.moved();
         Atm.get().go();
     }
+
+    /** The app waits for a debugger (`am start -D`), or has got one. */
+    public void showWaitingForDebugger(IApplicationThread t, boolean waiting) { if (waiting) Sys.host("toast 9000 " + Sys.tr("The app waits for a debugger")); }
 
     // ---- tests ----
     public void finishInstrumentation(IApplicationThread t, int code, Bundle results) {

@@ -339,6 +339,7 @@ async fn monkey(cx: &Cx, a: &[String], fd: &Fds) -> i32 {
 /// A command that began in the process before this one. Words: it goes on with these. None: `am instrument -w` in the process that runs the tests: what they say
 /// (tinydroid/Probe.java writes it to a file) until they are done.
 pub async fn follow(cx: Cx, v2: bool, words: Vec<String>, rx: Rc<Pipe>, tx: Rc<Pipe>) {
+    if words.first().is_some_and(|w| w == wire::TRACK) { return wire::track(cx, true, rx, tx).await; }
     if !words.is_empty() {
         let o = if v2 { Io::Packet(1, tx.clone(), false) } else { Io::Pipe(tx.clone()) };
         let r = super::cmds::run(&mut Sh::new(cx), words, Fds { i: Io::Null, e: if v2 { Io::Packet(2, tx.clone(), false) } else { o.clone() }, o }).await;

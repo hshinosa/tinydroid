@@ -306,6 +306,8 @@ pub fn coded(vm: &mut Vm, m: MethodId) -> bool { let x = vm.mth(m); x.flags & MF
 pub fn wake(vm: &mut Vm, m: MethodId, later: bool) -> bool {
     let x = vm.mth(m);
     x.flags &= !MF_CODE;
+    // that was made without a thought of a debugger
+    if vm.dbg.on || vm.dbg.bars(m) { return false; }
     let Some((f, i)) = vm.dj.kept.find(x) else { return false };
     if vm.dj.j.as_ref().map_or(true, |j| full(j)) { return false; }
     if vm.dj.kept.files[f].live[i] == GONE { return false; }
@@ -381,7 +383,7 @@ pub fn flushed(vm: &mut Vm) {
     for f in k.files.iter_mut() { f.live.iter_mut().for_each(|l| if *l < SLEPT { *l = NONE }); f.state.fill(0); }
     k.strs.clear();
     k.later.clear();
-    if k.there() { every(vm); }
+    if k.there() && !vm.dbg.on { every(vm); }
 }
 /// Objects were moved.
 pub fn moved(vm: &mut Vm) { for i in 0..vm.dj.kept.strs.len() { let (d, s, w) = vm.dj.kept.strs[i]; let r = vm.dexes[d as usize].r_strings.get(s); vm.dj.j.as_mut().unwrap().links[w as usize] = r; } }
@@ -619,7 +621,7 @@ pub fn seen(vm: &Vm, site: u32) -> ClassId { let k = MOST as u32 - 1 - site; vm.
 fn wait() -> (u64, u64) { static W: std::sync::OnceLock<(u64, u64)> = std::sync::OnceLock::new(); *W.get_or_init(|| std::env::var("TINYDROID_KEPT").ok().and_then(|v| v.parse::<u64>().ok()).filter(|v| *v > 0).map_or((OPEN, STILL), |v| (v * 1_000_000, STILL.min(v * 200_000)))) }
 /// Nobody waits for anything for `pause`, of which `ns` are for a part of the file. When to come back, in ns: 0 if there is more to do now, u64::MAX if there is nothing
 pub fn idle(vm: &mut Vm, ns: u64, pause: u64) -> u64 {
-    if vm.dj.kept.name.is_empty() || vm.dj.kept.off || vm.dj.state == 1 || pause < PAUSE { return u64::MAX; }
+    if vm.dj.kept.name.is_empty() || vm.dj.kept.off || vm.dj.state == 1 || vm.dbg.on || pause < PAUSE { return u64::MAX; }
     let (open, still) = wait();
     let now = vm.host.now();
     if vm.dj.kept.shown == 0 { vm.dj.kept.shown = now; }

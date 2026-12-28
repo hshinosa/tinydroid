@@ -137,7 +137,16 @@ Android Studio, Gradle, Flutter and React Native find the device as soon as `adb
 
 `screencap` leaves windows black that forbid pictures, as on a phone.
 
-There is no debugger (JDWP) yet: "Run" in Android Studio works, "Debug" does not.
+**Debugging.** Java and Kotlin code of an app under development (`android:debuggable`, as every debug build is) can be debugged over `adb`, by whatever speaks JDWP. In Android Studio that is "Debug", or "Attach Debugger to Android Process" for an app that runs already. By hand:
+
+    adb jdwp                                             # 4321, if the app that is open may be debugged
+    adb forward tcp:8700 jdwp:4321
+    jdb -attach localhost:8700 -sourcepath app/src/main/java
+
+    adb shell am start -D -n org.example.app/.MainActivity   # the app waits for the debugger before anything of it runs
+    adb shell am set-debug-app -w org.example.app            # the same whenever it is opened next, by whomever
+
+Breakpoints, steps, exceptions, watched fields, variables and what is in them, and calls of methods work. Code cannot be changed while it runs ("Apply Changes"), and native code has no debugger. While the main thread is halted, shell commands that the app side answers (`am`, `pm`, `settings`) say so and do nothing; `am force-stop` works. A released app is on no list and nobody can attach to it, as on a phone from the shop.
 
 The port is open to this computer only, and it does not ask for a key. The shell is that of a phone from the shop: it has no root and sees no data of apps that are not debuggable.
 
@@ -338,7 +347,7 @@ To measure yourself, build Tinydroid and run `python3 tests/memori.py`, or `tool
 - Sound: AAC, MP3, Ogg Vorbis, Opus, FLAC and WAV. HE-AAC plays without its high frequencies.
 - Without a graphics card OpenGL ES 1.1 to 3.0 is drawn by the processor. That is fine for 2D games and too slow for heavy 3D games.
 - Chinese, Japanese, Arabic, Hindi and other scripts are drawn with the fonts of the computer. Where it has none for a script, boxes stand in for the letters.
-- No debugger.
+- A debugger for Java and Kotlin, but none for native code.
 - What an app prints becomes a PDF file in the folder with the downloads.
 - In the browser: no network, no web pages in apps, and everything is interpreted.
 

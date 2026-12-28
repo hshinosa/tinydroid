@@ -1234,3 +1234,6 @@ Bluetooth mati, atau komputer ini tidak punya.
 
 macOS does not let Tinydroid use Bluetooth. That can be changed in System Settings, Privacy and Security, Bluetooth.
 macOS tidak mengizinkan Tinydroid memakai Bluetooth. Itu bisa diubah di Pengaturan Sistem, Privasi dan Keamanan, Bluetooth.
+
+The app waits for a debugger
+Aplikasi menunggu debugger
