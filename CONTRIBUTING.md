@@ -69,7 +69,7 @@ If the change can cost memory or time, measure it before and after with the scri
 
 Tinydroid is for trying and developing apps. These limits are part of what it is, and changes that weaken them are not merged, however useful they are for a single case:
 
-1. Google's packages, a client for the Play Store, or anything that pretends to be Google Play Services, the Play Store or a Google account.
+1. Google's packages, a client for the Play Store, or anything of Tinydroid that pretends to be Google Play Services, the Play Store or a Google account. This fork differs from the original project in one point: if somebody installs [microG](https://microg.org) and says yes to it in the settings, it may show apps the signature that it asks for. That holds for what microG has signed with its own key and for nothing else, and microG is not part of Tinydroid.
 2. A second device on the same computer, whether by an option, a variable, a file, a build profile or a cargo feature.
 3. A way for `adb`, a script or another app to tap, type or read the views in an app that is not debuggable.
 4. Root, or a shell that sees more than the shell of a phone.

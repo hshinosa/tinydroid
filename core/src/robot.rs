@@ -1,7 +1,7 @@
 //! May a program use the app in front? A person at the window always may, and is never asked. A program (a script, a shell, a test) taps, types and
 //! reads what is on the screen only while an app under development is in front (android:debuggable, which released apps do not have), or a page of
 //! Tinydroid itself. Everything that acts for a program comes through here, and there is no option that changes the answer. There is one app in a
-//! process: a question of the system that lies above an app (a permission, an installation, a choice of files) belongs to it.
+//! process, and what another one shows beside it is judged by itself: a question of the system that lies above an app (a permission, an installation, a choice of files) belongs to it.
 use crate::dex::{rd16, rd32};
 use crate::machine::Machine;
 use crate::vm::Vm;
@@ -13,9 +13,10 @@ pub fn begin(vm: &mut Vm, pkg: &str, apk: &str) { vm.ext.fw.robot = may(vm, pkg,
 /// May a program use this app, which may not be the one in front?
 pub fn may(vm: &mut Vm, pkg: &str, apk: &str) -> bool { (pkg, apk) == HOME || debuggable(vm, apk) }
 pub fn why(pkg: &str) -> String { format!("{pkg} is not debuggable. Tinydroid automates only apps under development.") }
-/// Why not, in one line; None if it may
+/// Why not, in one line; None if it may. A page of another app that lies among those of this one (java/tinydroid/Guest.java) counts as if it had been opened itself: nobody gets at a released app through one that is not.
 pub fn refused(vm: &Vm) -> Option<String> {
     let f = &vm.ext.fw;
+    if !f.guests.closed.is_empty() { return Some(why(&f.guests.closed)); }
     if f.robot { None } else if f.pkg.is_empty() { Some("the device is still starting".into()) } else { Some(why(&f.pkg)) }
 }
 /// The hands of a program: whoever has them was asked.

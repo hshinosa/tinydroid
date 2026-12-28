@@ -98,6 +98,14 @@ public final class Apps {
         write(new File(DIR, key(file) + ".act"), q.marshall());
         q.recycle();
     }
+    /** The names for which an app has a provider, read when somebody asks for a name that nobody knows */
+    static List<String> answers(App a) {
+        File f = new File(DIR, key(a.file) + ".prov");
+        try {
+            if (!f.exists()) { StringBuilder s = new StringBuilder("1"); for (PackageParser.Provider x : new PackageParser().parsePackage(new File(a.file), 0).providers) if (x.info.authority != null) s.append('\n').append(x.info.authority.replace(';', '\n')); write(f, s.toString().getBytes()); }
+            return Arrays.asList(read(f).split("\n"));
+        } catch (Exception e) { android.util.Log.w("tinydroid", "providers of " + a.pkg + ": " + e); return new ArrayList<>(); }
+    }
     /** Components of other apps that take this; `name` is what the data is called. */
     static List<Door> doors(Intent i, String type, String name) {
         ArrayList<Door> l = new ArrayList<>();
@@ -242,7 +250,7 @@ public final class Apps {
     /** What is known about a file is not true any more. */
     static void forget(App a) { lost(a.file); }
     /** What is known about an app that is not there any more, or not as it was */
-    static void lost(String file) { for (String e : new String[] { ".txt", ".png", ".ram", ".end", ".act", ".from" }) new File(DIR, key(file) + e).delete(); }
+    static void lost(String file) { for (String e : new String[] { ".txt", ".png", ".ram", ".end", ".act", ".prov", ".from" }) new File(DIR, key(file) + e).delete(); }
     public static void remove(App a) {
         clear(a);
         rm(new File("/data/app-lib/" + a.pkg));
@@ -260,7 +268,7 @@ public final class Apps {
     static ActivityInfo info(App a) {
         ActivityInfo i = new ActivityInfo();
         ApplicationInfo p = i.applicationInfo = new ApplicationInfo();
-        p.packageName = i.packageName = a.pkg; p.uid = Pm.UID + 1; p.targetSdkVersion = a.target; p.icon = i.icon = a.icon; p.theme = a.theme; p.processName = i.processName = a.pkg; p.nonLocalizedLabel = i.nonLocalizedLabel = a.label; p.enabled = i.enabled = i.exported = true; p.flags = ApplicationInfo.FLAG_INSTALLED | (a.system ? ApplicationInfo.FLAG_SYSTEM : 0) | ApplicationInfo.FLAG_HAS_CODE; Pm.place(p, Bundles.base(a.file));
+        p.packageName = i.packageName = a.pkg; p.uid = Pm.uid(a.pkg); p.targetSdkVersion = a.target; p.icon = i.icon = a.icon; p.theme = a.theme; p.processName = i.processName = a.pkg; p.nonLocalizedLabel = i.nonLocalizedLabel = a.label; p.enabled = i.enabled = i.exported = true; p.flags = ApplicationInfo.FLAG_INSTALLED | (a.system ? ApplicationInfo.FLAG_SYSTEM : 0) | ApplicationInfo.FLAG_HAS_CODE; Pm.place(p, Bundles.base(a.file));
         i.name = a.main;
         return i;
     }

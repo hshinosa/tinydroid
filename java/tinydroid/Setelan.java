@@ -58,6 +58,9 @@ public final class Setelan {
         return r;
     }
 
+    /** May microG, if somebody has installed it, stand in for Google's Play services? (Micro) */
+    public static boolean microg() { return get("microg", "0").equals("1"); }
+    public static void microg(boolean on) { put("microg", on ? "1" : null); }
     /** From the host: the other one of on and off */
     static void meter(String s) { meter(!meter()); }
 

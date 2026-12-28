@@ -830,6 +830,12 @@ Aplikasi ini hanya mau layar mendatar
 Web pages are turned off in the settings
 Halaman web dimatikan di Setelan
 
+Stand in for Google Play services
+Gantikan layanan Google Play
+
+Apps that look for Google Play services find microG, with the signature that it asks for. Only the real microG can do this. Applies from the next app you open.
+Aplikasi yang mencari layanan Google Play menemukan microG, dengan tanda tangan yang dimintanya. Hanya microG asli yang bisa begini. Berlaku mulai aplikasi berikutnya yang dibuka.
+
 Web pages can't be shown here
 Halaman web tidak bisa ditampilkan di sini
 
@@ -1071,3 +1077,21 @@ Aplikasi ini macet saat dibuka.
 
 Go back to the home screen?
 Kembali ke beranda?
+
+Voice recorder
+Perekam suara
+
+Record
+Rekam
+
+Stop
+Berhenti
+
+Recording
+Rekaman
+
+The microphone can't be used
+Mikrofon tidak bisa dipakai
+
+The recording can't be saved
+Rekaman tidak bisa disimpan

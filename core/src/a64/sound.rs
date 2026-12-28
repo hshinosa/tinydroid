@@ -1,10 +1,11 @@
-//! Sound out of native code: OpenSL ES and AAudio, both on top of the mixer in fw/audio.rs.
+//! Sound out of native code and into it: OpenSL ES and AAudio, both on top of the mixer in fw/audio.rs and of the microphone in fw/record.rs.
 //!
-//! Every player has a thread of its own, made by libc, on which the application is asked for more. The thread's program
+//! Every player and recorder has a thread of its own, made by libc, on which the application is asked for more. The thread's program
 //! is one function of this file: it waits, goes on in the application's callback, and comes back behind it.
 use super::hle::*;
 use super::proc::*;
 use crate::fw::audio::Voice;
+use crate::fw::record::{self, MicRc};
 use crate::vm::*;
 use std::collections::{HashMap, VecDeque};
 
@@ -21,7 +22,7 @@ pub struct Sound {
     /// tables of functions, by the name of the interface
     tables: HashMap<&'static str, u64>,
 }
-/// Something that plays. `call`/`user`: the application's callback; `ends`: where the buffers that it gave end, in frames
+/// Something that plays, or that records (`mic`). `call`/`user`: the application's callback; `ends`: where the buffers that it gave end, in frames
 #[derive(Default)]
 struct Player {
     voice: Option<Voice>, frame: u32, rate: u32, on: bool, call: u64, user: u64, ends: VecDeque<u64>, done: u32, thread: u32, asked: bool, dead: bool, /* its thread is in the application's callback */ inside: bool,
@@ -31,6 +32,8 @@ struct Player {
     tune: Option<crate::fw::tunes::Tune>, bad: bool, again: bool, all: bool, zero: u64,
     // a file that is not heard but written into the application's buffers: those that wait, what was decoded for the next one, how much is through
     room: Option<VecDeque<(u64, usize)>>, rest: Vec<i16>,
+    // a recorder writes into those buffers as well; `zero`: bytes that the first one has
+    mic: Option<MicRc>,
     // AAudio: the callback fills `buf` with `burst` frames
     a: bool, state: i32, burst: u32, buf: Vec<u8>, cap: u32, fmt: u32, ch: u32, base: u64, busy: bool,
 }
@@ -67,6 +70,11 @@ fn settle(vm: &mut Vm, c: &mut Ctx, p: &mut Player) -> Option<Trap> {
     vm.t().wake_at = now + 1_000_000;
     Some(Trap::Block(Wait::Sleep))
 }
+/// A recorder begins; the answer comes when it is known whether there is a microphone for it.
+fn hears(vm: &mut Vm, c: &mut Ctx, m: &MicRc) -> Result<bool, Trap> {
+    if !matches!(c.pend, Pend::Until(_)) { record::begin(vm, m); }
+    match record::begun(vm, m) { Some(ok) => Ok(ok), None => { c.pend = Pend::Until(0); vm.t().wake_at = vm.host.now() + 3_000_000; Err(Trap::Block(Wait::Sleep)) } }
+}
 /// The program of a player's thread
 fn turn(vm: &mut Vm, c: &mut Ctx) -> NRes {
     let h = r64(c.cpu.sp);
@@ -83,6 +91,35 @@ fn turn(vm: &mut Vm, c: &mut Ctx) -> NRes {
         return Ok(0);
     }
     let now = vm.host.now();
+    if let Some(m) = p.mic.clone() {
+        if p.a && std::mem::take(&mut p.busy) && c.cpu.x[0] as i32 != 0 { p.on = false; p.state = 10; record::end(vm, &m); }
+        if !p.on || p.a && p.call == 0 { return sleep(vm, u64::MAX); }
+        match record::begun(vm, &m) { None => return sleep(vm, now + 3_000_000), Some(false) => { p.on = false; return sleep(vm, u64::MAX); } _ => {} }
+        record::pump(vm, &m);
+        let mut m = m.borrow_mut();
+        if p.a {
+            if m.ready() < p.burst as usize { let at = record::soon(vm, &m, p.burst as usize - m.ready()); return sleep(vm, at); }
+            p.buf.resize((p.burst * p.frame) as usize, 0);
+            m.take(&mut p.buf);
+            p.busy = true;
+            (c.cpu.x[1], c.cpu.x[2], c.cpu.x[3], c.cpu.x[30]) = (p.user, p.buf.as_mut_ptr() as usize as u64, p.burst as u64, p.call);
+        } else {
+            let room = p.room.get_or_insert_default();
+            let Some(&(at, n)) = room.front() else { return sleep(vm, u64::MAX) };
+            let n = n / m.frame() * m.frame();
+            p.zero += (m.take(unsafe { std::slice::from_raw_parts_mut((at + p.zero) as usize as *mut u8, n - p.zero as usize) }) * m.frame()) as u64;
+            if (p.zero as usize) < n { let at = record::soon(vm, &m, (n - p.zero as usize) / m.frame()); return sleep(vm, at); }
+            room.pop_front();
+            p.zero = 0;
+            p.done += 1;
+            if p.call == 0 { return sleep(vm, now); }
+            (c.cpu.x[1], c.cpu.x[30]) = (p.user, p.call);
+        }
+        c.tail = stub(vm, "<sound turn>");
+        p.inside = true;
+        vm.t().wake_at = u64::MAX;
+        return Ok(if p.a { h } else { p.itf });
+    }
     if p.a {
         // what the callback has written, and whether it wants to go on
         if std::mem::take(&mut p.busy) {
@@ -182,12 +219,13 @@ fn turn(vm: &mut Vm, c: &mut Ctx) -> NRes {
 // ---- OpenSL ES ----
 const NO: u64 = 12; // SL_RESULT_FEATURE_UNSUPPORTED
 /// An object is a block with a pointer to its functions, its kind, and what is behind it.
-const ENGINE: u64 = 1; const MIX: u64 = 2; const PLAYER: u64 = 3;
+const ENGINE: u64 = 1; const MIX: u64 = 2; const PLAYER: u64 = 3; const RECORDER: u64 = 4;
 /// The functions of an interface in the order of its table; the names here are only ours.
 const TABLES: &[(&str, &[&str])] = &[
     ("SL_IID_OBJECT", &["Realize", "Resume", "GetState", "GetInterface", "RegisterCallback", "AbortAsync", "Destroy", "SetPriority", "GetPriority", "SetLoss"]),
-    ("SL_IID_ENGINE", &["no", "no", "CreateAudioPlayer", "no", "no", "no", "no", "CreateOutputMix", "no", "no", "zero1", "no", "zero0", "no", "zero1"]),
+    ("SL_IID_ENGINE", &["no", "no", "CreateAudioPlayer", "CreateAudioRecorder", "no", "no", "no", "CreateOutputMix", "no", "no", "zero1", "no", "zero0", "no", "zero1"]),
     ("SL_IID_PLAY", &["SetPlayState", "GetPlayState", "GetDuration", "GetPosition", "PlayCallback", "SetMask", "GetMask", "yes", "yes", "zero0", "yes", "zero0"]),
+    ("SL_IID_RECORD", &["SetRecordState", "GetRecordState", "yes", "GetPosition", "PlayCallback", "SetMask", "GetMask", "yes", "yes", "zero0", "yes", "zero0"]),
     ("SL_IID_BUFFERQUEUE", &["Enqueue", "Clear", "QueueState", "QueueCallback"]),
     ("SL_IID_VOLUME", &["SetLevel", "GetLevel", "GetMax", "SetMute", "GetMute", "yes", "zero0", "SetPan", "GetPan"]),
     ("SL_IID_PLAYBACKRATE", &["SetRate", "GetRate", "yes", "RateProps", "RateProps1", "RateRange"]),
@@ -238,7 +276,7 @@ pub fn functions(r: &mut dyn Table) {
     // the answer "nothing" in the first or second argument
     r.f("<sl zero0>", |_, c| { w32(x!(c, 1), 0); Ok(0) });
     r.f("<sl zero1>", |_, c| { w32(x!(c, 2), 0); Ok(0) });
-    r.f("<sl Realize>", |_, c| Ok(if r64(x!(c, 0) + 8) == PLAYER && of(c).bad { 11 } else { 0 }));
+    r.f("<sl Realize>", |_, c| Ok(match r64(x!(c, 0) + 8) { PLAYER if of(c).bad => 11, RECORDER if of(c).bad => 9, _ => 0 }));
     // sufficient data; Android never says that there is too much, and engines wait for just this answer
     r.f("<sl Enough>", |_, c| { w32(x!(c, 1), 2); Ok(0) });
     r.f("<sl Full>", |_, c| { unsafe { *(x!(c, 1) as usize as *mut i16) = 1000; } Ok(0) });
@@ -256,7 +294,7 @@ pub fn functions(r: &mut dyn Table) {
         let n = if n == "SL_IID_ANDROIDSIMPLEBUFFERQUEUE" { "SL_IID_BUFFERQUEUE" } else { n };
         let (kind, h) = (r64(o + 8), r64(o + 16));
         if n == "SL_IID_OBJECT" { w64(out, o); return Ok(0); }
-        let fits = match kind { ENGINE => n == "SL_IID_ENGINE", MIX => n == "SL_IID_VOLUME", _ => n != "SL_IID_ENGINE" };
+        let fits = match kind { ENGINE => n == "SL_IID_ENGINE", MIX => n == "SL_IID_VOLUME", RECORDER => matches!(n, "SL_IID_RECORD" | "SL_IID_BUFFERQUEUE" | "SL_IID_ANDROIDCONFIGURATION"), _ => !matches!(n, "SL_IID_ENGINE" | "SL_IID_RECORD") };
         if !fits { return Ok(NO); }
         let Some(p) = face(vm, n, kind, h) else { vm.log(4, "OpenSLES", &format!("no interface {n}")); return Ok(NO) };
         if n == "SL_IID_BUFFERQUEUE" { player(h).itf = p; }
@@ -264,11 +302,12 @@ pub fn functions(r: &mut dyn Table) {
         Ok(0)
     });
     r.f("<sl Destroy>", |vm, c| {
-        if r64(x!(c, 0) + 8) != PLAYER { return Ok(0); }
+        if !matches!(r64(x!(c, 0) + 8), PLAYER | RECORDER) { return Ok(0); }
         let p = of(c);
         if let Some(t) = settle(vm, c, p) { return Err(t); }
         if let Some(v) = p.voice.take() { v.close(vm); }
         if let Some(t) = p.tune.take() { t.close(vm); }
+        if let Some(m) = p.mic.take() { record::close(vm, &m); }
         p.dead = true;
         // without a thread nobody else looks at it
         if !p.asked { unsafe { drop(Box::from_raw(p)) } } else { wake(vm, p); }
@@ -314,6 +353,37 @@ pub fn functions(r: &mut dyn Table) {
         w64(out, e);
         Ok(0)
     });
+    // ---- recording ----
+    r.f("<sl CreateAudioRecorder>", |vm, c| {
+        let (out, src, to) = (x!(c, 1), x!(c, 2), x!(c, 3));
+        w64(out, 0);
+        if src == 0 || to == 0 { return Ok(2); }
+        let (from, loc, f) = (r64(src), r64(to), r64(to + 8));
+        // from the microphone, into buffers of the application
+        if from == 0 || r32(from) != 3 || loc == 0 || f == 0 || !matches!(r32(loc), 6 | 0x8000_07bd) || !matches!(r32(f), 2 | 4) { return Ok(9); }
+        let (ch, rate, bits) = (r32(f + 4), r32(f + 8) / 1000, r32(f + 12));
+        let fmt = match (bits, r32(f) == 4 && r32(f + 28) == 3) { (8, _) => 3, (16, _) => 2, (32, true) => 4, _ => return Ok(9) };
+        if !(1..=2).contains(&ch) || !(4000..=192_000).contains(&rate) { return Ok(9); }
+        let mic = if record::may(vm) { record::Mic::new(vm, rate, ch, fmt, rate as usize / 5, 1, 0) } else { vm.log(6, "OpenSLES", "Request requires android.permission.RECORD_AUDIO"); None };
+        let h = crate::handle(Player { bad: mic.is_none(), mic, rate, frame: ch * bits / 8, room: Some(VecDeque::new()), ..Default::default() });
+        let e = face(vm, "SL_IID_OBJECT", RECORDER, h).unwrap();
+        w64(out, e);
+        Ok(0)
+    });
+    r.f("<sl SetRecordState>", |vm, c| {
+        let (p, s, h) = (of(c), x!(c, 1) as u32, r64(x!(c, 0) + 16));
+        let Some(m) = p.mic.clone() else { return Ok(1) };
+        if !(1..=3).contains(&s) { return Ok(2); }
+        p.head = s == 1;
+        if s != 3 { p.on = false; record::end(vm, &m); return Ok(0); }
+        // whoever is refused is told nothing, as on Android, and gets nothing
+        if !p.on { p.on = hears(vm, c, &m)?; }
+        vm.t().wake_at = u64::MAX;
+        if p.on && !p.asked { p.asked = true; return start_thread(vm, c, h); }
+        wake(vm, p);
+        Ok(0)
+    });
+    r.f("<sl GetRecordState>", |_, c| { let p = of(c); w32(x!(c, 1), if p.on { 3 } else if p.head || !p.asked { 1 } else { 2 }); Ok(0) });
     // ---- playing ----
     r.f("<sl SetPlayState>", |vm, c| {
         let (p, s, h) = (of(c), x!(c, 1) as u32, r64(x!(c, 0) + 16));
@@ -334,7 +404,7 @@ pub fn functions(r: &mut dyn Table) {
         wake(vm, p);
         Ok(0)
     });
-    r.f("<sl GetPosition>", |vm, c| { let p = of(c); if p.room.is_some() { w32(x!(c, 1), (p.base * 1000 / (p.frame / 2).max(1) as u64 / p.rate.max(1) as u64) as u32); return Ok(0); } let mut n = p.voice.as_ref().map_or(0, |v| v.count(vm).0).wrapping_sub(p.zero); if let Some(i) = p.tune.as_ref().map(|t| t.info()) { if p.again && i.frames > 0 { n %= i.frames; } } w32(x!(c, 1), (n * 1000 / p.rate.max(1) as u64) as u32); Ok(0) });
+    r.f("<sl GetPosition>", |vm, c| { let p = of(c); if let Some(m) = p.mic.clone() { record::pump(vm, &m); w32(x!(c, 1), (m.borrow().pos * 1000 / p.rate as u64) as u32); return Ok(0); } if p.room.is_some() { w32(x!(c, 1), (p.base * 1000 / (p.frame / 2).max(1) as u64 / p.rate.max(1) as u64) as u32); return Ok(0); } let mut n = p.voice.as_ref().map_or(0, |v| v.count(vm).0).wrapping_sub(p.zero); if let Some(i) = p.tune.as_ref().map(|t| t.info()) { if p.again && i.frames > 0 { n %= i.frames; } } w32(x!(c, 1), (n * 1000 / p.rate.max(1) as u64) as u32); Ok(0) });
     r.f("<sl PlayCallback>", |_, c| { let p = of(c); p.end = x!(c, 1); p.end_user = x!(c, 2); p.end_itf = x!(c, 0); Ok(0) });
     r.f("<sl SetMask>", |_, c| { of(c).mask = x!(c, 1) as u32; Ok(0) });
     r.f("<sl GetMask>", |_, c| { w32(x!(c, 1), of(c).mask); Ok(0) });
@@ -403,7 +473,16 @@ pub fn functions(r: &mut dyn Table) {
     r.f("AAudioStreamBuilder_setErrorCallback", |_, _| Ok(0));
     r.f("AAudioStreamBuilder_openStream", |vm, c| {
         let b = player(x!(c, 0));
-        if b.mask == 1 { return Ok(-889i32 as u32 as u64); } // nothing to record from
+        if b.mask == 1 {
+            let (rate, ch, fmt) = (if b.rate == 0 { crate::fw::audio::RATE } else { b.rate }, b.ch.max(1), if b.fmt == 0 { 1 } else { b.fmt });
+            if !matches!(fmt, 1 | 2) || ch > 8 || !(4000..=192_000).contains(&rate) { return Ok(-883i32 as u32 as u64); }
+            if !record::may(vm) { vm.log(6, "AAudio", "Request requires android.permission.RECORD_AUDIO"); return Ok(-896i32 as u32 as u64); }
+            let burst = if b.burst > 0 { b.burst } else { rate / 100 };
+            let cap = b.cap.max(burst * 4);
+            let Some(m) = record::Mic::new(vm, rate, ch, if fmt == 1 { 2 } else { 4 }, cap as usize, 6, 0) else { return Ok(-889i32 as u32 as u64) };
+            w64(x!(c, 1), crate::handle(Player { a: true, mic: Some(m), rate, ch, fmt, frame: ch * if fmt == 1 { 2 } else { 4 }, call: b.call, user: b.user, burst, cap, level: cap as i32, state: 2, ..Default::default() }));
+            return Ok(0);
+        }
         let rate = if b.rate == 0 { crate::fw::audio::RATE } else { b.rate };
         let ch = if b.ch == 0 { 2 } else { b.ch };
         let fmt = if b.fmt == 0 { 2 } else { b.fmt };
@@ -417,22 +496,24 @@ pub fn functions(r: &mut dyn Table) {
     r.f("AAudioStream_requestStart", |vm, c| {
         let h = x!(c, 0);
         let p = player(h);
+        if let Some(m) = p.mic.clone() { if !p.on && !hears(vm, c, &m)? { return Ok(-896i32 as u32 as u64); } vm.t().wake_at = u64::MAX; }
         p.on = true; p.state = 4;
         if let Some(v) = &p.voice { v.run(vm, true); }
         if p.call != 0 && !p.asked { p.asked = true; return start_thread(vm, c, h); }
         wake(vm, p);
         Ok(0)
     });
-    fn halt(vm: &mut Vm, c: &mut Ctx, state: i32) -> NRes { let p = player(c.cpu.x[0]); p.on = false; p.state = state; if let Some(v) = &p.voice { v.run(vm, false); } Ok(0) }
+    fn halt(vm: &mut Vm, c: &mut Ctx, state: i32) -> NRes { let p = player(c.cpu.x[0]); if p.mic.is_some() && state != 10 { return Ok(-890i32 as u32 as u64); } p.on = false; p.state = state; if let Some(m) = p.mic.clone() { record::end(vm, &m); } if let Some(v) = &p.voice { v.run(vm, false); } Ok(0) }
     r.f("AAudioStream_requestPause", |vm, c| halt(vm, c, 6));
     r.f("AAudioStream_requestStop", |vm, c| halt(vm, c, 10));
-    r.f("AAudioStream_requestFlush", |vm, c| { let p = player(x!(c, 0)); if let Some(v) = &p.voice { v.clear(vm); } p.state = 8; Ok(0) });
-    r.f("AAudioStream_release", |vm, c| { if x!(c, 0) == 0 { return Ok(NULL); } let p = player(x!(c, 0)); if let Some(t) = settle(vm, c, p) { return Err(t); } p.state = 11; if let Some(v) = p.voice.take() { v.close(vm); } Ok(0) });
+    r.f("AAudioStream_requestFlush", |vm, c| { let p = player(x!(c, 0)); if p.mic.is_some() { return Ok(-890i32 as u32 as u64); } if let Some(v) = &p.voice { v.clear(vm); } p.state = 8; Ok(0) });
+    r.f("AAudioStream_release", |vm, c| { if x!(c, 0) == 0 { return Ok(NULL); } let p = player(x!(c, 0)); if let Some(t) = settle(vm, c, p) { return Err(t); } p.state = 11; if let Some(v) = p.voice.take() { v.close(vm); } if let Some(m) = &p.mic { record::end(vm, m); } Ok(0) });
     r.f("AAudioStream_close", |vm, c| {
         if x!(c, 0) == 0 { return Ok(NULL); }
         let p = player(x!(c, 0));
         if let Some(t) = settle(vm, c, p) { return Err(t); }
         if let Some(v) = p.voice.take() { v.close(vm); }
+        if let Some(m) = p.mic.take() { record::close(vm, &m); }
         p.dead = true;
         if !p.asked { unsafe { drop(Box::from_raw(p)) } } else { wake(vm, p); }
         Ok(0)
@@ -458,15 +539,30 @@ pub fn functions(r: &mut dyn Table) {
         v.feed(vm, data(at, (k * p.frame as u64) as usize));
         Ok(k)
     });
-    r.f("AAudioStream_read", |_, _| Ok(-890i32 as u32 as u64));
+    // int read(stream, buffer, frames, nanoseconds): waits until all of them are there
+    r.f("AAudioStream_read", |vm, c| {
+        let p = player(x!(c, 0));
+        let (at, n, wait) = (x!(c, 1), x!(c, 2) as i32, x!(c, 3) as i64);
+        let Some(m) = p.mic.clone() else { return Ok(-890i32 as u32 as u64) };
+        if at == 0 { return Ok(NULL); }
+        if n < 0 { return Ok(BAD); }
+        record::pump(vm, &m);
+        let now = vm.host.now();
+        let until = match c.pend { Pend::Until(t) => t, _ => now.saturating_add(wait.max(0) as u64) };
+        let mut m = m.borrow_mut();
+        let miss = (n as usize).min(m.cap).saturating_sub(m.ready());
+        if miss > 0 && wait > 0 && now < until && p.on { c.pend = Pend::Until(until); vm.t().wake_at = until.min(record::soon(vm, &m, miss)); return Err(Trap::Block(Wait::Sleep)); }
+        vm.t().wake_at = u64::MAX;
+        Ok(m.take(unsafe { std::slice::from_raw_parts_mut(at as usize as *mut u8, n as usize * p.frame as usize) }) as u64)
+    });
     macro_rules! ag { ($($n:expr, $p:ident => $v:expr;)*) => { $(r.f(concat!("AAudioStream_get", $n), |_, c| { let $p = player(x!(c, 0)); let _ = &$p; Ok(($v) as u32 as u64) });)* } }
     ag! { "SampleRate", p => p.rate; "ChannelCount", p => p.ch; "SamplesPerFrame", p => p.ch; "Format", p => p.fmt; "FramesPerBurst", p => p.burst; "FramesPerDataCallback", p => if p.call != 0 { p.burst } else { 0 }; "BufferCapacityInFrames", p => p.cap; "BufferSizeInFrames", p => p.level;
-        "DeviceId", _p => 1; "SharingMode", _p => 1; "PerformanceMode", _p => 10; "Direction", _p => 0; "SessionId", _p => -1i32; "Usage", _p => 1; "ContentType", _p => 2; "InputPreset", _p => 6; "AllowedCapturePolicy", _p => 1; }
+        "DeviceId", _p => 1; "SharingMode", _p => 1; "PerformanceMode", _p => 10; "Direction", p => p.mic.is_some(); "SessionId", _p => -1i32; "Usage", _p => 1; "ContentType", _p => 2; "InputPreset", _p => 6; "AllowedCapturePolicy", _p => 1; }
     r.f("AAudioStream_setBufferSizeInFrames", |_, c| { let p = player(x!(c, 0)); p.level = (x!(c, 1) as i32).clamp(p.burst as i32, p.cap as i32); Ok(p.level as u64) });
-    r.f("AAudioStream_getXRunCount", |vm, c| Ok(player(x!(c, 0)).voice.as_ref().map_or(0, |v| v.count(vm).2 as u64)));
-    r.f("AAudioStream_getFramesWritten", |vm, c| Ok(player(x!(c, 0)).voice.as_ref().map_or(0, |v| v.count(vm).1)));
-    r.f("AAudioStream_getFramesRead", |vm, c| Ok(player(x!(c, 0)).voice.as_ref().map_or(0, |v| v.count(vm).0)));
-    r.f("AAudioStream_getTimestamp", |vm, c| { let n = player(x!(c, 0)).voice.as_ref().map_or(0, |v| v.count(vm).0); if n == 0 { return Ok(-895i32 as u32 as u64); } w64(x!(c, 2), n); w64(x!(c, 3), vm.host.now()); Ok(0) });
+    r.f("AAudioStream_getXRunCount", |vm, c| { let p = player(x!(c, 0)); Ok(match &p.mic { Some(m) => m.borrow().lost, None => p.voice.as_ref().map_or(0, |v| v.count(vm).2 as u64) }) });
+    r.f("AAudioStream_getFramesWritten", |vm, c| { let p = player(x!(c, 0)); Ok(match &p.mic { Some(m) => { record::pump(vm, m); m.borrow().pos } None => p.voice.as_ref().map_or(0, |v| v.count(vm).1) }) });
+    r.f("AAudioStream_getFramesRead", |vm, c| { let p = player(x!(c, 0)); Ok(match &p.mic { Some(m) => m.borrow().read, None => p.voice.as_ref().map_or(0, |v| v.count(vm).0) }) });
+    r.f("AAudioStream_getTimestamp", |vm, c| { let n = player(x!(c, 0)).mic.as_ref().map(|m| { record::pump(vm, m); m.borrow().pos }); let n = if let Some(n) = n { n } else { player(x!(c, 0)).voice.as_ref().map_or(0, |v| v.count(vm).0) }; if n == 0 { return Ok(-895i32 as u32 as u64); } w64(x!(c, 2), n); w64(x!(c, 3), vm.host.now()); Ok(0) });
     for n in ["AAudioStream_isMMapUsed", "AAudioStream_isPrivacySensitive"] { r.f(n, |_, _| Ok(0)); }
     r.f("AAudio_convertResultToText", |_, c| Ok(if x!(c, 0) as i32 == 0 { b"AAUDIO_OK\0".as_ptr() } else { b"AAUDIO_ERROR\0".as_ptr() } as usize as u64));
     r.f("AAudio_convertStreamStateToText", |_, _| Ok(b"AAUDIO_STREAM_STATE\0".as_ptr() as usize as u64));
