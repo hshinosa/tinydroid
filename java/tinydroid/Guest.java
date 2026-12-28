@@ -94,17 +94,23 @@ final class Guest {
         try {
             app = Boot.thread.getInstrumentation().newApplication(loader, i.className == null ? "android.app.Application" : i.className, c);
             o.invoke(c, app);
-            ArrayMap<String, IContentProvider> l = new ArrayMap<>();
             java.lang.reflect.Field f = LoadedApk.class.getDeclaredField("mApplication");
             f.setAccessible(true); f.set(apk, app);
             Guest.<ArrayList<Application>>field(ActivityThread.class, Boot.thread, "mAllApplications").add(app);
-            for (ProviderInfo q : Pm.get().providers(p)) {
-                ContentProvider v = apk.getAppFactory().instantiateProvider(loader, q.name);
-                v.attachInfo(app, q);
-                synchronized (provs) { for (String a : q.authority.split(";")) provs.put(a, v.getIContentProvider()); }
-            }
+            List<ProviderInfo> l = Pm.get().providers(p);
+            soon = new ArrayList<>(l);
+            for (ProviderInfo q : l) serve(q);
+            soon = null;
             Boot.thread.getInstrumentation().callApplicationOnCreate(app);
         } finally { Thread.currentThread().setContextClassLoader(before); }
+    }
+    /** Providers that are still to be made. One of them may ask another one while it is, as it may on a phone. */
+    private ArrayList<ProviderInfo> soon;
+    private void serve(ProviderInfo q) throws ReflectiveOperationException {
+        if (!soon.remove(q)) return;
+        ContentProvider v = apk.getAppFactory().instantiateProvider(loader, q.name);
+        v.attachInfo(app, q);
+        synchronized (provs) { for (String a : q.authority.split(";")) provs.put(a, v.getIContentProvider()); }
     }
     /** A copy of the classes of a package. ApplicationLoaders would give everybody the same one. */
     private static LoadedApk load(ApplicationInfo i) throws ReflectiveOperationException {
@@ -131,7 +137,8 @@ final class Guest {
         IContentProvider p;
         if (pkg.equals(Pm.get().app.packageName)) { IContentProvider[] r = new IContentProvider[1]; Far.as(Pm.UID, () -> r[0] = Boot.thread.acquireExistingProvider(Boot.thread.getApplication(), auth, 0, true)); p = r[0]; }
         else {
-            Guest g = need(pkg);
+            Guest g = call(pkg);
+            if (g != null && g.soon != null && Looper.getMainLooper().isCurrentThread()) { for (ProviderInfo q : new ArrayList<>(g.soon)) if ((";" + q.authority + ";").contains(";" + auth + ";")) try { g.serve(q); } catch (ReflectiveOperationException e) { throw new RuntimeException(e); } } else g = need(pkg);
             if (g == null) return null;
             synchronized (g.provs) { p = g.provs.get(auth); }
         }

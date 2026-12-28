@@ -18,6 +18,8 @@ home; open "suite 60000"
 grep -A6 'Suite: .*FAILED\|panick' $T/log | cut -c1-220
 N=$(grep -c 'Suite: .*: ok' $T/log); F=$(grep -c 'Suite: .*FAILED' $T/log); grep -q 'Suite: done' $T/log || { echo "the end: FAILED, it did not get there"; F=$((F + 1)); }
 with() { echo "intent:#Intent;component=id.tinydroid.tuan/.Tuan;S.what=$1;end"; }
+open "suite 60000" "$(with web)"
+if grep -q "Suite: web pages of two apps" $T/one; then N=$((N + $(grep -c 'web pages of two apps: ok' $T/one))); F=$((F + $(grep -c 'web pages of two apps: FAILED' $T/one))); grep "web pages of two" $T/one; else echo "tamu: web pages: not looked at, there is no browser here"; fi
 open "until Halaman 20000; wait 500; tap 100 100" "$(with page)"
 is "a program gets nothing out of the page of a released app" "$(grep -c 'id.tinydroid.tamu is not debuggable' $T/one)" 1
 gms() { open "suite 60000" "$(with gms)"; sed -n 's/.*Suite: gms //p' $T/one; }

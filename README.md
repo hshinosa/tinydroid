@@ -63,13 +63,13 @@ Tinydroid is made for trying and developing apps, so it cannot be used to run a 
 
 - A computer runs one Tinydroid. Starting it again shows the window that is already open.
 - `adb` and scripts can tap, type and read the views only in apps that you are developing (debuggable ones).
-- It has no replacement for Google's services, no root, and says honestly that it is Tinydroid. Apps that insist on a certified phone will not run.
+- It has nothing of Google's services, no root, and says honestly that it is Tinydroid. This fork lets [microG](docs/usage.md#microg) stand in for them if you install it yourself. Apps that insist on a certified phone will not run.
 
 ## What works
 
 Apps made with Android's own views, Jetpack Compose, Flutter, React Native, web pages inside, or C and C++. OpenGL ES 3, video in H.264, H.265 and VP9, sound, files, the clipboard, split APKs, and the network.
 
-Not there: camera, Bluetooth, Google Play and everything that needs it, 32-bit libraries. Heavy 3D games stutter without a graphics card. Web pages inside apps need Chrome or Chromium on the computer. [All limitations](docs/usage.md#limitations)
+Not there: camera, Bluetooth, Google Play and what needs it (some of it works with [microG](docs/usage.md#microg), which you can install), 32-bit libraries. Heavy 3D games stutter without a graphics card. Web pages inside apps need Chrome or Chromium on the computer. [All limitations](docs/usage.md#limitations)
 
 ## Contributing
 

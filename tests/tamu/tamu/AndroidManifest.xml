@@ -11,6 +11,7 @@
         <service android:name=".Rumah$Biasa" android:exported="true" android:permission="id.tinydroid.tamu.BIASA" />
         <service android:name=".Rumah$Tugas" android:exported="false" android:permission="android.permission.BIND_JOB_SERVICE" />
         <receiver android:name=".Rumah$Kabar" android:exported="true"><intent-filter><action android:name="id.tinydroid.tamu.KABAR" /></intent-filter></receiver>
+        <provider android:name=".Rumah$Awal" android:authorities="id.tinydroid.tamu.awal" android:exported="false" android:initOrder="5" />
         <provider android:name=".Rumah$Isi" android:authorities="id.tinydroid.tamu.isi" android:exported="true" />
         <provider android:name=".Rumah$Rahasia" android:authorities="id.tinydroid.tamu.rahasia" android:exported="false" android:grantUriPermissions="true" />
         <activity android:name=".Rumah$Halaman" android:exported="true"><intent-filter><action android:name="id.tinydroid.tamu.HALAMAN" /><category android:name="android.intent.category.DEFAULT" /></intent-filter></activity>

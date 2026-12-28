@@ -73,6 +73,13 @@ public class Rumah extends Application {
                     r.writeNoException(); r.writeString(ok + " " + Tugas.who); return true;
                 }
                 case 11: { PendingIntent p = PendingIntent.getBroadcast(c, 1, new Intent("id.tinydroid.tamu.KABAR").setPackage(c.getPackageName()).putExtra("from", "pending"), 0); r.writeNoException(); p.writeToParcel(r, 0); return true; }
+                case 13: { // what belongs to each app alone
+                    Bundle b = new Bundle(); b.putString("id", android.provider.Settings.Secure.getString(c.getContentResolver(), "android_id"));
+                    NotificationManager m = c.getSystemService(NotificationManager.class); m.createNotificationChannel(new NotificationChannel("t", "T", 3)); b.putInt("channels", m.getNotificationChannels().size());
+                    android.webkit.CookieManager k = android.webkit.CookieManager.getInstance(); k.setCookie("http://tuan.test/", "g=1"); b.putString("cookies", k.getCookie("http://tuan.test/"));
+                    try { java.security.KeyStore s = java.security.KeyStore.getInstance("AndroidKeyStore"); s.load(null); b.putBoolean("key", s.containsAlias("k")); } catch (Exception e) { throw new RuntimeException(e); }
+                    r.writeNoException(); r.writeBundle(b); return true;
+                }
                 case 12: new Thread(() -> { throw new Error("in a thread"); }, "jatuh").start(); r.writeNoException(); return true;
             }
             return false;
@@ -92,6 +99,11 @@ public class Rumah extends Application {
     public static class Biasa extends Tutup { }
     public static class Tugas extends JobService { static CountDownLatch done; static String who; @Override public boolean onStartJob(JobParameters p) { who = getPackageName() + " " + android.os.Process.myUid(); done.countDown(); return false; } @Override public boolean onStopJob(JobParameters p) { return false; } }
     public static class Kabar extends BroadcastReceiver { @Override public void onReceive(Context c, Intent i) { c.sendBroadcast(new Intent("id.tinydroid.tuan.DATANG").setPackage("id.tinydroid.tuan").putExtra("x", "receiver " + i.getStringExtra("from") + " " + c.getPackageName())); } }
+    /** Asks the next one while it is made itself */
+    public static class Awal extends ContentProvider {
+        @Override public boolean onCreate() { try (Cursor c = getContext().getContentResolver().query(Uri.parse("content://id.tinydroid.tamu.isi/x"), null, null, null, null)) { made += "first " + (c == null ? 0 : c.getCount()) + " "; } return true; }
+        @Override public Cursor query(Uri u, String[] p, String s, String[] a, String o) { return null; } @Override public String getType(Uri u) { return null; } @Override public Uri insert(Uri u, ContentValues v) { return null; } @Override public int delete(Uri u, String s, String[] a) { return 0; } @Override public int update(Uri u, ContentValues v, String s, String[] a) { return 0; }
+    }
     public static class Isi extends ContentProvider {
         @Override public boolean onCreate() { made += "provider "; return true; }
         @Override public Cursor query(Uri u, String[] p, String s, String[] a, String o) { MatrixCursor c = new MatrixCursor(new String[] { "_id", "who", "pkg" }); for (int i = 0; i < 300; i++) c.addRow(new Object[] { i, who(getContext()), getCallingPackage() }); return c; }
@@ -104,7 +116,14 @@ public class Rumah extends Application {
     }
     public static class Rahasia extends Isi { @Override public boolean onCreate() { return true; } }
     public static class Halaman extends Activity {
-        @Override protected void onCreate(Bundle b) { super.onCreate(b); if (b == null && !getIntent().getBooleanExtra("stay", false)) startActivityForResult(new Intent(this, Dalam.class), 5); }
+        @Override protected void onCreate(Bundle b) { super.onCreate(b);
+            if (getIntent().getBooleanExtra("web", false)) {
+                android.webkit.WebView w = new android.webkit.WebView(this); w.getSettings().setJavaScriptEnabled(true); w.getSettings().setDomStorageEnabled(true); setContentView(w);
+                w.setWebChromeClient(new android.webkit.WebChromeClient() { @Override public void onReceivedTitle(android.webkit.WebView v, String t) { if (t.startsWith("saw")) { setResult(RESULT_OK, new Intent().putExtra("saw", t)); finish(); } } });
+                w.loadDataWithBaseURL("http://tuan.test/", "<script>const s='saw '+document.cookie+'|'+localStorage.x;document.cookie='h=1;max-age=9999';localStorage.x='guest';document.title=s</script>", "text/html", "utf-8", null);
+                return;
+            }
+            if (b == null && !getIntent().getBooleanExtra("stay", false)) startActivityForResult(new Intent(this, Dalam.class), 5); }
         @Override protected void onActivityResult(int q, int c, Intent d) { setResult(RESULT_OK, new Intent().putExtra("who", getCallingPackage() + " " + android.os.Process.myUid() + " " + getPackageName()).putExtra("in", d.getStringExtra("in")).setData(Uri.parse("content://" + getPackageName() + ".rahasia/satu")).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION).putExtra("x", new Barang(getIntent().<Barang>getParcelableExtra("x").s))); finish(); }
     }
     public static class Dalam extends Activity { @Override protected void onResume() { super.onResume(); setResult(RESULT_OK, new Intent().putExtra("in", "inside " + getCallingPackage())); finish(); } }

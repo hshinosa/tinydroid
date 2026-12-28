@@ -47,13 +47,25 @@ public class Tuan extends Activity {
     Intent at(String cls) { return new Intent().setComponent(new ComponentName(T, T + ".Rumah$" + cls)); }
 
     final BlockingQueue<Object[]> results = new LinkedBlockingQueue<>();
-    @Override protected void onActivityResult(int q, int c, Intent d) { results.add(new Object[] { q, c, d }); }
+    android.webkit.WebView web; String saw;
+    @Override protected void onActivityResult(int q, int c, Intent d) {
+        if (q == 4) { saw = d == null ? null : d.getStringExtra("saw"); web.loadDataWithBaseURL("http://tuan.test/", "<script>document.title='again '+document.cookie+'|'+localStorage.x</script>", "text/html", "utf-8", null); return; }
+        results.add(new Object[] { q, c, d }); }
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
         setContentView(new android.view.View(this));
         String what = getIntent().getStringExtra("what");
         if (b != null) return;
         if ("page".equals(what)) { startActivityForResult(at("Halaman").putExtra("stay", true), 3); return; }
+        if ("web".equals(what)) {
+            android.webkit.WebView w = new android.webkit.WebView(this); w.getSettings().setJavaScriptEnabled(true); w.getSettings().setDomStorageEnabled(true); setContentView(w);
+            w.setWebChromeClient(new android.webkit.WebChromeClient() { @Override public void onReceivedTitle(android.webkit.WebView v, String t) {
+                if (t.equals("first")) startActivityForResult(at("Halaman").putExtra("web", true), 4);
+                else if (t.startsWith("again")) { test("web pages of two apps", () -> { eq(saw, "saw g=1|undefined"); eq(t, "again t=1|app"); eq(android.webkit.CookieManager.getInstance().getCookie("http://tuan.test/"), "t=1"); }); Log.i("Suite", "done"); }
+            } });
+            w.loadDataWithBaseURL("http://tuan.test/", "<script>document.cookie='t=1;max-age=9999';localStorage.x='app';document.title='first'</script>", "text/html", "utf-8", null);
+            web = w; return;
+        }
         if ("gms".equals(what)) { new Thread(this::gms).start(); return; }
         // from the main thread, before anything else: the other one has to come while this thread waits
         test("a provider that somebody asks for on the main thread", () -> { try (Cursor c = getContentResolver().query(Uri.parse("content://" + T + ".isi/x"), null, null, null, null)) { eq(c.getCount(), 300); } });
@@ -95,7 +107,7 @@ public class Tuan extends Activity {
             int its = pm.getPackageUid(T, 0);
             String[] w = b.getString("who").split(" ");
             eq(w[0], "" + uid); eq(w[1], "" + pid); eq(w[2], "" + its); yes(!w[3].equals("" + pid), "the same process"); eq(w[4], getPackageName());
-            eq(b.getString("me"), T + " " + its + " /data/user/0/" + T); eq(b.getString("made"), "attach provider create"); eq(b.getString("process"), T); eq(b.getString("class"), "own"); eq(b.getString("label"), "Tamu");
+            eq(b.getString("me"), T + " " + its + " /data/user/0/" + T); eq(b.getString("made"), "attach provider first 300 create"); eq(b.getString("process"), T); eq(b.getString("class"), "own"); eq(b.getString("label"), "Tamu");
             eq(b.getString("cleared"), "" + its); eq(b.getString("restored"), "" + uid); eq(b.getInt("starts"), 1);
             eq(b.getInt("biasa"), 0); eq(b.getInt("kamera"), -1);
             eq(android.os.Process.myUid(), uid); eq(Binder.getCallingUid(), uid); eq(getApplication().getPackageName(), getPackageName());
@@ -157,6 +169,17 @@ public class Tuan extends Activity {
             try { getContentResolver().insert(u, new ContentValues()); yes(false, "inserted"); } catch (UnsupportedOperationException e) { eq(e.getMessage(), "only to look at"); }
             try { getContentResolver().query(Uri.parse("content://" + T + ".rahasia/x"), null, null, null, null); yes(false, "opened what is not exported"); } catch (SecurityException e) { }
             eq(getContentResolver().query(Uri.parse("content://id.tinydroid.nobody/x"), null, null, null, null), null);
+        });
+        test("what each app has for itself", () -> {
+            android.security.keystore.KeyGenParameterSpec s = new android.security.keystore.KeyGenParameterSpec.Builder("k", 3).setBlockModes("GCM").setEncryptionPaddings("NoPadding").build();
+            javax.crypto.KeyGenerator g = javax.crypto.KeyGenerator.getInstance("AES", "AndroidKeyStore"); g.init(s); g.generateKey();
+            android.webkit.CookieManager.getInstance().setCookie("http://tuan.test/", "a=1");
+            Bundle b = ask(k[0], 13, null).readBundle();
+            String id = android.provider.Settings.Secure.getString(getContentResolver(), "android_id"); yes(id.length() == 16 && !id.equals(b.getString("id")), id);
+            eq(b.getInt("channels"), 1); eq(getSystemService(NotificationManager.class).getNotificationChannels().size(), 0);
+            eq(b.getString("cookies"), "g=1"); eq(android.webkit.CookieManager.getInstance().getCookie("http://tuan.test/"), "a=1");
+            eq(b.getBoolean("key"), false); java.security.KeyStore y = java.security.KeyStore.getInstance("AndroidKeyStore"); y.load(null); eq(y.containsAlias("k"), true);
+            android.webkit.CookieManager.getInstance().removeAllCookies(null);
         });
         test("and what is not for the other one", () -> eq(ask(k[0], 9, null).readString(), "refused"));
         BlockingQueue<String> news = new LinkedBlockingQueue<>();

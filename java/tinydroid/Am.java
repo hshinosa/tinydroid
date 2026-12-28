@@ -366,7 +366,7 @@ public abstract class Am extends IActivityManager.Stub {
             String me = Pm.me();
             boolean some; synchronized (let) { some = let.stream().anyMatch(x -> { String[] w = x.split(" ", 3); return w[0].equals(me) && w[2].startsWith("content://" + auth + "/"); }); }
             if (!me.equals(p.packageName) && !p.exported && !some) throw new SecurityException("Permission Denial: opening provider " + p.name + " from " + me + " that is not exported from UID " + p.applicationInfo.uid);
-            if (!some && !holds(me, p.readPermission, p.packageName) && !holds(me, p.writePermission, p.packageName)) throw new SecurityException("Permission Denial: opening provider " + p.name + " from " + me + " requires " + p.readPermission + " or " + p.writePermission);
+            if (!some && !me.equals(p.packageName) && !holds(me, p.readPermission, p.packageName) && !holds(me, p.writePermission, p.packageName)) throw new SecurityException("Permission Denial: opening provider " + p.name + " from " + me + " requires " + p.readPermission + " or " + p.writePermission);
             h.provider = Guest.provider(p.packageName, auth);
             if (h.provider == null) return null;
         } // (what of the app is there the framework finds itself)
