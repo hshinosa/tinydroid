@@ -50,9 +50,9 @@ jobs:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with: { name: program, path: out }
-      - run: mkdir -p shots && tar -xJf out/mac.tar.xz -C /tmp && cp /tmp/tinydroid-macos-x86_64/Tinydroid.app/Contents/MacOS/tinydroid out/ && bash out/all.sh /tmp/tinydroid-macos-x86_64/Tinydroid.app shots/all; cut -c1-400 shots/all/all.txt
+      - run: mkdir -p shots && tar -xJf out/mac.tar.xz -C ~ && cp ~/tinydroid-macos-x86_64/Tinydroid.app/Contents/MacOS/tinydroid out/ && bash out/all.sh ~/tinydroid-macos-x86_64/Tinydroid.app shots/all; cut -c1-400 shots/all/all.txt
       - if: always()
-        run: bash tests/macnote.sh /tmp/tinydroid-macos-x86_64/Tinydroid.app 2>&1 | tee shots/note.txt
+        run: bash tests/macnote.sh ~/tinydroid-macos-x86_64/Tinydroid.app 2>&1 | tee shots/note.txt
       - if: always()
         run: python3 -I tests/macprobe.py > shots/probe2.txt 2>&1; head -c 4000 shots/probe2.txt
       - if: always()
