@@ -12,20 +12,23 @@ import static tinydroid.Sys.tr;
 
 /**
  * Asks whether an app may see the contacts, the calendar, the messages or the calls of this device, whether it is to be the one for messages, and which account it means. Camera,
- * microphone, place and phone are refused without a question, because there are none here.
+ * microphone and place are asked for only where the computer has them to lend (Senses), and refused without a question otherwise, as the phone always is.
  */
 public final class Ask extends Activity {
     static final class Group {
         final String name; final String[] perms;
         Group(String name, String... perms) { this.name = name; this.perms = perms; for (int i = 0; i < perms.length; i++) perms[i] = "android.permission." + perms[i]; }
         boolean of(String p) { return Arrays.asList(perms).contains(p); }
-        String label() { switch (name) { case "CONTACTS": return tr("Contacts"); case "CALENDAR": return tr("Calendar"); case "SMS": return tr("SMS"); default: return tr("Call logs"); } }
+        String label() { switch (name) { case "CONTACTS": return tr("Contacts"); case "CALENDAR": return tr("Calendar"); case "SMS": return tr("SMS"); case "CAMERA": return tr("Camera"); case "MICROPHONE": return tr("Microphone"); case "LOCATION": return tr("Location"); default: return tr("Call logs"); } }
         /** What a phone asks, word for word */
         String asks(String app) {
             switch (name) {
                 case "CONTACTS": return tr("Allow {0} to access your contacts?", app);
                 case "CALENDAR": return tr("Allow {0} to access your calendar?", app);
                 case "SMS": return tr("Allow {0} to send and view SMS messages?", app);
+                case "CAMERA": return tr("Allow {0} to take pictures and record video?", app);
+                case "MICROPHONE": return tr("Allow {0} to record audio?", app);
+                case "LOCATION": return tr("Allow {0} to access this device's location?", app);
                 default: return tr("Allow {0} to access your phone call logs?", app);
             }
         }
@@ -40,12 +43,17 @@ public final class Ask extends Activity {
     }
     private static File file() { return new File("/data/system/refusals", Pm.get().app.packageName); }
     private static ArrayList<String> no() { ArrayList<String> l = new ArrayList<>(); if (file().exists()) try { for (String s : Apps.read(file()).split("\n")) if (s.indexOf('=') > 0) l.add(s); } catch (IOException e) { } return l; }
-    static final Group[] GROUPS = {
+    private static final Group[] ALWAYS = {
         new Group("CONTACTS", "READ_CONTACTS", "WRITE_CONTACTS", "GET_ACCOUNTS"),
         new Group("CALENDAR", "READ_CALENDAR", "WRITE_CALENDAR"),
         new Group("SMS", "READ_SMS", "SEND_SMS", "RECEIVE_SMS", "RECEIVE_MMS", "RECEIVE_WAP_PUSH"),
         new Group("CALL_LOG", "READ_CALL_LOG", "WRITE_CALL_LOG", "PROCESS_OUTGOING_CALLS"),
+    }, LENT = {
+        new Group("CAMERA", "CAMERA"),
+        new Group("MICROPHONE", "RECORD_AUDIO"),
+        new Group("LOCATION", "ACCESS_FINE_LOCATION", "ACCESS_COARSE_LOCATION", "ACCESS_BACKGROUND_LOCATION"),
     };
+    static final Group[] GROUPS = Senses.there() ? java.util.stream.Stream.of(ALWAYS, LENT).flatMap(Arrays::stream).toArray(Group[]::new) : ALWAYS;
     /** Comes with a role only */
     static final Group PHONE = new Group("PHONE", "READ_PHONE_STATE", "READ_PHONE_NUMBERS", "CALL_PHONE", "ANSWER_PHONE_CALLS");
     static final String PERMS = "android.content.pm.action.REQUEST_PERMISSIONS", NAMES = "android.content.pm.extra.REQUEST_PERMISSIONS_NAMES", RESULTS = "android.content.pm.extra.REQUEST_PERMISSIONS_RESULTS";

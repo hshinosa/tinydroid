@@ -28,6 +28,7 @@ mod os;
 #[path = "win/mod.rs"]
 mod os;
 mod roam;
+mod senses;
 mod serve;
 mod web;
 mod card;
@@ -48,7 +49,7 @@ use tinydroid_core::tr;
 /// Where the picture goes
 #[derive(Clone)]
 enum View { Nowhere, Page(std::rc::Rc<std::cell::RefCell<serve::Serve>>, (i32, i32)), #[cfg(windows)] Window }
-struct H { data: String, /* a file with code that is being written (vault.rs) */ shelf: Option<std::fs::File>, t0: std::time::Instant, seen: std::cell::Cell<(u64, u64)>, quiet: i32, net: net::Net, sound: std::rc::Rc<std::cell::RefCell<Sound>>, view: View, fonts: fonts::Fonts }
+struct H { data: String, /* a file with code that is being written (vault.rs) */ shelf: Option<std::fs::File>, t0: std::time::Instant, seen: std::cell::Cell<(u64, u64)>, quiet: i32, net: net::Net, sound: std::rc::Rc<std::cell::RefCell<Sound>>, view: View, fonts: fonts::Fonts, fake: Option<std::rc::Rc<std::cell::RefCell<senses::Fake>>> }
 /// The test app has said that it is done.
 static SUITE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 /// What the device plays, on its way to the window
@@ -76,6 +77,7 @@ impl Host for H {
     fn hold(&mut self, until: u64) { if let View::Window = self.view { os::window::hold(until.saturating_sub(if until == 0 { 0 } else { self.now() })) } }
     fn gl(&mut self) -> Result<Box<dyn tinydroid_core::gl::host::Driver>, String> { card::begin(tinydroid_core::gl::host::insists())?; let d = os::gl::open(tinydroid_core::gl::host::desktop())?; cold::thaw(); Ok(d) }
     fn listening(&self) -> bool { self.sound.borrow().on }
+    fn sense(&mut self, cmd: &str) -> bool { if let Some(f) = &self.fake { return cmd.is_empty() || f.borrow_mut().ask(cmd); } match &self.view { View::Page(w, _) => { if !cmd.is_empty() { w.borrow_mut().sense(cmd); } true } _ => false } }
     fn font(&mut self, script: &str) -> Option<(&'static [u8], usize)> { self.fonts.find(script) }
     fn audio(&mut self, pcm: &[i16]) { self.sound.borrow_mut().pcm.extend_from_slice(pcm) }
     /// While a computer sleeps, the clock of Windows goes on and that of Linux stands still. Apps know the latter:
@@ -379,7 +381,7 @@ fn run(mut o: Opt, raw: Vec<String>) -> Result<(), String> {
     });
     if o.program {
         return prog::be(|lent| {
-            let host = Box::new(H { data: o.data.clone(), shelf: None, t0: std::time::Instant::now(), seen: Default::default(), /* its output is that of the program */ quiet: 8, net: net::Net::new(o.cfg.net, o.proxy.clone()), sound: Default::default(), view: View::Nowhere, fonts: Default::default() });
+            let host = Box::new(H { data: o.data.clone(), shelf: None, t0: std::time::Instant::now(), seen: Default::default(), /* its output is that of the program */ quiet: 8, net: net::Net::new(o.cfg.net, o.proxy.clone()), sound: Default::default(), view: View::Nowhere, fonts: Default::default(), fake: None });
             let mut fs = os::fs::HostFs::new(&o.sys, &o.data);
             if !o.share.is_empty() { let _ = fs.share(&o.share); }
             for x in lent.chunks(2) { fs.bind(&x[0], &x[1]); }
@@ -407,7 +409,8 @@ fn run(mut o: Opt, raw: Vec<String>) -> Result<(), String> {
     let page = match o.serve { Some(p) => Some(match o.fds.as_deref().and_then(serve::Serve::resume) { Some(w) => w, None => { println!("http://localhost:{p}/"); serve::Serve::new(p)? } }), None => None };
     let page = page.map(|mut w| { w.data = o.data.clone(); std::rc::Rc::new(std::cell::RefCell::new(w)) });
     let view = match &page { Some(w) => View::Page(w.clone(), (o.cfg.w, o.cfg.h)), #[cfg(windows)] None if o.window => View::Window, None => View::Nowhere };
-    let host = Box::new(H { data: o.data.clone(), shelf: None, t0, seen: Default::default(), quiet: o.quiet, net: net::Net::new(o.cfg.net, o.proxy.clone()), sound: sound.clone(), view, fonts: Default::default() });
+    let fake = senses::wanted().then(|| std::rc::Rc::new(std::cell::RefCell::new(senses::Fake::default())));
+    let host = Box::new(H { data: o.data.clone(), shelf: None, t0, seen: Default::default(), quiet: o.quiet, net: net::Net::new(o.cfg.net, o.proxy.clone()), sound: sound.clone(), view, fonts: Default::default(), fake: fake.clone() });
     let mut fs = os::fs::HostFs::new(&o.sys, &o.data);
     if !o.share.is_empty() { if let Err(e) = fs.share(&o.share) { eprintln!("--share: {e}"); } }
     let mut guest = String::new();
@@ -490,6 +493,7 @@ fn run(mut o: Opt, raw: Vec<String>) -> Result<(), String> {
                 become_(&to, &rest, t0.elapsed().as_secs_f64(), None, m, &mut adb, &mut None);
             }
             let d = adb.as_mut().map_or(d, |a| d.min(a.pump(m)));
+            let d = fake.as_ref().map_or(d, |f| { let now = m.vm.host.now(); d.min(f.borrow_mut().pump(m, now)) });
             let now = m.vm.host.now();
             if now >= end || m.vm.exit_code.is_some() { break; }
             if d > 0 {

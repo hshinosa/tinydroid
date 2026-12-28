@@ -574,6 +574,12 @@ SMS
 Call logs
 Log panggilan
 
+Microphone
+Mikrofon
+
+Location
+Lokasi
+
 Allow {0} to access your contacts?
 Izinkan {0} mengakses kontak?
 
@@ -582,6 +588,15 @@ Izinkan {0} mengakses kalender?
 
 Allow {0} to send and view SMS messages?
 Izinkan {0} mengirim dan melihat SMS?
+
+Allow {0} to take pictures and record video?
+Izinkan {0} mengambil gambar dan merekam video?
+
+Allow {0} to record audio?
+Izinkan {0} merekam audio?
+
+Allow {0} to access this device's location?
+Izinkan {0} mengakses lokasi perangkat ini?
 
 Allow {0} to access your phone call logs?
 Izinkan {0} mengakses log panggilan telepon?

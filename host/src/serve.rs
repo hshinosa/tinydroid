@@ -21,15 +21,18 @@ pub unsafe fn back<T: FromRawFd>(s: &str) -> Option<T> { Some(T::from_raw_fd(s.p
 pub unsafe fn back<T: FromRawSocket>(s: &str) -> Option<T> { Some(T::from_raw_socket(crate::os::sock::adopt(s.parse().ok()?) as _)) }
 
 /// `data`: the storage folder, for files that are dropped on the page. `open`: an app that came that way.
-pub struct Serve { l: TcpListener, c: Option<Client>, pub data: String, pub open: Option<String> }
+/// `asked`: what is wanted of its camera and so on just now: a page that comes later has to know it, too.
+pub struct Serve { asked: Vec<String>, l: TcpListener, c: Option<Client>, pub data: String, pub open: Option<String> }
 /// A file on its way in: what is there so far, where it goes, and how many bytes are missing
 struct Gift { f: std::fs::File, part: String, dir: String, name: String, left: u64 }
 /// `busy`: so many parts of the picture are on their way to the window; `new`: it has not got any yet
-struct Client { gift: Option<Gift>, s: TcpStream, up: bool, sound: bool, inp: Vec<u8>, out: Vec<u8>, busy: u32, new: bool }
+struct Client { gift: Option<Gift>, s: TcpStream, up: bool, sound: bool, inp: Vec<u8>, /* a message whose end has not come yet */ part: Option<(u8, Vec<u8>)>, out: Vec<u8>, busy: u32, new: bool }
+/// The longest message that the page may send: a picture of its camera
+const LONGEST: usize = 16 << 20;
 fn sha1(d: &[u8]) -> Vec<u8> { let mut h = tinydroid_core::crypto::Hash::new(tinydroid_core::crypto::SHA1); h.update(d); h.finish() }
 fn b64(d: &[u8]) -> String { let a = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"; d.chunks(3).map(|c| { let n = (c[0] as u32) << 16 | (*c.get(1).unwrap_or(&0) as u32) << 8 | *c.get(2).unwrap_or(&0) as u32; (0..4).map(|i| if i <= c.len() { a[(n >> (18 - 6 * i) & 63) as usize] as char } else { '=' }).collect::<String>() }).collect() }
 impl Client {
-    fn new(s: TcpStream, up: bool) -> Client { let _ = s.set_nonblocking(true); let _ = s.set_nodelay(true); Client { gift: None, s, up, sound: false, inp: vec![], out: vec![], busy: 0, new: true } }
+    fn new(s: TcpStream, up: bool) -> Client { let _ = s.set_nonblocking(true); let _ = s.set_nodelay(true); Client { gift: None, s, up, sound: false, inp: vec![], part: None, out: vec![], busy: 0, new: true } }
     fn send(&mut self, op: u8, d: &[u8]) { self.piece(op, d, true) }
     /// A message can come in pieces: the first one says what it is, the others are 0.
     fn piece(&mut self, op: u8, d: &[u8], last: bool) {
@@ -65,14 +68,28 @@ impl Client {
         }
         true
     }
+    /// The next message. Long ones can come in pieces, and between them short ones about the connection.
     fn next(&mut self) -> Option<(u8, Vec<u8>)> {
+        loop {
+            let (last, op, d) = self.frame()?;
+            if op >= 8 { return Some((op, d)); }
+            match &mut self.part {
+                Some(p) if op == 0 => { if p.1.len() + d.len() > LONGEST { return Some((8, vec![])); } p.1.extend(d); }
+                p => *p = Some((op, d)),
+            }
+            if last { return self.part.take(); }
+        }
+    }
+    fn frame(&mut self) -> Option<(bool, u8, Vec<u8>)> {
         let b = &self.inp;
         if b.len() < 6 { return None; }
-        let (n, h) = match b[1] & 127 { 126 => (u16::from_be_bytes([b[2], b[3]]) as usize, 4), 127 => return None, n => (n as usize, 2) };
+        let (n, h) = match b[1] & 127 { 126 => (u16::from_be_bytes([b[2], b[3]]) as usize, 4), 127 if b.len() < 10 => return None, 127 => (u64::from_be_bytes(b[2..10].try_into().unwrap()).min(LONGEST as u64 + 1) as usize, 10), n => (n as usize, 2) };
+        if n > LONGEST { return Some((true, 8, vec![])); }
         if b[1] & 128 == 0 || b.len() < h + 4 + n { return None; }
         let k: [u8; 4] = b[h..h + 4].try_into().unwrap();
-        let r = (b[0] & 15, b[h + 4..h + 4 + n].iter().enumerate().map(|(i, x)| x ^ k[i % 4]).collect());
+        let r = (b[0] & 128 != 0, b[0] & 15, b[h + 4..h + 4 + n].iter().enumerate().map(|(i, x)| x ^ k[i % 4]).collect());
         self.inp.drain(..h + 4 + n);
+        if self.inp.is_empty() && self.inp.capacity() > 1 << 16 { self.inp = vec![]; }
         Some(r)
     }
 }
@@ -100,10 +117,10 @@ impl Gift {
     }
 }
 impl Serve {
-    pub fn new(port: u16) -> Result<Serve, String> { let l = TcpListener::bind((Ipv4Addr::LOCALHOST, port)).map_err(|e| format!("port {port}: {e}"))?; let _ = l.set_nonblocking(true); Ok(Serve { l, c: None, data: String::new(), open: None }) }
+    pub fn new(port: u16) -> Result<Serve, String> { let l = TcpListener::bind((Ipv4Addr::LOCALHOST, port)).map_err(|e| format!("port {port}: {e}"))?; let _ = l.set_nonblocking(true); Ok(Serve { asked: vec![], l, c: None, data: String::new(), open: None }) }
     /// Descriptors for `resume`, which keep the window connected over the change to another app.
     pub fn keep(&self) -> Option<String> { let f = |s: Sock| { crate::os::inherit(s); s.to_string() }; let mut s = f(raw(&self.l)); if let Some(c) = &self.c { if c.up && c.out.is_empty() { s += &format!(",{},{}", f(raw(&c.s)), c.sound as i32); } } Some(s) }
-    pub fn resume(s: &str) -> Option<Serve> { let v: Vec<&str> = s.split(',').collect(); unsafe { let l: TcpListener = back(v.first()?)?; let _ = l.set_nonblocking(true); crate::os::sock::alone(raw(&l)); Some(Serve { data: String::new(), open: None, l, c: v.get(1).and_then(|f| back(f)).map(|f| { crate::os::sock::alone(raw(&f)); let mut c = Client::new(f, true); c.sound = v.get(2) == Some(&"1"); c }) }) } }
+    pub fn resume(s: &str) -> Option<Serve> { let v: Vec<&str> = s.split(',').collect(); unsafe { let l: TcpListener = back(v.first()?)?; let _ = l.set_nonblocking(true); crate::os::sock::alone(raw(&l)); Some(Serve { asked: vec![], data: String::new(), open: None, l, c: v.get(1).and_then(|f| back(f)).map(|f| { crate::os::sock::alone(raw(&f)); let mut c = Client::new(f, true); c.sound = v.get(2) == Some(&"1"); c }) }) } }
     /// Sleep until something happens on a socket, at most `ns`.
     pub fn sleep(&self, ns: u64, more: Vec<(crate::os::sock::Sock, bool)>) {
         let mut l = more;
@@ -112,6 +129,8 @@ impl Serve {
         crate::os::sock::wait(&l, ns);
     }
     pub fn tell(&mut self, s: &str) { if let Some(c) = &mut self.c { if c.up { c.send(1, s.as_bytes()); } } }
+    /// A line for its camera, its microphone and so on (core/src/fw/senses.rs)
+    pub fn sense(&mut self, s: &str) { let known = |l: &String| l.split(' ').next() == s.split(' ').next(); self.asked.retain(|l| !known(l)); if !s.ends_with(" off") { self.asked.push(s.into()); } self.tell(&format!("sense {s}")); }
     /// Does somebody want to hear it? Browsers make no sound before the first click.
     pub fn listening(&self) -> bool { self.c.as_ref().map_or(false, |c| c.up && c.sound) }
     /// 48 kHz stereo. Pictures start with their width, sound starts with 0.
@@ -128,13 +147,17 @@ impl Serve {
             if n.up { self.c = Some(n); }
         }
         let c = match &mut self.c { Some(c) => c, None => return };
-        if std::mem::take(&mut c.new) { c.send(1, format!("fps {}", m.vm.ext.fw.pulse.rate).as_bytes()); m.expose(IRect::new(0, 0, i32::MAX >> 1, i32::MAX >> 1)); }
+        if std::mem::take(&mut c.new) { c.send(1, format!("fps {}", m.vm.ext.fw.pulse.rate).as_bytes()); m.expose(IRect::new(0, 0, i32::MAX >> 1, i32::MAX >> 1)); /* whoever was there before is not needed any more */ c.send(1, b"sense"); for s in &self.asked { c.send(1, format!("sense {s}").as_bytes()); } }
         let mut ok = c.flow();
         while let Some((op, d)) = c.next() {
             if op == 8 { ok = false; break; }
+            // the first byte says what it is: 0 a piece of a file, 1 sound of its microphone, 2 a picture of its camera with width and height in front
+            if op == 2 && d.first() == Some(&1) { m.heard(&d[4.min(d.len())..].chunks_exact(2).map(|b| i16::from_le_bytes([b[0], b[1]])).collect::<Vec<_>>()); continue; }
+            if op == 2 && d.first() == Some(&2) { if d.len() > 8 { let v = |i: usize| u16::from_le_bytes([d[i], d[i + 1]]) as usize; m.saw(v(4), v(6), &d[8..]); } c.send(1, b"seen"); continue; }
             if op == 2 {
+                let d = &d[1.min(d.len())..];
                 // a piece of a file; the page sends the next one when this one is written
-                if let Some(g) = &mut c.gift { if d.len() as u64 <= g.left && g.f.write_all(&d).is_ok() { g.left -= d.len() as u64; } }
+                if let Some(g) = &mut c.gift { if d.len() as u64 <= g.left && g.f.write_all(d).is_ok() { g.left -= d.len() as u64; } }
                 c.send(1, b"more");
                 continue;
             }
@@ -143,6 +166,7 @@ impl Serve {
             let v: Vec<f32> = w.get(1).map_or(vec![], |x| x.split(' ').filter_map(|n| n.parse().ok()).collect());
             match (w[0], v.len()) {
                 ("file", _) => { let (n, name) = w.get(1).and_then(|x| x.split_once(' ')).unwrap_or(("", "")); c.gift = n.parse().ok().and_then(|n| Gift::new(&self.data, n, name)); }
+                ("sense", _) => m.sensed(w.get(1).unwrap_or(&"")),
                 ("done", _) => { let r = c.gift.take().and_then(|g| g.done()); match r { Some((n, true)) => self.open = Some(format!("/data/app/{n}")), r => { tinydroid_core::fw::sysui::toast(&mut m.vm, &r.map_or(tr!("The file can't be copied").into(), |x| tr!("Copied to Downloads: {0}", x.0)), 5000); } } }
                 ("ok", _) => c.busy = c.busy.saturating_sub(1), ("sound", _) => c.sound = true, ("turn", _) => m.turn(""), ("meter", _) => m.tell("Ltinydroid/Setelan;", "meter(Ljava/lang/String;)V", ""), ("fps", 1) => m.fps(v[0] as u32), ("t", 3) => m.touch(v[0] as i32, v[1], v[2]), ("w", 5) => m.wheel(v[0], v[1], v[2], v[3], v[4] != 0.), ("k", 3) => m.key(v[0] as i32, v[1] as i32, v[2] as i32), ("x", _) => m.text(w.get(1).unwrap_or(&"")), ("c", _) => m.compose(w.get(1).unwrap_or(&"")), _ => {} }
         }

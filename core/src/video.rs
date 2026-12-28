@@ -121,6 +121,8 @@ impl Frame {
         f.px.open(&*f);
         f
     }
+    /// All three planes, one after the other as they lie here
+    pub fn fill(&self, d: &[u8]) { let n = d.len().min(self.px.n); unsafe { std::ptr::copy_nonoverlapping(d.as_ptr(), self.px.as_ptr() as *mut u8, n); } }
     /// V and U came in turns behind the brightness: each in its own plane
     pub fn apart(&self) {
         let ((u, c), (v, _)) = (self.plane(1), self.plane(2));

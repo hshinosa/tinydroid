@@ -25,10 +25,10 @@ const hear = d => {   // 48 kHz, left and right in turn; pieces follow each othe
 };
 function open() {
   ws = new WebSocket('ws://' + location.host + '/ws'); ws.binaryType = 'arraybuffer'; ws.onopen = () => ac && say('sound');
-  ws.onclose = () => { $('m').textContent = `[[Disconnected, trying again]]`; setTimeout(open, 400); };
+  ws.onclose = () => { sense([]); $('m').textContent = `[[Disconnected, trying again]]`; setTimeout(open, 400); };
   ws.addEventListener('message', e => { if (typeof e.data === 'string' && e.data.startsWith('url http') && confirm(`[[An app wants to open this page in the browser:]]\n\n` + e.data.slice(4, 304))) window.open(e.data.slice(4), '_blank', 'noopener'); });
   ws.onmessage = e => {
-    if (typeof e.data === 'string') { const [k, ...r] = e.data.split(' '), v = r.join(' '); if (k === 'mem') $('m').textContent = v; else if (k === 'fps') $('f').value = v; else if (k === 'language') location.reload(); else if (k === 'more') more && more(); else if (k === 'typing') { typing = v === '1'; half = false; $('t').value = last = ''; $('t').blur(); (typing ? $('t') : c).focus(); } else if (k === 'caret') place(v.split(' ').map(Number)); else if (k === 'keyboard' && v === '1') { $('t').value = last = ''; $('t').focus(); } else if (k === 'keyboard' && !typing) c.focus(); return; }
+    if (typeof e.data === 'string') { const [k, ...r] = e.data.split(' '), v = r.join(' '); if (k === 'mem') $('m').textContent = v; else if (k === 'fps') $('f').value = v; else if (k === 'language') location.reload(); else if (k === 'more') more && more(); else if (k === 'seen') looked && looked(); else if (k === 'sense') sense(r); else if (k === 'typing') { typing = v === '1'; half = false; $('t').value = last = ''; $('t').blur(); (typing ? $('t') : c).focus(); } else if (k === 'caret') place(v.split(' ').map(Number)); else if (k === 'keyboard' && v === '1') { $('t').value = last = ''; $('t').focus(); } else if (k === 'keyboard' && !typing) c.focus(); return; }
     // u16 screen w, h, then x, y, w, h of the changed part; rows of runs (count, colour)
     if (!new Uint16Array(e.data, 0, 1)[0]) return hear(new Int16Array(e.data, 4));
     const h = new Uint16Array(e.data, 0, 6), d = new Uint32Array(e.data, 12), [W, H, x, y, w, n] = h;
@@ -39,12 +39,79 @@ function open() {
     say('ok');
   };
 }
+// ---- camera, microphone and so on of this computer, for as long as the device wants them (core/src/fw/senses.rs): the first word says which one ----
+const S = {}, lent = {}, tell = m => say('sense ' + m);
+// (nothing at all: another app is there now, or nobody)
+const sense = ([k, ...r]) => { if (!k) for (const f in S) S[f](['off']); else if (S[k]) S[k](r); else tell(k + ' no'); };
+const why = e => (e && e.name || 'none') + '';
+let looked, eye = 0;   // the number of the wish that counts: whoever comes back with an older one has nothing to do any more
+S.eye = async ([id, w, h, fps, turn]) => {
+  const me = ++eye;
+  if (lent.eye) { for (const t of lent.eye.getTracks()) t.stop(); lent.eye = null; }
+  if (id === 'off') return;
+  [w, h, fps, turn] = [w, h, fps, turn].map(Number);
+  let f;
+  // the longer side of a camera of a computer is the one across
+  try { f = await navigator.mediaDevices.getUserMedia({ video: { facingMode: id === '1' ? 'user' : 'environment', width: { ideal: Math.max(w, h) }, height: { ideal: Math.min(w, h) }, frameRate: { ideal: fps } } }); } catch (e) { if (me === eye) tell('eye no ' + why(e)); return; }
+  if (me !== eye) { for (const t of f.getTracks()) t.stop(); return; }
+  lent.eye = f;
+  for (const t of f.getTracks()) t.onended = () => { if (me === eye) tell('eye no ended'); };
+  const v = document.createElement('video'); v.muted = v.playsInline = true; v.srcObject = f;
+  try { await v.play(); } catch (e) { if (me === eye) tell('eye no ' + why(e)); return; }
+  if (me !== eye) return;
+  tell('eye ok ' + id);
+  // the middle of the picture, as much as fits, turned against the clock
+  const a = document.createElement('canvas'), x = a.getContext('2d', { alpha: false, willReadFrequently: true }), lies = turn % 180 !== 0, [W, H] = lies ? [h, w] : [w, h];
+  a.width = w; a.height = h; x.translate(w / 2, h / 2); x.rotate(-turn * Math.PI / 180);
+  const o = new Uint8ClampedArray(8 + w * h * 3 / 2); o[0] = 2; new Uint16Array(o.buffer, 4, 2).set([w, h]);
+  while (me === eye) {
+    const t = performance.now(), k = Math.max(W / v.videoWidth, H / v.videoHeight), [q, z] = [v.videoWidth * k, v.videoHeight * k];
+    if (v.videoWidth) {
+      x.drawImage(v, -q / 2, -z / 2, q, z);
+      const p = x.getImageData(0, 0, w, h).data;
+      let i = 0, y = 8, c = 8 + w * h; const n = w * h / 4;
+      for (let l = 0; l < h; l++) for (let m = 0; m < w; m++, i += 4) {
+        const R = p[i], G = p[i + 1], B = p[i + 2]; o[y++] = 77 * R + 150 * G + 29 * B + 128 >> 8;
+        if (!(l & 1 | m & 1)) { o[c] = 128 * R - 107 * G - 21 * B + 32896 >> 8; o[n + c++] = -43 * R - 85 * G + 128 * B + 32896 >> 8; }
+      }
+      // one at a time: a device that is slow gets fewer
+      await new Promise(r => { looked = r; say(o); setTimeout(r, 1000); });
+    }
+    await new Promise(r => setTimeout(r, Math.max(1, 1000 / fps - (performance.now() - t) - 1)));
+  }
+};
+let ear = 0, mc;
+S.ear = async ([on]) => {
+  const me = ++ear;
+  if (lent.ear) { for (const t of lent.ear.getTracks()) t.stop(); lent.ear = null; }
+  if (mc) { mc.close(); mc = null; }
+  if (on !== 'on') return;
+  let f;
+  try { f = await navigator.mediaDevices.getUserMedia({ audio: true }); } catch (e) { if (me === ear) tell('ear no ' + why(e)); return; }
+  if (me !== ear) { for (const t of f.getTracks()) t.stop(); return; }
+  lent.ear = f;
+  for (const t of f.getTracks()) t.onended = () => { if (me === ear) tell('ear no ended'); };
+  // at whatever rate this computer has it; the device wants 48 kHz
+  const c = mc = new AudioContext(), code = `registerProcessor('ear', class extends AudioWorkletProcessor {
+    constructor() { super(); this.at = 0; this.last = 0; this.o = new Int16Array(480); this.n = 0; }
+    process(l) { const d = l[0][0]; if (!d) return true; const s = sampleRate / 48000;
+      for (; this.at < d.length; this.at += s) { const i = Math.floor(this.at), a = i ? d[i - 1] : this.last, v = a + (d[i] - a) * (this.at - i); this.o[this.n++] = Math.max(-1, Math.min(1, v)) * 32767; if (this.n === 480) { this.port.postMessage(this.o); this.n = 0; } }
+      this.at -= d.length; this.last = d[d.length - 1]; return true; } })`;
+  try {
+    const u = URL.createObjectURL(new Blob([code], { type: 'text/javascript' })); await c.audioWorklet.addModule(u); URL.revokeObjectURL(u);
+    if (me !== ear) return;
+    const n = new AudioWorkletNode(c, 'ear', { numberOfOutputs: 0 }); n.port.onmessage = e => { if (me === ear) { const o = new Uint8Array(4 + e.data.byteLength); o[0] = 1; o.set(new Uint8Array(e.data.buffer), 4); say(o); } };
+    c.createMediaStreamSource(f).connect(n);
+    if (c.state === 'suspended') await c.resume();
+    if (me === ear) tell('ear ok');
+  } catch (e) { if (me === ear) tell('ear no ' + why(e)); }
+};
 // files that are dropped here go to the device in pieces, each one when the last one is written
 let more;
 const put = async f => {
   $('m').textContent = `[[Copying {0}]]`.replace('{0}', () => f.name);
   say(`file ${f.size} ${f.name}`);
-  for (let o = 0; o < f.size; o += 32768) { const b = await f.slice(o, o + 32768).arrayBuffer(); await new Promise(r => { more = r; say(b); }); }
+  for (let o = 0; o < f.size; o += 32768) { const b = await f.slice(o, o + 32768).arrayBuffer(); await new Promise(r => { more = r; const d = new Uint8Array(b.byteLength + 1); d.set(new Uint8Array(b), 1); say(d); }); }
   say('done');
 };
 document.ondragover = e => e.preventDefault();

@@ -116,8 +116,8 @@ class Buku {
         });
         s.test("permissions are asked for", () -> {
             try { r.query(Contacts.CONTENT_URI, null, null, null, null); eq(1, 2); } catch (SecurityException e) { eq(e.getMessage().contains("android.permission.READ_CONTACTS"), true); }
-            // there is no camera, so nobody is asked about it
-            eq(ask(s, want(s, permission.CAMERA)), "7[-1]");
+            // there is no telephone, so nobody is asked about it
+            eq(ask(s, want(s, permission.READ_PHONE_STATE)), "7[-1]");
             eq(s.shouldShowRequestPermissionRationale(permission.READ_CONTACTS), false);
             eq(ask(s, want(s, permission.READ_CONTACTS), "Don't allow"), "7[-1]"); eq(s.shouldShowRequestPermissionRationale(permission.READ_CONTACTS), true);
             eq(ask(s, want(s, permission.READ_CONTACTS, permission.READ_CALENDAR), "Allow", "Allow"), "7[0, 0]");

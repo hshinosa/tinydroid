@@ -341,6 +341,8 @@ pub trait Host {
     fn listening(&self) -> bool { false }
     /// 48 kHz stereo, just played.
     fn audio(&mut self, _pcm: &[i16]) {}
+    /// Camera, microphone and so on of this computer (fw/senses.rs): a line that says what is wanted, "" for nothing yet. False: there is nobody who has them.
+    fn sense(&mut self, _cmd: &str) -> bool { false }
     /// The browser of this computer shows web pages (fw/web.rs, tinydroid.WebEngine): a line that says what is wanted. False: there is none.
     fn web(&mut self, _cmd: &str) -> bool { false }
     /// The next thing it has said: the number of a page, and a message of the DevTools protocol.
