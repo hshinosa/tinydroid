@@ -31,6 +31,9 @@ pub trait Driver {
     fn begin(&mut self) {}
     /// Make a context current that draws straight into the window people look at. How big the picture is there; None: no window
     fn window(&mut self, _c: u64) -> Option<(i32, i32)> { None }
+    /// How big a picture is that comes next, for those that make the room for it, and the framebuffer object of that context where it has to go
+    fn room(&mut self, _w: i32, _h: i32) {}
+    fn target(&self) -> u32 { 0 }
     /// What was drawn there is to be seen. `look`: what colour a place of the window has that nobody has seen yet. True: that took a good part of the time between two pictures, so the card
     /// is what the others wait for
     fn show(&mut self, _look: &dyn Fn(i32, i32) -> u32) -> bool { false }
@@ -405,6 +408,7 @@ pub fn present(s: &Shot, a: &Above) -> bool {
     let d = card();
     d.drv.begin();
     if s.g.ours().is_none() { return false; }
+    d.drv.room(a.w, a.h);
     let Some((w, h)) = d.drv.window(s.g.own.get().0) else { d.cur = u64::MAX; s.g.direct.set(env().3); return false };
     if s.col == 0 || s.open().is_none() { d.cur = u64::MAX; return false; }
     let own = s.g.own.get().0;
@@ -417,7 +421,7 @@ pub fn present(s: &Shot, a: &Above) -> bool {
         d.lag.all = (d.lag.all.0 + 1, d.lag.all.1 + late);
         d.glDeleteSync(f);
     }
-    d.glBindFramebuffer(0x8ca9, 0);
+    d.glBindFramebuffer(0x8ca9, d.drv.target());
     d.glBlitFramebuffer(0, 0, s.w, s.h, 0, 0, w, h, 0x4000, if (w, h) == (s.w, s.h) { 0x2600 } else { 0x2601 });
     if a.b > a.t { s.g.over.borrow_mut().draw(d, a, w, h); }
     let look = |x: i32, y: i32| { let d = card(); let mut p = [0u8; 4]; d.glBindFramebuffer(0x8ca8, 0); d.glReadPixels(x, h - 1 - y, 1, 1, 0x1908, 0x1401, p.as_mut_ptr()); u32::from_le_bytes(p) & 0xff_ffff };

@@ -171,7 +171,7 @@ impl Serve {
                 ("done", _) => { let r = c.gift.take().and_then(|g| g.done()); match r { Some((n, true)) => self.open = Some(format!("/data/app/{n}")), r => { tinydroid_core::fw::sysui::toast(&mut m.vm, &r.map_or(tr!("The file can't be copied").into(), |x| tr!("Copied to Downloads: {0}", x.0)), 5000); } } }
                 ("open", _) if self.own => { let n = w.get(1).unwrap_or(&""); if !n.is_empty() && !n.starts_with('.') && !n.contains('/') { self.open = Some(format!("/data/app/{n}")); } }
                 ("toast", _) if self.own => { tinydroid_core::fw::sysui::toast(&mut m.vm, w.get(1).unwrap_or(&""), 5000); }
-                ("ok", _) => c.busy = c.busy.saturating_sub(1), ("sound", _) => c.sound = true, ("turn", _) => m.turn(""), ("meter", _) => m.tell("Ltinydroid/Setelan;", "meter(Ljava/lang/String;)V", ""), ("fps", 1) => m.fps(v[0] as u32), ("t", 3) => m.touch(v[0] as i32, v[1], v[2]), ("w", 5) => m.wheel(v[0], v[1], v[2], v[3], v[4] != 0.), ("k", 3) => m.key(v[0] as i32, v[1] as i32, v[2] as i32), ("x", _) => m.text(w.get(1).unwrap_or(&"")), ("c", _) => m.compose(w.get(1).unwrap_or(&"")), _ => {} }
+                ("ok", _) => { c.busy = c.busy.saturating_sub(1); #[cfg(target_os = "macos")] if c.busy == 0 { crate::os::glass::paged(); } } ("sound", _) => c.sound = true, ("turn", _) => m.turn(""), ("meter", _) => m.tell("Ltinydroid/Setelan;", "meter(Ljava/lang/String;)V", ""), ("fps", 1) => m.fps(v[0] as u32), ("t", 3) => m.touch(v[0] as i32, v[1], v[2]), ("w", 5) => m.wheel(v[0], v[1], v[2], v[3], v[4] != 0.), ("k", 3) => m.key(v[0] as i32, v[1] as i32, v[2] as i32), ("x", _) => m.text(w.get(1).unwrap_or(&"")), ("c", _) => m.compose(w.get(1).unwrap_or(&"")), _ => {} }
         }
         if !ok { if c.blue { m.sensed("bluetooth no page"); } self.c = None; }
     }
@@ -180,6 +180,8 @@ impl Serve {
     /// New lines, as runs of equal pixels and of others
     pub fn show(&mut self, screen: (i32, i32), all: &IRect, part: &IRect, px: &[u8], stride: usize) {
         let c = match &mut self.c { Some(c) => c, None => return };
+        #[cfg(target_os = "macos")]
+        crate::os::glass::page();
         let w = part.w() as usize;
         let short = stride < w * 4;
         let mut o: Vec<u8> = Vec::with_capacity(64 << 10);
