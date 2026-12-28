@@ -35,6 +35,8 @@ Nothing here has a date.
 | "Always" in the question which app opens something | `java/tinydroid/Atm.java` |
 | `window.opener` in a WebView, and input inside frames from other sites | `java/tinydroid/WebPage.java`, `host/src/web.rs` |
 | A window on Linux, instead of a page in the browser | `host/src/unix/` |
+| macOS without a Linux machine. The program for Intel Macs compiles and links ([how](building.md#macos)); it has never run. To be found out: whether signals bring the registers as `code.rs` expects them, code at two addresses (`mach_vm_remap`), sockets through `kqueue`, files as executable code (`shelf`), and the claim of the device by a lock on a file of the system. Missing: packed memory, which needs a way to locked pages (Mach exceptions, or a second address for the heaps), OpenGL by the graphics card, a window | `host/src/unix/mac/`, `host/src/unix/code.rs` |
+| macOS on real computers in the tests: GitHub has some, and nothing here has been tried on one, `tools/mac.sh` included | `.github/workflows/` |
 | Computers with an ARM64 processor. The program has not been tried there, and it would interpret everything, although the code of apps could run as it is | `core/src/a64/` |
 | A system image that is built from the sources of AOSP ([why](building.md#licences)) | `tools/mkimage.py` |
 

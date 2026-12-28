@@ -33,12 +33,12 @@ mod serve;
 mod web;
 mod card;
 mod vault;
-#[cfg(all(feature = "trace", unix))]
+#[cfg(all(feature = "trace", target_os = "linux"))]
 mod prof;
-#[cfg(all(feature = "trace", unix))]
+#[cfg(all(feature = "trace", target_os = "linux"))]
 #[global_allocator]
 static A: prof::Prof = prof::Prof;
-#[cfg(all(not(feature = "trace"), unix))]
+#[cfg(all(not(feature = "trace"), target_os = "linux"))]
 #[global_allocator]
 static A: big::Big<std::alloc::System> = big::Big(std::alloc::System);
 use tinydroid_core::gfx::geom::IRect;
@@ -214,7 +214,7 @@ fn main() {
     let tell = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |i| if !tinydroid_core::a64::trap::heard(i) { tell(i); std::process::abort() }));
     os::init();
-    #[cfg(all(feature = "trace", unix))]
+    #[cfg(all(feature = "trace", target_os = "linux"))]
     if std::env::var("TINYDROID_HEAP").is_ok() { prof::begin(); }
     #[cfg(feature = "trace")]
     if std::env::var_os("TINYDROID_USED").is_some() { tinydroid_core::dex::used::ON.store(true, std::sync::atomic::Ordering::Relaxed); }
@@ -671,7 +671,7 @@ fn run(mut o: Opt, raw: Vec<String>) -> Result<(), String> {
                 let t = l.iter().fold([0; 2], |t, x| [t[0] + x.1[0], t[1] + x.1[1]]);
                 println!("{:7.3} tabel{}: {:.1} MB, open {:.1} MB; {}\n  {}", t0.elapsed().as_secs_f64(), w.get(1).map_or(String::new(), |n| format!(" {n}")), t[0] as f64 / 1048576., t[1] as f64 / 1048576., l.iter().map(|(n, x)| format!("{n} {}/{}", x[1] >> 10, x[0] >> 10)).collect::<Vec<_>>().join(", "), m.vm.near.report());
             }
-            #[cfg(all(feature = "trace", unix, target_pointer_width = "64"))]
+            #[cfg(all(feature = "trace", target_os = "linux", target_pointer_width = "64"))]
             "lubang" => print!("{}{}", cold::holes(), tinydroid_core::a64::blok::report()),
             #[cfg(feature = "trace")]
             "isi" => {
@@ -794,16 +794,16 @@ fn run(mut o: Opt, raw: Vec<String>) -> Result<(), String> {
             "native" => println!("{}", tinydroid_core::a64::hle::holders::report(&mut m.vm, c[6..].trim().parse().unwrap_or(40))),
             #[cfg(feature = "trace")]
             "pcs" => { tinydroid_core::a64::hle::holders::pcs(&mut m.vm, 0); run_for(&mut m, f(1) as u64, false); println!("{}", tinydroid_core::a64::hle::holders::pcs(&mut m.vm, 60)); }
-            #[cfg(all(unix, feature = "trace", target_arch = "x86_64"))]
+            #[cfg(all(target_os = "linux", feature = "trace", target_arch = "x86_64"))]
             "siapa" => { let on = w.get(1) == Some(&"on"); let l = if on { vec![] } else { let mut l: Vec<(String, usize, usize)> = m.vm.places().into_iter().map(|(n, a, b)| (n.into(), a, b)).collect(); l.extend(tinydroid_core::a64::hle::holders::places(&mut m.vm)); l }; prof::siapa(on, &std::env::var("TINYDROID_SIAPA").unwrap_or("/tmp/siapa.txt".into()), &|ip| tinydroid_core::dj::place(&m.vm, ip), &|| l.clone()) }
-            #[cfg(all(feature = "trace", unix))]
+            #[cfg(all(feature = "trace", target_os = "linux"))]
             "cpu" => { prof::VM.store(&mut *m.vm, std::sync::atomic::Ordering::Relaxed); prof::cpu(w.get(1) == Some(&"on"), &std::env::var("TINYDROID_CPU").unwrap_or("/tmp/cpu.txt".into()), &|ip| { #[cfg(target_arch = "x86_64")] { tinydroid_core::dj::place(&m.vm, ip) } #[cfg(not(target_arch = "x86_64"))] { let _ = ip; None } }); if w.get(1) != Some(&"on") { prof::java(&|k| m.vm.mpretty(k), f(2).max(40.) as usize); } }
-            #[cfg(unix)]
+            #[cfg(target_os = "linux")]
             "malloc" => {
                 let show = |w: &str| { let i = unsafe { libc::mallinfo2() }; let st = std::fs::read_to_string("/proc/self/smaps").unwrap_or_default(); let mut on = false; let mut r = 0u64; for l in st.lines() { if l.contains('-') && l.contains(" rw") { on = l.ends_with("[heap]"); } if on && l.starts_with("Rss:") { r += l.split_whitespace().nth(1).unwrap().parse::<u64>().unwrap(); } } println!("{:7.3} malloc {w}: heap rss {} KiB; brk {} KiB, used {} KiB, free {} KiB; mapped {} KiB in {}", t0.elapsed().as_secs_f64(), r, i.arena >> 10, i.uordblks >> 10, i.fordblks >> 10, i.hblkhd >> 10, i.hblks); };
                 show("now"); if c.contains("trim") { unsafe { libc::malloc_trim(0); } show("trimmed"); }
             }
-            #[cfg(all(feature = "trace", unix))]
+            #[cfg(all(feature = "trace", target_os = "linux"))]
             "heap" => { println!("{:7.3} live allocations {} KiB", t0.elapsed().as_secs_f64(), prof::LIVE.load(std::sync::atomic::Ordering::Relaxed) >> 10); if let Ok(p) = std::env::var("TINYDROID_HEAP") { prof::dump(&p); } }
             "poke" => {
                 // poke a.b.Class field value: change a static field of an app, to switch its own logging on

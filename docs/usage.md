@@ -2,6 +2,7 @@
 
 - [Windows](#windows)
 - [Linux](#linux)
+- [macOS](#macos)
 - [Browser](#browser)
 - [Installing apps](#installing-apps)
 - [Developing with adb](#developing-with-adb)
@@ -46,9 +47,44 @@ Files that you drop on the page go to the Download folder of the device, APKs ar
 
 Apps have no network unless you say `--net`.
 
+## macOS
+
+There is no tried program for macOS itself yet ([an untried one](building.md#macos) can be built). `tools/mac.sh` sets up a small Linux machine, builds Tinydroid in there, and opens its screen in the browser of the Mac. In the folder with the source code, in Terminal:
+
+    tools/mac.sh                 # the first time it sets everything up, later it only starts it
+    tools/mac.sh stop            # ends it, and gives the memory of the machine back
+    tools/mac.sh update          # after git pull; apps and data stay
+
+It needs macOS 13 or newer, an Intel processor or Apple silicon, 8 GB of RAM and 10 GB on the disk. An administrator is not needed. Before it fetches anything it says what, and asks. Google asks by itself about the licence for the build tools and Android's system image; read it, and answer that yourself. With `--package FILE` it takes a finished package for Linux and builds nothing.
+
+**It has not been tried on a real Mac so far.** The script and the same version of Lima have run on Linux, with a real machine that was emulated: from nothing to the home screen in the browser, an app dropped onto the page, `adb`, stopping and starting again. Building was tried in Debian 13, too. Not tried are the parts that only a Mac has: Apple's virtualization, the shared folder, and Rosetta. If it fails, please send what it prints.
+
+- **Install an app**: drop the APK onto the page. Or start it with `tools/mac.sh -- --adb`, and on the Mac `adb connect localhost:5555`.
+- **Files**: what lies in the folder `Tinydroid` in your home folder is `/sdcard/Computer` for apps, in both directions. Files that you drop on the page go to the Download folder of the device. Nothing else of the Mac can be seen from the machine.
+- **Apps and their data** are on the disk of the machine and not in a folder of the Mac, because databases want a file system that is their own, and a shared one is slower. `tools/mac.sh remove` deletes them.
+- **Camera, microphone and place** come from the browser, which gives them only to `https` and to `localhost`, so open the page under exactly that name. Tests run in Chromium, so Chrome is the safest choice. Safari and Firefox have not been tried.
+- **Web pages inside apps** and the letters of other scripts: `tools/mac.sh extras` installs Chromium and fonts in the machine.
+- **If apps crash**, try `tools/mac.sh stop`, then `tools/mac.sh -- --no-jit`. That interprets everything, which is slow, and shows whether translated code is to blame.
+- `tools/mac.sh log` shows what Tinydroid prints, `tools/mac.sh --help` the rest.
+
+On an Intel Mac the machine runs on the processor itself, and nothing translates the program. On Apple silicon the machine is one for ARM64, and Apple's Rosetta translates the program in it. Tinydroid finds out at the start whether code that it writes at one address and runs at another one is noticed there, and does without the second address, or without translated code, if not. Whether Rosetta gets along with everything else is not known.
+
+The machine is made with [Lima](https://lima-vm.io), because it is free software (Apache 2.0), needs only what macOS has, and is still built for Intel Macs. As of December 2026:
+
+| | Intel Macs | macOS | Terms |
+|---|---|---|---|
+| Lima 2.3 | a package with each version | 13 or newer | free |
+| Homebrew | makes no new packages for Intel any more, and will stop running there from September 2027 on, so the script takes Lima from its authors | 11 to 26 | free |
+| OrbStack 2.3 | 2.3.1, one version behind the one for Apple silicon | 15 or newer | paid for work |
+| Docker Desktop | yes | the newest and two before; Intel Macs end with macOS 26 | paid for large companies |
+
+In Docker Desktop, turn on host networking in its settings and use `docker run --network host -v /dev/full:/dev/full ...`: Tinydroid listens at 127.0.0.1 only, and has to see that it is the only one on the computer ([below](#one-device-per-computer)). That way, and OrbStack, are not tried.
+
+On macOS 12 or older Lima does not run. There the [version for browsers](#browser) is left, which needs no machine.
+
 ## Browser
 
-The same runtime also exists as WebAssembly. It interprets all code, so it is much slower, and it has no network. [building.md](building.md#webassembly) says how to put the page together.
+The same runtime also exists as WebAssembly. It interprets all code, so it is much slower, and it has no network. It also has no `adb`, no web pages inside apps, no shared folder, and no camera, microphone or place. For that it runs on every computer with a current browser, a Mac of any age included, and nothing has to be installed. [building.md](building.md#webassembly) says how to put the page together.
 
 ## Installing apps
 
