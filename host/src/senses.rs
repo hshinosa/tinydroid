@@ -11,6 +11,8 @@ impl Fake {
         let f = |i: usize| w.get(i).and_then(|v| v.parse::<u64>().ok()).unwrap_or(0);
         match (w[0], w.get(1).copied().unwrap_or("")) {
             ("eye", "off") => self.eye = None,
+            // (one size is refused, so that apps hear of that as well)
+            ("eye", _) if f(2) == 960 => { self.eye = None; self.say.push("eye no NotAllowedError".into()); }
             ("eye", id) => { self.eye = Some((f(2) as usize & !1, f(3) as usize & !1, f(4).max(1), f(5) as u32)); self.next = 0; self.say.push(format!("eye ok {id}")); }
             ("ear", "on") => { (self.ear, self.k, self.since) = (true, 0, 0); self.say.push("ear ok".into()); }
             ("ear", _) => self.ear = false,

@@ -42,7 +42,9 @@ fn folders() -> Vec<PathBuf> {
     let e = |k: &str| std::env::var_os(k).map(PathBuf::from);
     #[cfg(windows)]
     let v = vec![e("WINDIR").or_else(|| e("SystemRoot")).unwrap_or_else(|| "C:\\Windows".into()).join("Fonts"), e("LOCALAPPDATA").unwrap_or_default().join("Microsoft\\Windows\\Fonts")];
-    #[cfg(not(windows))]
+    #[cfg(target_os = "macos")]
+    let v = vec![e("HOME").unwrap_or_default().join("Library/Fonts"), "/Library/Fonts".into(), "/System/Library/Fonts/Supplemental".into(), "/System/Library/Fonts".into()];
+    #[cfg(not(any(windows, target_os = "macos")))]
     let v = {
         let home = e("HOME").unwrap_or_default();
         vec![home.join(".local/share/fonts"), home.join(".fonts"), "/usr/local/share/fonts".into(), "/usr/share/fonts".into(), "/usr/share/texmf/fonts/opentype/public".into(), "/run/host/fonts".into()]

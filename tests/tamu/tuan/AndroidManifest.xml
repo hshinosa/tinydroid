@@ -6,6 +6,7 @@
     <uses-permission android:name="id.tinydroid.tamu.SERUMAH" />
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.BLUETOOTH" />
+    <uses-permission android:name="android.permission.CAMERA" />
     <application android:label="Tuan">
         <activity android:name=".Tuan" android:exported="true"><intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter></activity>
         <provider android:name=".Tuan$Punya" android:authorities="id.tinydroid.tuan.isi" android:exported="false" />

@@ -109,7 +109,7 @@ public class Tuan extends Activity {
             eq(w[0], "" + uid); eq(w[1], "" + pid); eq(w[2], "" + its); yes(!w[3].equals("" + pid), "the same process"); eq(w[4], getPackageName());
             eq(b.getString("me"), T + " " + its + " /data/user/0/" + T); eq(b.getString("made"), "attach provider first 300 create"); eq(b.getString("process"), T); eq(b.getString("class"), "own"); eq(b.getString("label"), "Tamu");
             eq(b.getString("cleared"), "" + its); eq(b.getString("restored"), "" + uid); eq(b.getInt("starts"), 1);
-            eq(b.getInt("biasa"), 0); eq(b.getInt("kamera"), -1);
+            eq(b.getInt("biasa"), 0); eq(b.getInt("kontak"), -1);
             eq(android.os.Process.myUid(), uid); eq(Binder.getCallingUid(), uid); eq(getApplication().getPackageName(), getPackageName());
         });
         test("from the main thread it is another thread over there", () -> {
@@ -184,11 +184,15 @@ public class Tuan extends Activity {
         test("and what is not for the other one", () -> eq(ask(k[0], 9, null).readString(), "refused"));
         test("Bluetooth, too", () -> {
             android.bluetooth.BluetoothAdapter a = getSystemService(android.bluetooth.BluetoothManager.class).getAdapter(); eq(a.getBondedDevices().size(), 0);
-            eq(ask(k[0], 15, null).readString(), "true refused 0");
+            eq(ask(k[0], 16, null).readString(), "true refused 0");
         });
         test("the microphone is for the one who has been allowed", () -> {
             android.media.AudioRecord a = new android.media.AudioRecord(1, 16000, 16, 2, 4096); eq(a.getState(), 1); a.release();
             eq(ask(k[0], 14, null).readString(), "refused");
+        });
+        test("and so is the camera", () -> {
+            android.hardware.Camera.open(0).release();
+            eq(ask(k[0], 15, null).readString(), "refused");
         });
         BlockingQueue<String> news = new LinkedBlockingQueue<>();
         BroadcastReceiver r = new BroadcastReceiver() { @Override public void onReceive(Context x, Intent i) { news.add(i.getStringExtra("x")); } };

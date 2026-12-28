@@ -1696,7 +1696,7 @@ pub fn dump(folder: &str) {
     }
 }
 /// The same for the holes in the program's heap: what the allocator of glibc keeps of it, and in which pages. Goes from block to block
-#[cfg(all(feature = "trace", unix, target_pointer_width = "64"))]
+#[cfg(all(feature = "trace", target_os = "linux", target_pointer_width = "64"))]
 pub fn holes() -> String {
     if !on() { return String::new(); }
     let c = unsafe { &*C };

@@ -43,6 +43,8 @@ pub struct Tex { pub bmp: Option<Rc<Bmp>>, pub m: Matrix, pub alpha: u8, pub mod
 pub struct Node {
     pub ops: Rc<Vec<Op>>, pub id: u64, pub name: String, pub l: i32, pub t: i32, pub r: i32, pub b: i32, pub tx: f32, pub ty: f32, pub tz: f32, pub elev: f32, pub rot: f32, pub rx: f32, pub ry: f32, pub sx: f32, pub sy: f32, pub pv: Option<(f32, f32)>,
     pub alpha: f32, pub clip: bool, pub clipr: Option<IRect>, pub overlap: bool, pub anim: Option<Matrix>, pub stat: Option<Matrix>, pub layer: u8, pub lpaint: Option<Rc<Paint>>, pub outline: Outline, pub clip_outline: bool, pub reveal: Option<(f32, f32, f32)>, pub cam: f32, pub dark: bool, pub shc: (u32, u32), pub valid: bool, pub ver: u32, /* where it is on the screen and what it looked like, and in which round that was found out */ pub seen: std::cell::Cell<(IRect, u64, u64)>, pub round: std::cell::Cell<u32>, /* the same for whoever looks for changes; and the list that it had then, if there is another one by now */ pub last: RefCell<Option<Box<super::damage::Last>>>, pub old: RefCell<Option<Rc<Vec<Op>>>>,
+    /// who wants to hear where it is (a handle of the VM, 0: nobody), and what was said last
+    pub asks: u32, pub told: std::cell::Cell<IRect>,
 }
 #[derive(Clone, Default)]
 pub enum Outline { #[default] None, Empty, Round(IRect, f32, f32), Path(Rc<Path>, f32) }
@@ -50,7 +52,7 @@ impl Node {
     pub fn new(name: &str) -> Node {
         thread_local! { static N: std::cell::Cell<u64> = const { std::cell::Cell::new(0) }; }
         let id = N.with(|n| { n.set(n.get() + 1); n.get() });
-        Node { ops: Rc::new(vec![]), id, name: name.into(), l: 0, t: 0, r: 0, b: 0, tx: 0., ty: 0., tz: 0., elev: 0., rot: 0., rx: 0., ry: 0., sx: 1., sy: 1., pv: None, alpha: 1., clip: true, clipr: None, overlap: true, anim: None, stat: None, layer: 0, lpaint: None, outline: Outline::None, clip_outline: false, reveal: None, cam: -8., dark: true, shc: (0xff00_0000, 0xff00_0000), valid: false, ver: 0, seen: Default::default(), round: Default::default(), last: Default::default(), old: Default::default() }
+        Node { ops: Rc::new(vec![]), id, name: name.into(), l: 0, t: 0, r: 0, b: 0, tx: 0., ty: 0., tz: 0., elev: 0., rot: 0., rx: 0., ry: 0., sx: 1., sy: 1., pv: None, alpha: 1., clip: true, clipr: None, overlap: true, anim: None, stat: None, layer: 0, lpaint: None, outline: Outline::None, clip_outline: false, reveal: None, cam: -8., dark: true, shc: (0xff00_0000, 0xff00_0000), valid: false, ver: 0, seen: Default::default(), round: Default::default(), last: Default::default(), old: Default::default(), asks: 0, told: Default::default() }
     }
     pub fn w(&self) -> f32 { (self.r - self.l) as f32 }
     pub fn h(&self) -> f32 { (self.b - self.t) as f32 }
