@@ -229,13 +229,16 @@ public abstract class Pm extends IPackageManager.Stub {
     public ParceledListSlice getInstalledPackages(int flags, int user) { ArrayList<PackageInfo> l = new ArrayList<>(); if (app != null) l.add(getPackageInfo(app.packageName, flags, 0)); if (sees()) for (Apps.App a : Apps.list()) if (!a.pkg.equals(app.packageName)) l.add(brief(a, flags)); l.add(getPackageInfo("android", flags, 0)); return new ParceledListSlice<>(l); }
     public ParceledListSlice getInstalledApplications(int flags, int user) { ArrayList<ApplicationInfo> l = new ArrayList<>(); if (app != null) l.add(getApplicationInfo(app.packageName, flags, 0)); if (sees()) for (Apps.App a : Apps.list()) if (!a.pkg.equals(app.packageName)) l.add(Apps.info(a).applicationInfo); l.add(getApplicationInfo("android", flags, 0)); return new ParceledListSlice<>(l); }
     /** With a SIM card this is a phone, without one a tablet: apps that want a number ask for it. */
+    /** With a camera to lend (Senses): one at the back and one in front, without a flash and with a focus of their own */
+    private static final String[] CAMERA = { PackageManager.FEATURE_CAMERA, PackageManager.FEATURE_CAMERA_ANY, PackageManager.FEATURE_CAMERA_FRONT };
     private static final String[] PHONE = { "android.hardware.telephony", "android.hardware.telephony.gsm" };
     private static boolean phone() { return "READY".equals(android.os.SystemProperties.get("gsm.sim.state")); }
-    public boolean hasSystemFeature(String f, int v) { for (String s : FEATURES) if (s.equals(f)) return true; return (PHONE[0].equals(f) || PHONE[1].equals(f)) && phone() || f.equals(PackageManager.FEATURE_WEBVIEW) && WebEngine.able(); }
+    public boolean hasSystemFeature(String f, int v) { for (String s : FEATURES) if (s.equals(f)) return true; return (PHONE[0].equals(f) || PHONE[1].equals(f)) && phone() || Arrays.asList(CAMERA).contains(f) && Senses.there() || f.equals(PackageManager.FEATURE_WEBVIEW) && WebEngine.able(); }
     public ParceledListSlice getSystemAvailableFeatures() {
         ArrayList<FeatureInfo> l = new ArrayList<>();
         ArrayList<String> n = new ArrayList<>(Arrays.asList(FEATURES));
         if (phone()) Collections.addAll(n, PHONE);
+        if (Senses.there()) Collections.addAll(n, CAMERA);
         if (WebEngine.able()) n.add(PackageManager.FEATURE_WEBVIEW);
         for (String s : n) { FeatureInfo f = new FeatureInfo(); f.name = s; l.add(f); }
         FeatureInfo gl = new FeatureInfo(); gl.reqGlEsVersion = 0x30000; l.add(gl);

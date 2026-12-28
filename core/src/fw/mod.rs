@@ -8,6 +8,7 @@ pub mod codec;
 pub mod decoder;
 pub mod device;
 pub mod effects;
+pub mod eye;
 pub mod gl;
 pub mod glmath;
 pub mod media;
@@ -120,5 +121,6 @@ pub fn register(n: &mut Nats) {
     media::register(n);
     device::register(n);
     senses::register(n);
+    eye::register(n);
     bits::register(n);
 }

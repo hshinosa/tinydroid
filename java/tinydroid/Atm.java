@@ -7,6 +7,7 @@ import android.content.Intent;
 import android.content.pm.*;
 import android.content.res.Configuration;
 import android.os.*;
+import android.provider.MediaStore;
 import android.util.Log;
 import com.android.internal.content.ReferrerIntent;
 import java.util.ArrayList;
@@ -399,6 +400,9 @@ public abstract class Atm extends IActivityTaskManager.Stub {
             if (of(to) == null || Ask.open(i.getStringArrayExtra(Ask.NAMES)).isEmpty()) { permissions(i, of(to), req, who); return 0; }
             return start(new Intent(i).setPackage(null).setComponent(new ComponentName("android", "tinydroid.Ask")), null, to, req, who == null ? "@android:requestPermissions:" : who, wish);
         }
+        // as on a phone: whoever says that it uses the camera itself may not have others use it before it was allowed to
+        if (MediaStore.ACTION_IMAGE_CAPTURE.equals(i.getAction()) && Senses.there() && Pm.get().app.requestedPermissions.contains("android.permission.CAMERA") && Pm.get().perm("android.permission.CAMERA", Pm.get().app.packageName) != 0)
+            throw new SecurityException("Permission Denial: starting " + i + " from " + Pm.get().app.packageName + " with revoked permission android.permission.CAMERA");
         // the page has another name here, so the intent says what it is about
         if (i.getComponent() != null && Vpn.ASK.equals(i.getComponent().getClassName())) return start(new Intent(Vpn.ASK).setComponent(new ComponentName("android", "tinydroid.Ask")), null, to, req, who, wish);
         if (i.getComponent() != null && Ask.RECORD.equals(i.getComponent().getClassName())) return start(new Intent(Ask.RECORD).setComponent(new ComponentName("android", "tinydroid.Ask")), null, to, req, who, wish);
@@ -475,7 +479,7 @@ public abstract class Atm extends IActivityTaskManager.Stub {
         if (a.startsWith("android.settings.") || Pm.settings(a) || a.equals("android.app.role.action.REQUEST_ROLE") || a.startsWith("android.app.action.")) t = tr("Tinydroid has no settings page for this");
         else if (Intent.ACTION_CHOOSER.equals(a)) { t = tr("No apps can perform this action."); }
         else if (Intent.ACTION_DIAL.equals(a) || Intent.ACTION_CALL.equals(a) || s.equals("tel")) t = tr("This device can't make phone calls");
-        else if (a.startsWith("android.media.action.") && (a.contains("IMAGE_CAPTURE") || a.contains("IMAGE_CAMERA") || a.contains("VIDEO_CA"))) t = tr("This device has no camera");
+        else if (a.startsWith("android.media.action.") && (a.contains("IMAGE_CAPTURE") || a.contains("IMAGE_CAMERA") || a.contains("VIDEO_CA"))) t = Senses.there() ? tr("This device can't record videos yet") : tr("This device has no camera");
         else if (s.equals("sms") || s.equals("smsto") || s.equals("mms") || s.equals("mmsto")) t = tr("There is no SMS app yet");
         else if (s.equals("mailto")) t = tr("There is no email app yet");
         else if (a.startsWith("android.intent.action.") && (a.endsWith("_ALARM") || a.endsWith("_ALARMS") || a.endsWith("_TIMER") || a.endsWith("_TIMERS"))) t = tr("There is no clock app yet");

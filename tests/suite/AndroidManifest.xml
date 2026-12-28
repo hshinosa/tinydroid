@@ -42,6 +42,7 @@
         <activity android:name=".Ulang$Atas" android:theme="@android:style/Theme.Translucent" />
         <activity android:name=".Ulang$Jawab" android:exported="true"><intent-filter><action android:name="android.intent.action.VIEW" /><category android:name="android.intent.category.DEFAULT" /><category android:name="android.intent.category.BROWSABLE" /><data android:scheme="id.tinydroid.suite" /></intent-filter></activity>
         <activity android:name=".Ulang$Feniks" android:process=":feniks" />
+        <activity android:name=".Kamera$Layar" android:theme="@android:style/Theme.Material.Light.NoActionBar" />
         <activity android:name=".Putar$Datar" android:screenOrientation="landscape" android:configChanges="orientation|screenSize" />
         <activity android:name=".Putar$Biasa" />
         <activity android:name=".Putar$Main" android:exported="true" android:configChanges="orientation|screenSize" android:theme="@android:style/Theme.Black.NoTitleBar.Fullscreen" />

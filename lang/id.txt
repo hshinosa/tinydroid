@@ -809,6 +809,30 @@ Tidak ada telepon di sini
 This device has no camera
 Tidak ada kamera di sini
 
+This device can't record videos yet
+Perangkat ini belum bisa merekam video
+
+The browser doesn't lend its camera to Tinydroid
+Browser tidak meminjamkan kameranya ke Tinydroid
+
+The camera can't be opened
+Kamera tidak bisa dibuka
+
+Take a photo
+Ambil foto
+
+Switch camera
+Ganti kamera
+
+Try again
+Ulangi
+
+Use this photo
+Pakai foto ini
+
+Saved: {0}
+Tersimpan: {0}
+
 There is no SMS app yet
 Belum ada aplikasi untuk SMS
 

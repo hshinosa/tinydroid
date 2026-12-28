@@ -82,7 +82,7 @@ public class Suite extends Activity {
     }
     void all() {
         if (prop("debug.tes").equals("few")) World.few(this);
-        Read.all(this); Kunci.all(this); Galeri.all(this); Lain.all(this); World.all(this); Letters.all(this); Tabel.all(this); Jari.all(this); Kabar.all(this); Buku.all(this); Layanan.all(this); Rakit.all(this); Suara.all(this); Sistem.all(this); Crowd.all(this); Google.all(this); Parts.all(this); Asli.all(this); Simpan.all(this); Putar.all(this); Gambar.all(this); Pembaca.all(this); Rekening.all(this); Ponsel.all(this); Teks.all(this); Tahan.all(this); Kebal.all(this);
+        Read.all(this); Kunci.all(this); Galeri.all(this); Lain.all(this); World.all(this); Letters.all(this); Tabel.all(this); Jari.all(this); Kabar.all(this); Buku.all(this); Layanan.all(this); Rakit.all(this); Suara.all(this); Sistem.all(this); Crowd.all(this); Google.all(this); Parts.all(this); Asli.all(this); Simpan.all(this); Putar.all(this); Gambar.all(this); Pembaca.all(this); Rekening.all(this); Ponsel.all(this); Teks.all(this); Tahan.all(this); Kebal.all(this); Kamera.all(this);
         test("keys", () -> {
             KeyPairGenerator g = KeyPairGenerator.getInstance("EC"); g.initialize(new java.security.spec.ECGenParameterSpec("secp256r1"));
             KeyPair a = g.generateKeyPair(), b = g.generateKeyPair();
@@ -138,7 +138,7 @@ public class Suite extends Activity {
             eq(r.getPath(), "/storage/emulated/0"); eq(android.os.Environment.getExternalStorageState(), "mounted"); eq(android.os.Environment.isExternalStorageEmulated(), true); eq(android.os.Environment.isExternalStorageRemovable(), false);
             for (String n : new String[] { "Download", "Pictures", "DCIM", "Movies", "Music", "Documents" }) eq(new File(r, n).isDirectory(), true);
             eq(android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_DOWNLOADS).canWrite(), true);
-            eq(checkSelfPermission("android.permission.READ_EXTERNAL_STORAGE"), 0); eq(checkSelfPermission("android.permission.WRITE_EXTERNAL_STORAGE"), 0); eq(checkSelfPermission("android.permission.CAMERA"), -1);
+            eq(checkSelfPermission("android.permission.READ_EXTERNAL_STORAGE"), 0); eq(checkSelfPermission("android.permission.WRITE_EXTERNAL_STORAGE"), 0); eq(checkSelfPermission("android.permission.BODY_SENSORS"), -1);
             eq(android.os.Environment.isExternalStorageManager(), false);
             android.os.storage.StorageManager m = getSystemService(android.os.storage.StorageManager.class);
             eq(m.getStorageVolumes().size(), 1); android.os.storage.StorageVolume v = m.getPrimaryStorageVolume(); eq(v.isPrimary(), true); eq(v.getState(), "mounted"); eq(v.getDirectory(), r); eq(v.getMediaStoreVolumeName(), "external_primary");
