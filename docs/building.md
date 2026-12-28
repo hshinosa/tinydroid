@@ -99,7 +99,7 @@ A banner "Tinydroid" with a red picture and the buttons Read and Reply comes at 
 
 On macOS 11 the second "is there" is missing. `not allowed: UNErrorDomain 1` means that macOS does not let this program have any: somebody has said no before, or the signature does not fit, or macOS does not know the app in this place. Then `codesign -v Tinydroid.app`, and System Settings, Notifications, Tinydroid.
 
-It has run on Intel Macs with macOS 15.7 and 26, its window only on the first. `tests/macos.sh` has these tests; it wants a folder with what the workflow `macos.yml` builds. If it does not get to the home screen, please send what it prints, and what `--no-jit` changes. What it lacks compared with Linux: unused memory is not packed, web pages of apps that come back from your browser by a name of their own, and OpenGL by the graphics card. What is different is in `host/src/unix/mac/` and in `mod macos` of `host/src/unix/code.rs`.
+It has run on Intel Macs with macOS 15.7 and 26, its window only on the first. `tests/macos.sh` has these tests; it wants a folder with what the workflow `macos.yml` builds. If it does not get to the home screen, please send what it prints, and what `--no-jit` changes. What it lacks compared with Linux: unused memory is not packed, web pages of apps that come back from your browser by a name of their own. What is different is in `host/src/unix/mac/` and in `mod macos` of `host/src/unix/code.rs`.
 
 There is none for Apple silicon: the translators make code for x86-64. Rosetta may run the one for Intel, which nobody has tried. `tools/mac.sh` without a package builds the program for Linux in a Linux machine, on both kinds of Mac.
 

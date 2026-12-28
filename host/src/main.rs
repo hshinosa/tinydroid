@@ -32,6 +32,8 @@ mod senses;
 mod serve;
 mod web;
 mod card;
+#[cfg(feature = "trace")]
+mod glcheck;
 mod vault;
 #[cfg(all(feature = "trace", target_os = "linux"))]
 mod prof;
@@ -285,6 +287,8 @@ fn main() {
             "--shot" if cfg!(all(target_os = "macos", feature = "trace")) => {}
             "--proxy" => o.proxy = Some(v),
             "--565" => { o.cfg.rgb565 = true; i -= 1; }
+            #[cfg(feature = "trace")]
+            "--gl" if v == "check" => std::process::exit((glcheck::run() > 0) as i32),
             "--gl" => if !tinydroid_core::gl::host::way(&v) { eprintln!("--gl gpu|cpu|auto"); std::process::exit(2); }
             "--stats" if cfg!(feature = "trace") => { o.stats = true; i -= 1; }
             "--trace" if cfg!(feature = "trace") => o.trace = traces(&v),

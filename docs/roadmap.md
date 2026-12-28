@@ -7,7 +7,7 @@ Nothing here has a date.
 ## Where help is needed most
 
 - Apps. Try the ones that you use or write, and report what does not work.
-- Real graphics cards. The path from OpenGL straight into the window has been tried with Mesa's software drivers, hardly with cards of Intel, AMD and NVIDIA (`core/src/gl/host.rs`, `host/src/win/gl.rs`).
+- Real graphics cards. The path from OpenGL straight into the window has been tried with Mesa's software drivers, hardly with cards of Intel, AMD and NVIDIA (`core/src/gl/host.rs`, `host/src/win/gl.rs`). On macOS neither the cards nor the way into the window have been tried at all (`host/src/unix/mac/gl.rs`, `glass.rs`).
 - Windows. Most tests run on Linux and under Wine.
 - The browser version. It is built with every change, and hardly anybody tries it (`web/`).
 
@@ -36,7 +36,7 @@ Nothing here has a date.
 | "Always" in the question which app opens something | `java/tinydroid/Atm.java` |
 | `window.opener` in a WebView, and input inside frames from other sites | `java/tinydroid/WebPage.java`, `host/src/web.rs` |
 | A window on Linux, instead of a page in the browser | `host/src/unix/` |
-| macOS without a Linux machine. The program for Intel Macs ([how](building.md#macos)) has run on one Mac, with a window of its own, and nobody has used it for longer. Missing: packed memory, which needs a way to locked pages (Mach exceptions, or a second address for the heaps), OpenGL by the graphics card, emoji of Apple in packed form (`emjc`, which no font of macOS 15 has), its tables for the places of signs (`kerx`, in its Malayalam fonts), native programs with a fixed address below 4 GB (`ET_EXEC`, which Android 5 and later refuse for programs with a linker), a signature that Apple knows and its notarisation, the way back from the browser to an app | `host/src/unix/mac/`, `host/src/unix/code.rs`, `core/src/gfx/font.rs`, `core/src/gfx/apple.rs` |
+| macOS without a Linux machine. The program for Intel Macs ([how](building.md#macos)) has run on one Mac, with a window of its own, and nobody has used it for longer. Missing: packed memory, which needs a way to locked pages (Mach exceptions, or a second address for the heaps), emoji of Apple in packed form (`emjc`, which no font of macOS 15 has), its tables for the places of signs (`kerx`, in its Malayalam fonts), native programs with a fixed address below 4 GB (`ET_EXEC`, which Android 5 and later refuse for programs with a linker), a signature that Apple knows and its notarisation, the way back from the browser to an app | `host/src/unix/mac/`, `host/src/unix/code.rs`, `core/src/gfx/font.rs`, `core/src/gfx/apple.rs` |
 | `tools/mac.sh` with its Linux machine on a real Mac: Apple's virtualization, the shared folder, Rosetta | `tools/mac.sh` |
 | Computers with an ARM64 processor. The program has not been tried there, and it would interpret everything, although the code of apps could run as it is | `core/src/a64/` |
 | A system image that is built from the sources of AOSP ([why](building.md#licences)) | `tools/mkimage.py` |

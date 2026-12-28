@@ -227,7 +227,7 @@ With `--serve`, an app that is allowed to know the location gets the one of your
 
 Game mode removes the limit on memory, packs nothing, uses all cores for drawing and keeps 60 frames per second. It turns itself on for apps that declare themselves as games, that use a known engine (Unity, Cocos, Godot, libGDX, SDL and others) or that draw the whole screen with OpenGL, and it ends with the game. Settings, `--game` and `--no-game`, or `game on|off|auto` in the console override it.
 
-In game mode OpenGL is drawn by the graphics card, if its driver supports OpenGL 4.3 or OpenGL ES 3. Everything else uses a renderer of our own on the processor, because loading a driver can take hundreds of megabytes. Settings, `--gl`, or `gl gpu|cpu|auto` in the console override that. If a driver takes Tinydroid down, the next start uses the processor.
+In game mode OpenGL is drawn by the graphics card, if its driver supports OpenGL 4.3 or OpenGL ES 3, or on a Mac OpenGL 4.1. Everything else uses a renderer of our own on the processor, because loading a driver can take hundreds of megabytes. Settings, `--gl`, or `gl gpu|cpu|auto` in the console override that. If a driver takes Tinydroid down, the next start uses the processor.
 
 From its second start on, a game that the graphics card draws has as many pixels as its window shows, up to 1920x1080. If the card cannot keep up with that for half a minute, the game gets fewer the next time.
 

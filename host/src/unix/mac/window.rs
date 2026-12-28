@@ -2,7 +2,7 @@
 //! (window.js says what is different in there). The device is another process, started by this one: it goes on as it does without a window, and may replace itself by the next app (`again`),
 //! after which macOS would have closed any window that it had. docs/architecture.md has more about that. Everything here happens on the main thread, so the state is static.
 use super::objc::*;
-use super::{blue, note, place};
+use super::{blue, glass, note, place};
 use crate::{os, Opt};
 use std::ffi::CStr;
 use std::os::fd::AsRawFd;
@@ -115,6 +115,7 @@ fn start(say: Option<String>) {
 fn gone(code: Option<i32>) {
     let t = s();
     t.pid = 0;
+    glass::off();
     if std::mem::take(&mut t.again) { return start(None); }
     let long = t.since.is_some_and(|s| s.elapsed().as_secs() > 30);
     let why = match code {
@@ -147,7 +148,7 @@ fn heard(m: &str) {
     let (k, v) = m.split_once(' ').unwrap_or((m, ""));
     if !t.shot.is_empty() && k != "mem" { note(m); }
     match k {
-        "up" => { t.up = true; for l in std::mem::take(&mut t.wait) { tell(&l); } }
+        "up" => { t.up = true; glass::again(); for l in std::mem::take(&mut t.wait) { tell(&l); } }
         "down" => t.up = false,
         "shape" => if let Some((w, h)) = v.split_once(' ').and_then(|(w, h)| Some((w.parse().ok()?, h.parse().ok()?))) { unsafe { shape(w, h) } },
         // (once in a second)
@@ -257,7 +258,7 @@ unsafe fn open() {
     send!(t.web, c"setNavigationDelegate:", t.me => Id; ());
     // what is behind the page is seen until there is one
     if knows(t.web, c"_setDrawsBackground:") { send!(t.web, c"_setDrawsBackground:", 0 => i8; ()); }
-    send!(t.wnd, c"setContentView:", t.web => Id; ());
+    send!(t.wnd, c"setContentView:", glass::behind(t.web, size) => Id; ());
     send!(t.wnd, c"makeFirstResponder:", t.web => Id; i8);
     let old = send!(t.wnd, c"setFrameUsingName:", text("Tinydroid") => Id; i8) != 0;
     send!(t.wnd, c"setFrameAutosaveName:", text("Tinydroid") => Id; i8);
@@ -491,6 +492,7 @@ fn picture() {
     later(ms, || unsafe {
         let t = s();
         js("tiny.check()");
+        note(&glass::check(&format!("{}/glass.ppm", t.shot)));
         send!(t.web, c"takeSnapshotWithConfiguration:completionHandler:", NIL => Id, block(page as *const ()) => Id; ());
         let v = send!(send!(t.wnd, c"contentView"), c"superview");
         let b = rect(v, c"bounds");
