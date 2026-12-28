@@ -5,6 +5,8 @@ mod gl;
 pub mod ghost;
 #[path = "../../../../core/src/video.rs"]
 pub mod video;
+#[path = "../../../../core/src/light.rs"]
+pub mod light;
 #[path = "../../../../core/src/vp9/mod.rs"]
 pub mod vp9;
 #[path = "../../../../core/src/av1/mod.rs"]
