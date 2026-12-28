@@ -1,6 +1,6 @@
 # Building
 
-Tinydroid is developed on Linux, x86-64 (Ubuntu 24.04 and Debian 13). On Windows, use WSL2 with Ubuntu; building directly on Windows has not been tried. The Windows program is built on Linux as well.
+Tinydroid is developed on Linux, x86-64 (Ubuntu 24.04 and Debian 13). On Windows, use WSL2 with Ubuntu; building directly on Windows has not been tried. The Windows program is built on Linux as well. On a Mac, `tools/mac.sh` does all of this in a Linux machine ([usage.md](usage.md#macos)).
 
 ## From nothing to the home screen
 

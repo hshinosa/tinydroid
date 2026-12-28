@@ -124,7 +124,7 @@ for d in target image; do [ ! -e "src/$d" ] || mv "src/$d" new/; done
 rm -rf src; mv new src
 E
 read -r -d '' PACKAGES <<'E' || true
-set -e; export DEBIAN_FRONTEND=noninteractive
+set -e -o pipefail; export DEBIAN_FRONTEND=noninteractive
 [ -e "$HOME/.packages" ] || {
     p="clang lld openjdk-21-jdk-headless zip unzip curl python3 e2fsprogs ca-certificates xz-utils"
     # on Apple silicon the program is built for the other processor, and it needs its C library
