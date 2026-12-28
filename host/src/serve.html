@@ -111,21 +111,23 @@ S.ear = async ([on]) => {
 // Bluetooth (java/tinydroid/Blue.java has the lines). The browser shows its own list of what is near, after a click and for one device at a time; it tells nothing about any other, and
 // releases only services that are named before the choice. bd: what was chosen here, by the name that the browser gives it
 const bd = new Map(), cards = new Map(), enc = encodeURIComponent, dec = s => s === '-' ? '' : decodeURIComponent(s), fill = (t, ...v) => t.replace(/\{(\d)\}/g, (_, i) => v[i]);
-let seek, quiet = 0, stay, air = '';
+let seek, quiet = 0, stay, air = '', aired;
+const there = async () => { try { return !!navigator.bluetooth && await navigator.bluetooth.getAvailability(); } catch (e) { return false; } };
 const radio = async () => {
-  const b = navigator.bluetooth; let ok = false; air = Math.random().toString(36).slice(2);
-  try { ok = !!b && await b.getAvailability(); } catch (e) { }
-  if (ok) b.onavailabilitychanged = e => tell('bluetooth ' + (e.value ? 'yes ' + air : 'no adapter'));
+  air = Math.random().toString(36).slice(2);
+  const b = navigator.bluetooth, ok = aired = await there();
   // (only with a flag of Chrome: those of an earlier page)
   if (ok && b.getDevices) try { const old = JSON.parse(sessionStorage.bt || '{}'); for (const d of await b.getDevices()) if (old[d.id] && !bd.has(d.id)) known(d, old[d.id]); } catch (e) { }
   tell('bluetooth ' + (ok ? 'yes ' + air : 'no ' + (b ? 'adapter' : 'browser')));
 };
+// Chrome does not say when the computer gets Bluetooth or loses it, so it is asked when somebody comes back to this page
+window.addEventListener('focus', async () => { if (aired !== undefined && await there() !== aired) radio(); });
 const card = (key, text, go, end) => {
   const old = cards.get(key); if (old) old.remove(); cards.delete(key); if (!text) return;
   const d = document.createElement('div'), p = document.createElement('p'), b = (t, f, c) => { const x = document.createElement('button'); x.textContent = t; x.className = c; x.onclick = f; d.append(x); };
   p.textContent = text; d.append(p);
   if (go) b(`[[Choose a device]]`, async () => { try { await go(); } catch (e) { if (e.name !== 'NotFoundError') p.textContent = text + ' ' + fill(`[[The browser says: {0}]]`, e.message); } }, 'go');
-  b(go ? `[[Stop]]` : `[[Close]]`, () => { card(key); if (end) end(); c.focus(); }, '');
+  b(go && end ? `[[Stop]]` : `[[Close]]`, () => { card(key); if (end) end(); c.focus(); }, '');
   cards.set(key, d); $('b').append(d);
 };
 const known = (d, x) => {
@@ -151,8 +153,8 @@ const like = f => {
   if (f[0] === '*') return null;
   return f.map(t => { const o = {}; for (const p of t.split(';')) { const v = p.slice(2); if (p[0] === 'n') o.name = dec(v); else if (p[0] === 's') o.services = [v]; else { const [id, d, m] = v.split(':'), y = { companyIdentifier: +id }; if (d !== '-') y.dataPrefix = raw(d); if (m !== '-') y.mask = raw(m); o.manufacturerData = [y]; } } return o; });
 };
-S.bt = ([k, app, label, more, sure, ...f]) => {
-  if (k === 'none') { card('none', fill(navigator.bluetooth ? `[[{0} wants to use Bluetooth, but this computer has none, or it is turned off.]]` : `[[{0} wants to use Bluetooth. This browser can't lend it. Chrome and Edge can, Safari and Firefox can't.]]`, dec(app))); return; }
+S.bt = async ([k, app, label, more, sure, ...f]) => {
+  if (k === 'none') { if (await there()) radio(); else card('none', fill(navigator.bluetooth ? `[[{0} wants to use Bluetooth, but this computer has none, or it is turned off.]]` : `[[{0} wants to use Bluetooth. This browser can't lend it. Chrome and Edge can, Safari and Firefox can't.]]`, dec(app))); return; }
   clearTimeout(stay);
   const now = Date.now(), key = f.join(' ');
   if (k === 'off') {
