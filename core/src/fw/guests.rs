@@ -57,6 +57,11 @@ pub fn who(vm: &mut Vm) -> u32 {
         fp -= prev;
     }
 }
+/// The name of the package that is asking
+pub fn name(vm: &mut Vm) -> String {
+    let u = who(vm);
+    vm.ext.fw.guests.all.iter().find(|g| g.1 == u).map_or_else(|| vm.ext.fw.pkg.clone(), |g| g.0.clone())
+}
 /// Is there a guest of this number?
 pub fn is(vm: &Vm, uid: u32) -> bool { vm.ext.fw.guests.all.iter().any(|g| g.1 == uid) }
 /// The number of the process that a package would have

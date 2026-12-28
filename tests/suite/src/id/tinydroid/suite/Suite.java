@@ -82,7 +82,7 @@ public class Suite extends Activity {
     }
     void all() {
         if (prop("debug.tes").equals("few")) World.few(this);
-        Read.all(this); Kunci.all(this); Galeri.all(this); Lain.all(this); World.all(this); Letters.all(this); Tabel.all(this); Jari.all(this); Kabar.all(this); Buku.all(this); Layanan.all(this); Rakit.all(this); Suara.all(this); Sistem.all(this); Crowd.all(this); Google.all(this); Parts.all(this); Asli.all(this); Simpan.all(this); Putar.all(this); Gambar.all(this); Pembaca.all(this); Rekening.all(this); Ponsel.all(this); Teks.all(this); Tahan.all(this); Kebal.all(this);
+        Read.all(this); Kunci.all(this); Galeri.all(this); Lain.all(this); World.all(this); Letters.all(this); Tabel.all(this); Jari.all(this); Kabar.all(this); Buku.all(this); Layanan.all(this); Rakit.all(this); Suara.all(this); Rekam.all(this); Sistem.all(this); Crowd.all(this); Google.all(this); Parts.all(this); Asli.all(this); Simpan.all(this); Putar.all(this); Gambar.all(this); Pembaca.all(this); Rekening.all(this); Ponsel.all(this); Teks.all(this); Tahan.all(this); Kebal.all(this);
         test("keys", () -> {
             KeyPairGenerator g = KeyPairGenerator.getInstance("EC"); g.initialize(new java.security.spec.ECGenParameterSpec("secp256r1"));
             KeyPair a = g.generateKeyPair(), b = g.generateKeyPair();

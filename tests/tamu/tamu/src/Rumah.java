@@ -12,6 +12,8 @@ import java.util.concurrent.*;
 
 /** The app that another one talks to: tests/tamu.sh. What it hears and does it writes into the answer, and the other one looks at it. */
 public class Rumah extends Application {
+    /** May this package use the microphone? */
+    static String ear() { android.media.AudioRecord a = new android.media.AudioRecord(1, 16000, 16, 2, 4096); try { return a.getState() == 1 ? "hears" : "refused"; } finally { a.release(); } }
     static int count; static String made = "";
     static Rumah me;
     @Override protected void attachBaseContext(Context c) { super.attachBaseContext(c); made += "attach "; me = this; }
@@ -80,6 +82,7 @@ public class Rumah extends Application {
                     try { java.security.KeyStore s = java.security.KeyStore.getInstance("AndroidKeyStore"); s.load(null); b.putBoolean("key", s.containsAlias("k")); } catch (Exception e) { throw new RuntimeException(e); }
                     r.writeNoException(); r.writeBundle(b); return true;
                 }
+                case 14: r.writeNoException(); r.writeString(Rumah.ear()); return true;
                 case 12: new Thread(() -> { throw new Error("in a thread"); }, "jatuh").start(); r.writeNoException(); return true;
             }
             return false;

@@ -21,9 +21,10 @@ Nothing here has a date.
 | Another app beside the one that is open cannot ask for permissions, has services and receivers that an intent without a package does not find, and takes the whole process with it if its native code fails | `java/tinydroid/Guest.java`, `Atm.java`, `Pm.java` |
 | `<queries>` in a manifest is not looked at: an app for Android 11 without `QUERY_ALL_PACKAGES` does not see the others | `sees` in `java/tinydroid/Pm.java` |
 | Debugger (JDWP) | `core/src/adb/`, `core/src/interp.rs` |
-| Camera, microphone, location, sensors | `java/tinydroid/Services.java`, `core/src/fw/bits.rs` |
+| Camera, location, sensors | `java/tinydroid/Services.java`, `core/src/fw/bits.rs` |
 | A decoder for AV1, and one for VP9 with more than 8 bits; now only apps that bring their own can play these | `core/src/vp9/` shows how one is built in |
 | HE-AAC with its high frequencies | `core/src/sound/` |
+| Encoders for AMR and Opus: recordings are AAC | `core/src/sound/aac.rs` shows how one is built in, `java/tinydroid/Encoder.java` how it gets to the apps |
 | Video encoders, `AMediaCodec_createEncoderByType` among them | `java/tinydroid/Codec.java` |
 | Showing PDF files (`PdfRenderer`) | `core/src/fw/pdf.rs` |
 | Printing on paper; now a page becomes a PDF file | `java/tinydroid/Paper.java` |

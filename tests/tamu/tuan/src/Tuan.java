@@ -182,6 +182,10 @@ public class Tuan extends Activity {
             android.webkit.CookieManager.getInstance().removeAllCookies(null);
         });
         test("and what is not for the other one", () -> eq(ask(k[0], 9, null).readString(), "refused"));
+        test("the microphone is for the one who has been allowed", () -> {
+            android.media.AudioRecord a = new android.media.AudioRecord(1, 16000, 16, 2, 4096); eq(a.getState(), 1); a.release();
+            eq(ask(k[0], 14, null).readString(), "refused");
+        });
         BlockingQueue<String> news = new LinkedBlockingQueue<>();
         BroadcastReceiver r = new BroadcastReceiver() { @Override public void onReceive(Context x, Intent i) { news.add(i.getStringExtra("x")); } };
         registerReceiver(r, new IntentFilter("id.tinydroid.tuan.DATANG"));
