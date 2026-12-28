@@ -350,3 +350,25 @@ pub fn post_process(vm: &mut Vm, decoder: Ref, cvh: u64, st: &[u32], then: fn(&m
     s.extend(st);
     Err(Trap::call(m, &[o, cvh as u32, (cvh >> 32) as u32]).then(call, &s, 0b11))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    /// A picture goes into a file and comes back with the same pixels, half transparent ones too; a big solid one nearly
+    #[test]
+    fn a_picture_in_a_file() {
+        let pass = |w: i32, h: i32, solid: bool, px: Vec<u8>| {
+            let b = Bmp::with(w, h, Fmt::Rgba, px); b.opaque.set(solid); b.immutable.set(solid);
+            let x: Rc<dyn std::any::Any> = Rc::new(Sent { b: Rc::new(b), density: 240 });
+            let v = packed(&x).unwrap(); let y = unpacked(&v).unwrap(); let y = y.downcast_ref::<Sent>().unwrap();
+            assert_eq!((y.b.w, y.b.h, y.density, y.b.opaque.get(), y.b.immutable.get()), (w, h, 240, solid, solid));
+            let r = convert(&y.b, Fmt::Rgba).px.borrow().to_vec(); (v, r)
+        };
+        let small: Vec<u8> = [[255, 0, 0, 255], [0, 128, 0, 128], [0, 0, 0, 0], [10, 20, 30, 255]].concat();
+        assert_eq!(pass(2, 2, false, small.clone()).1, small);
+        let big = [200, 40, 0, 255].repeat(400 * 300); let (v, r) = pass(400, 300, true, big.clone());
+        assert!(v[6..].starts_with(&[0xff, 0xd8]) && r.iter().zip(&big).all(|(a, b)| a.abs_diff(*b) < 6));
+        assert!(unpacked(&v[..5]).is_none() && unpacked(&[0; 20]).is_none());
+        let none: Rc<dyn std::any::Any> = Rc::new(1i32); assert!(packed(&none).is_none());
+    }
+}
