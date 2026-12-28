@@ -34,6 +34,8 @@ public final class Sys {
     static native int who();
     /** Such a guest: its number, and the class loader that its code comes from (null: not known yet) */
     static native void guest(String pkg, int uid, ClassLoader l);
+    /** That one is no longer there: no sensor speaks to it any more. */
+    static native void still(int uid);
     /** From now on this thread deals with a message from one package to another, and until `near` it works for the latter. */
     static native void far(int from, int to);
     static native void near();

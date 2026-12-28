@@ -164,6 +164,7 @@ final class Guest {
         Am.get().gone(pkg);
         Atm.get().gone(pkg);
         Place.get().gone(pkg);
+        Sys.still(uid);
         if (Services.live.containsKey("bluetooth_manager")) Blue.left(pkg);
         for (IBinder.DeathRecipient r : l) try { r.binderDied(); } catch (RuntimeException e) { Log.w("Binder", "binderDied", e); }
     }

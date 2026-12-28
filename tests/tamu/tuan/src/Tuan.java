@@ -236,11 +236,14 @@ public class Tuan extends Activity {
         });
         test("the other one falls, and this app stays", () -> {
             CountDownLatch dead = new CountDownLatch(1); k[0].linkToDeath(dead::countDown, 0);
+            ask(k[0], 19, null); for (int i = 0; i < 100 && Integer.getInteger("tamu.felt", 0) < 5; i++) Thread.sleep(50); yes(Integer.getInteger("tamu.felt", 0) >= 5, "its sensor is silent");
             ask(k[0], 7, null);
             yes(dead.await(10, TimeUnit.SECONDS), "no word of its death"); yes(c.lost.await(10, TimeUnit.SECONDS), "still connected");
             try { ask(k[0], 1, null); yes(false, "it answers"); } catch (DeadObjectException e) { }
             FutureTask<Integer> f = new FutureTask<>(() -> 5); runOnUiThread(f); eq(f.get(10, TimeUnit.SECONDS), 5);
             yes(!bindService(at("Kerja"), new Conn(), BIND_AUTO_CREATE), "bound again");
+            // nor does anything go on speaking to it
+            Thread.sleep(100); int felt = Integer.getInteger("tamu.felt", 0); Thread.sleep(300); eq(Integer.getInteger("tamu.felt", 0), felt);
         });
         Log.i("Suite", "done");
     }

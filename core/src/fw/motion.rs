@@ -63,8 +63,8 @@ fn log(q: Q) -> V { let s = if q[3] < 0. { -1. } else { 1. }; let n = (q[0] * q[
 fn exp(v: V) -> Q { let a = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt(); if a < 1e-9 { return [v[0] / 2., v[1] / 2., v[2] / 2., 1.]; } let k = (a / 2.).sin() / a; [v[0] * k, v[1] * k, v[2] * k, (a / 2.).cos()] }
 
 struct On { /* place in ALL */ i: usize, at: u64, every: u64, /* for one that speaks once: how long there was motion */ moved: u64 }
-/// Whoever listens: an android.hardware.SystemSensorManager$BaseEventQueue, or (`fd`) an ASensorEventQueue. `looper`: where he hears it
-pub struct Queue { weak: u32, floats: u32, looper: u32, pub fd: i32, on: Vec<On>, /* sensors that have told all they had */ flushed: Vec<usize> }
+/// Whoever listens: an android.hardware.SystemSensorManager$BaseEventQueue, or (`fd`) an ASensorEventQueue. `looper`: where he hears it; `of`: the package whose it is (guests.rs)
+pub struct Queue { of: u32, weak: u32, floats: u32, looper: u32, pub fd: i32, on: Vec<On>, /* sensors that have told all they had */ flushed: Vec<usize> }
 pub struct Motion {
     queues: Vec<Option<Queue>>, on: bool,
     /// the device goes from one position to another, from when until when; it is the picture turned by `turn` quarters
@@ -171,8 +171,8 @@ fn arm(vm: &mut Vm, n: usize) {
 pub fn open(vm: &mut Vm, looper: u32, weak: Ref, native: bool) -> usize {
     let fd = if native { vm.ext.files.add(OpenFile { kind: FKind::Timer(0, 0), pos: 0, flags: 0, path: String::new() }) as i32 } else { -1 };
     let floats = if native { 0 } else { let c = vm.boot("[F"); let a = vm.heap.new_arr(c, 16); vm.global(a) };
-    let weak = vm.global(weak);
-    let q = Some(Queue { weak, floats, looper, fd, on: vec![], flushed: vec![] });
+    let (of, weak) = (super::guests::who(vm), vm.global(weak));
+    let q = Some(Queue { of, weak, floats, looper, fd, on: vec![], flushed: vec![] });
     let l = &mut all(vm).queues;
     match l.iter().position(|x| x.is_none()) { Some(i) => { l[i] = q; i } None => { l.push(q); l.len() - 1 } }
 }
@@ -183,6 +183,15 @@ pub fn close(vm: &mut Vm, n: usize) {
     if let Some(l) = vm.ext.fw.loopers.get_mut(q.looper as usize) { l.timers.retain(|t| t.1 != TIMER | n as u32); l.fds.retain(|f| q.fd < 0 || f.fd != q.fd); }
     if q.fd >= 0 { let _ = crate::a64::proc::close(vm, q.fd); }
     wanted(vm);
+}
+/// A guest is no longer there (java/tinydroid/Guest.java). Its queues stay for what is left of its threads, and have nothing more to say.
+fn gone(vm: &mut Vm, of: u32) {
+    for n in 0..all(vm).queues.len() {
+        let Some(q) = queue(vm, n).filter(|q| q.of == of) else { continue };
+        q.on.clear();
+        q.flushed.clear();
+        rearm(vm, n);
+    }
 }
 pub fn queue(vm: &mut Vm, n: usize) -> Option<&mut Queue> { all(vm).queues.get_mut(n).and_then(|q| q.as_mut()) }
 /// The page speaks as long as anybody listens.
@@ -265,6 +274,8 @@ pub fn fire(vm: &mut Vm, id: u32) -> NRes {
 }
 
 pub fn register(n: &mut Nats) {
+    n.class("Ltinydroid/Sys;");
+    n.n("still", |vm, a| { gone(vm, a.u(0)); Ok(0) });
     n.class("Landroid/hardware/SystemSensorManager;");
     for s in ["nativeClassInit", "nativeGetDynamicSensors", "nativeIsDataInjectionEnabled", "nativeCreateDirectChannel", "nativeConfigDirectChannel", "nativeDestroyDirectChannel"] { n.n(s, |_, _| Ok(0)); }
     n.n("nativeSetOperationParameter", |_, _| Ok(-1i32 as u32 as u64));
