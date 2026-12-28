@@ -9,6 +9,7 @@
 //!   place on <1: as exactly as it can, 0: not>, place off   where the device is: "place at <latitude> <longitude> <accuracy> <altitude> <speed> <bearing> <when>" again and again (metres, degrees and ms since 1970,
 //!                                                      - for what is not known), "place no <why>"
 //!   buzz <from> <ms> <ms> .., buzz off                 it is to vibrate for so long, then to be still for so long, and so on; then again from the one with this number on, -1: no
+//!   bt ..., gatt ...                                   Bluetooth: java/tinydroid/Blue.java
 //! and others for others.
 use crate::video::{Frame, Shot};
 use crate::vm::*;
@@ -102,6 +103,19 @@ pub fn register(n: &mut Nats) {
         th.wake_at = now + 3_000_000;
         Err(Trap::Block(Wait::Sleep))
     });
+    // Bluetooth. A browser releases only services of a device that were named before: those of an app mostly stand in its code
+    n.class("Ltinydroid/Blue;");
+    n.n("named", |vm, _| {
+        let mut l: Vec<String> = vec![];
+        for (k, d) in vm.dexes.iter().enumerate() { if vm.boot_dexes.contains(&(k as u32)) { continue; } for i in 0..d.n_strings {
+            let (s, n) = d.string(i);
+            if n == 36 && s.len() == 36 && s.iter().enumerate().all(|(i, c)| if matches!(i, 8 | 13 | 18 | 23) { *c == b'-' } else { c.is_ascii_hexdigit() }) { l.push(String::from_utf8_lossy(s).to_lowercase()); }
+        } }
+        l.sort(); l.dedup();
+        Ok(vm.str_new(&l.join(",")) as u64)
+    });
+    n.class("Landroid/bluetooth/BluetoothGatt;");
+    n.n("getService(Ljava/util/UUID;)Landroid/bluetooth/BluetoothGattService;", |vm, a| super::codec::ours(vm, a, "Ltinydroid/Blue;"));
 }
 
 #[cfg(test)]

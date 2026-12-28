@@ -139,6 +139,8 @@ class Arah {
                 w.addTestProvider("khayalan", false, false, false, false, false, false, false, Criteria.POWER_LOW, Criteria.ACCURACY_COARSE); eq(w.getAllProviders().contains("khayalan"), true); w.removeTestProvider("khayalan"); eq(w.getAllProviders().size(), 3);
             } finally { w.removeUpdates(x); w.removeTestProvider("gps"); s.unregisterReceiver(r); }
             eq(w.isProviderEnabled("gps"), true); eq(w.getLastKnownLocation("gps"), null);
+            // (the next ones want to be asked as well)
+            java.lang.reflect.Field f = Class.forName("tinydroid.Pm").getDeclaredField("granted"); f.setAccessible(true); ((Set<String>) f.get(null)).removeAll(Arrays.asList(permission.ACCESS_FINE_LOCATION, permission.ACCESS_COARSE_LOCATION));
         });
         t.quit();
     }

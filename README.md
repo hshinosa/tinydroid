@@ -69,9 +69,9 @@ Tinydroid is made for trying and developing apps, so it cannot be used to run a 
 
 ## What works
 
-Apps made with Android's own views, Jetpack Compose, Flutter, React Native, web pages inside, or C and C++. OpenGL ES 3, video in H.264, H.265 and VP9, sound, files, the clipboard, split APKs, and the network.
+Apps made with Android's own views, Jetpack Compose, Flutter, React Native, web pages inside, or C and C++. OpenGL ES 3, video in H.264, H.265 and VP9, sound, files, the clipboard, split APKs, the network, and Bluetooth Low Energy through Chrome or Edge ([how](docs/usage.md#bluetooth)).
 
-Not there: Bluetooth, Google Play and what needs it (some of it works with [microG](docs/usage.md#microg), which you can install), 32-bit libraries. Heavy 3D games stutter without a graphics card. Web pages inside apps need Chrome or Chromium on the computer. [All limitations](docs/usage.md#limitations)
+Not there: Google Play and what needs it (some of it works with [microG](docs/usage.md#microg), which you can install), 32-bit libraries. Heavy 3D games stutter without a graphics card. Web pages inside apps need Chrome or Chromium on the computer. [All limitations](docs/usage.md#limitations)
 
 ## Contributing
 

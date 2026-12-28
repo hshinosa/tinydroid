@@ -63,6 +63,7 @@ public final class Ask extends Activity {
         KEYS = "com.android.keychain.CHOOSER", CERT = "android.credentials.INSTALL", RING = android.media.RingtoneManager.ACTION_RINGTONE_PICKER, MORE = android.provider.Settings.ACTION_ADD_ACCOUNT;
     /** The page of a phone that AccountManager.newChooseAccountIntent names, and what it says there */
     static final String CHOOSER = "android.accounts.ChooseTypeAndAccountActivity";
+    private static final String BLUE = android.bluetooth.BluetoothAdapter.ACTION_REQUEST_ENABLE, SEEN = android.bluetooth.BluetoothAdapter.ACTION_REQUEST_DISCOVERABLE;
     private static final String TYPES = "allowableAccountTypes";
 
     /** What a phone has a page of its own for in the settings: the page, the permission that the app has to name for it, the operation */
@@ -93,6 +94,7 @@ public final class Ask extends Activity {
         String a = String.valueOf(i.getAction());
         if (Roles.known(role(i)) || a.equals(KEYS) || a.equals(CERT) || a.equals(RING) || special(i) != null) return true;
         if (a.equals(MORE)) return !kinds(i).isEmpty();
+        if (a.equals(BLUE) || a.equals(SEEN)) return Senses.there();
         // the pages of the app itself
         android.content.pm.PackageParser.Package p = Pm.get().app;
         if (p == null || !a.equals(STAYS) && (i.getData() == null || !p.packageName.equals(i.getData().getSchemeSpecificPart()))) return false;
@@ -118,6 +120,10 @@ public final class Ask extends Activity {
         else if (a.equals(RING)) ring();
         else if (a.equals(CERT)) say(null, tr("Certificates can't be installed on this device."));
         else if (a.equals(MORE) || i.hasExtra(TYPES) || i.hasExtra(AccountManager.KEY_ACCOUNTS)) { if (before == null) accounts(); }
+        // (there is nothing to ask: it is on wherever the browser has it, and nobody else can find this device)
+        else if (a.equals(BLUE)) { if (Blue.on()) setResult(RESULT_OK); finish(); }
+        else if (a.equals(SEEN)) finish();
+        else if (a.equals(Blue.Pals.CHOSEN)) { setResult(RESULT_OK, new Intent().putExtras(i)); finish(); }
         else if (a.equals(STAY)) stay();
         else if (takes(i)) own();
         else { left = open(i.getStringArrayExtra(NAMES)); next(); }
