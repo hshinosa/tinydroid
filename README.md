@@ -36,6 +36,8 @@ It is experimental. Most of the open-source apps we tried work, some do not: see
 
 and open http://localhost:8080.
 
+**macOS** (13 or newer): `tools/mac.sh` in the source code sets up a small Linux machine and opens Tinydroid in your browser. Not tried on a real Mac yet. [More about macOS](docs/usage.md#macos)
+
 **Browser**: the same runtime as WebAssembly, slower, without a JIT. See [building.md](docs/building.md).
 
 ## For app developers
@@ -69,7 +71,7 @@ Tinydroid is made for trying and developing apps, so it cannot be used to run a 
 
 Apps made with Android's own views, Jetpack Compose, Flutter, React Native, web pages inside, or C and C++. OpenGL ES 3, video in H.264, H.265 and VP9, sound, files, the clipboard, split APKs, and the network.
 
-Not there: camera, Bluetooth, Google Play and what needs it (some of it works with [microG](docs/usage.md#microg), which you can install), 32-bit libraries. Heavy 3D games stutter without a graphics card. Web pages inside apps need Chrome or Chromium on the computer. [All limitations](docs/usage.md#limitations)
+Not there: Bluetooth, Google Play and what needs it (some of it works with [microG](docs/usage.md#microg), which you can install), 32-bit libraries. Heavy 3D games stutter without a graphics card. Web pages inside apps need Chrome or Chromium on the computer. [All limitations](docs/usage.md#limitations)
 
 ## Contributing
 

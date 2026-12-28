@@ -1,6 +1,6 @@
 # Building
 
-Tinydroid is developed on Linux, x86-64 (Ubuntu 24.04 and Debian 13). On Windows, use WSL2 with Ubuntu; building directly on Windows has not been tried. The Windows program is built on Linux as well.
+Tinydroid is developed on Linux, x86-64 (Ubuntu 24.04 and Debian 13). On Windows, use WSL2 with Ubuntu; building directly on Windows has not been tried. The Windows program is built on Linux as well. On a Mac, `tools/mac.sh` does all of this in a Linux machine ([usage.md](usage.md#macos)).
 
 ## From nothing to the home screen
 
@@ -64,6 +64,18 @@ To try it under Wine (`sudo apt install wine64 wine xvfb`):
     tools/dev/winimage.sh                                                      # the image without symbolic links, in image-win/
     tools/dev/win.sh /tmp/data app.apk --script "wait 5000; shot /tmp/a.png"      # without a window
     Xvfb :77 -screen 0 1920x1080x24 & tools/dev/winjendela.sh /tmp/data            # with one
+
+## macOS
+
+`tools/mac.sh` is the way that works today: the program for Linux in a machine ([usage.md](usage.md#macos)). A program for macOS itself, for Intel processors, can be built on Linux:
+
+    rustup target add x86_64-apple-darwin
+    . ~/zig/bin/activate                  # as for Windows, above
+    tools/dev/macos.sh tinydroid-macos-x86_64.tar.xz
+
+**It is compiled and linked, and nobody has run it on a Mac.** To try it, unpack the archive on the Mac, and in its folder `./tinydroid --serve 8080 --net`, in Terminal. If it does not get to the home screen, please send what it prints, and what `--no-jit` changes. What it lacks compared with Linux: unused memory is not packed, web pages of apps that come back from your browser by a name of their own, and OpenGL by the graphics card. What is different is in `host/src/unix/mac/` and in `mod macos` of `host/src/unix/code.rs`.
+
+There is none for Apple silicon: the translators make code for x86-64. Rosetta may run the one for Intel.
 
 ## WebAssembly
 

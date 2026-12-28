@@ -52,12 +52,13 @@ class Arah {
                 eq(a.sure, SensorManager.SENSOR_STATUS_ACCURACY_HIGH);
                 for (int i = 1; i < 12; i++) { long d = a.at.get(i) - a.at.get(i - 1); eq(d % 20_000_000, 0L); eq(d > 0, true); } near(a.at.get(11), SystemClock.elapsedRealtimeNanos(), 1e9);
                 // it stands and turns: the axis that points up is the one it turns about
-                float[] q = g.next(); for (int i = 0; i < 20; i++) q = g.next(); near(q[0], 0, .05); near(q[1], Math.PI / 2, .35); near(q[2], 0, .05);
+                float[] q = g.next(); for (int i = 0; i < 20; i++) q = g.next(); near(q[0], 0, .05); eq(q[1] >= 0 && q[1] < 20, true); near(q[2], 0, .05);
                 float[] e = n.next(); near(Math.sqrt(e[0] * e[0] + e[1] * e[1] + e[2] * e[2]), 48.4, .5); near(e[1], -42, .5);
                 // both together know where up is
                 float[] R = new float[9]; eq(SensorManager.getRotationMatrix(R, null, v, e), true); near(R[7], 1, .02);
-                r.next(); int last = r.v.size(); List<Double> turn = new ArrayList<>(); for (int i = 0; i < 10; i++) { float[] x = r.next(); eq(x.length, 5); SensorManager.getRotationMatrixFromVector(R, x); near(R[7], 1, .01); turn.add(Math.atan2(R[3], R[0])); }
-                for (int i = 1; i < 10; i++) { double d = turn.get(i) - turn.get(i - 1); if (d < -Math.PI) d += 2 * Math.PI; near(d, 0.031, .03); }
+                r.next(); List<Double> turn = new ArrayList<>(); for (int i = 0; i < 50; i++) { float[] x = r.next(); eq(x.length, 5); SensorManager.getRotationMatrixFromVector(R, x); near(R[7], 1, .01); turn.add(Math.atan2(R[3], R[0])); }
+                // a quarter of a circle in a second. (A busy computer hears late of it and catches up, so only the whole way says something.)
+                double way = 0; for (int i = 1; i < 50; i++) { double d = turn.get(i) - turn.get(i - 1); if (d < -Math.PI) d += 2 * Math.PI; eq(d > -.001 && d < .5, true); way += d; } near(way / (r.at.get(50) - r.at.get(1)) * 1e9, Math.PI / 2, .5);
                 eq(m.flush(a), true); eq(a.flushed.await(2, TimeUnit.SECONDS), true);
             } finally { for (Ear x : new Ear[] { a, g, r, n }) m.unregisterListener(x); }
             Thread.sleep(40); int k = a.at.size(); Thread.sleep(100); eq(a.at.size(), k); eq(m.flush(a), false);

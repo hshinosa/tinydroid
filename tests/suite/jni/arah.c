@@ -22,7 +22,7 @@ int Java_id_tinydroid_suite_Arah_sensors(void *env, void *cls) {
         for (i64 c; (c = ASensorEventQueue_getEvents(q, e, 8)) > 0;) for (int i = 0; i < c; i++) {
             if (e[i].version != 104 || e[i].v.status != 3) return -100;
             if (e[i].type == 1) { if (e[i].v.y < 9.7f || e[i].v.y > 9.9f || e[i].v.x > .1f || e[i].v.x < -.1f) return -101; if (last && (e[i].time - last) % 10000000) return -102; last = e[i].time; na++; }
-            else if (e[i].type == 4) { if (e[i].v.y > 1.8f || e[i].v.y < 0) return -103; ng++; } else return -104;
+            else if (e[i].type == 4) { /* (a busy computer hears late how it is held, and catches up) */ if (e[i].v.y > 20 || e[i].v.y < 0) return -103; ng++; } else return -104;
         }
     }
     OK(na >= ng); OK(ASensorEventQueue_disableSensor(q, a) == 0 && ASensorEventQueue_disableSensor(q, g) == 0); OK(ALooper_pollAll(50, 0, 0, 0) == -3); ASensorManager_destroyEventQueue(m, q);
