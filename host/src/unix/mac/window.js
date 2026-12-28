@@ -3,6 +3,8 @@
 (() => {
   const tell = m => webkit.messageHandlers.tiny.postMessage(m), $ = i => document.getElementById(i);
   const tiny = window.tiny = {};
+  // pictures of the graphics card lie behind the page (glass.rs), which hears the mouse as always
+  tiny.glass = on => document.documentElement.classList.toggle('glass', on);
   // ---- what the device and the page tell each other ----
   const Socket = window.WebSocket;
   window.WebSocket = class extends Socket {
@@ -38,6 +40,7 @@
     const s = document.createElement('style'), c = $('c');
     s.textContent = `html,body{height:100%;overflow:hidden;background:#000}body{display:block!important}#p{position:static!important;padding:0!important;border-radius:0!important;background:none!important;box-shadow:none!important}
       #k,#s{display:none!important}canvas,canvas.lie{position:fixed;inset:0;width:100vw!important;height:100vh!important;border-radius:0!important;background:#0b2a6f}
+      html.glass,.glass body{background:transparent}.glass canvas{opacity:0}
       #tilt{position:fixed!important;right:12px!important;bottom:12px!important;opacity:.94}
       .near ul{margin:0 0 10px;padding:0;list-style:none;max-height:44vh;overflow:auto}.near li button{display:flex;justify-content:space-between;gap:8px;width:100%;margin:0 0 6px!important;text-align:start}.near small{opacity:.6;white-space:nowrap}`;
     document.head.append(s);

@@ -33,6 +33,9 @@ const log = () => fs.readFileSync(out + '/log', 'utf8'), said = (s, n = 1) => wa
   await p.goto(`http://127.0.0.1:${port}/`);
   ok('the page', await heard('up')); ok('the shape', await heard('shape 600 1066')); ok('the memory', await heard('mem '));
   ok('it fills the window', await js('JSON.stringify([c.getBoundingClientRect(), $("k").offsetHeight, $("s").offsetHeight, document.documentElement.scrollHeight])') === '[{"x":0,"y":0,"width":300,"height":533,"top":0,"right":300,"bottom":533,"left":0},0,0,533]');
+  // the pictures of the graphics card lie behind it: it lets them through, and hears the mouse as before
+  const seen = 'JSON.stringify([getComputedStyle(c).opacity, getComputedStyle(document.body).backgroundColor, document.elementFromPoint(150, 300) === c])';
+  await js('tiny.glass(true)'); ok('it is clear', await js(seen) === '["0","rgba(0, 0, 0, 0)",true]', await js(seen)); await js('tiny.glass(false)'); ok('and is not any more', await js(seen) === '["1","rgb(0, 0, 0)",true]', await js(seen));
   ok('sound without a click', await wait(() => js('!!ac && ac.sampleRate === 48000')));
   // Bluetooth, from the app to the list of our own and back
   ok('the adapter', await said('adapter 12')); await p.click('#b .go'); const row = p.locator('.near li button'); await row.first().waitFor();

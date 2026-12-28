@@ -2,6 +2,7 @@
 //! about macOS is what its manuals and sources say.
 pub mod blue;
 pub mod gl;
+pub mod glass;
 pub mod objc;
 pub mod one;
 pub mod page;

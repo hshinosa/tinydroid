@@ -45,8 +45,12 @@ pub mod driver;
 pub mod objc {
     use std::ffi::{c_char, c_void, CStr};
     extern "C" { fn dlopen(n: *const c_char, f: i32) -> *mut c_void; fn dlsym(h: *mut c_void, n: *const c_char) -> *mut c_void; }
+    pub type Id = *mut c_void;
     pub fn far(lib: &CStr, name: &CStr) -> usize { unsafe { let l = dlopen(lib.as_ptr(), 1); if l.is_null() { 0 } else { dlsym(l, name.as_ptr()) as usize } } }
 }
 #[cfg(target_os = "macos")]
 #[path = "../../../../host/src/unix/mac/gl.rs"]
 pub mod driver;
+/// (without a window)
+#[cfg(target_os = "macos")]
+pub mod glass { pub struct Pane { pub s: super::objc::Id } impl Pane { pub fn new(_: i32, _: i32) -> Option<Pane> { None } pub fn used(&self) -> bool { false } pub fn show(&self, _: i32, _: i32) {} } pub fn there() -> bool { false } }

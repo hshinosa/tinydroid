@@ -9,7 +9,7 @@ pub mod link;
 #[cfg(target_os = "macos")]
 pub mod mac;
 #[cfg(target_os = "macos")]
-pub use mac::{gl, one, page};
+pub use mac::{gl, glass, one, page};
 #[cfg(not(target_os = "macos"))]
 pub mod one;
 #[cfg(not(target_os = "macos"))]
