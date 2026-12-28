@@ -48,7 +48,7 @@ class Gigi {
     static String write(BluetoothGatt g, Talk t, BluetoothGattCharacteristic c, int kind, byte... b) throws Exception { c.setWriteType(kind); c.setValue(b); eq(g.writeCharacteristic(c), true); return t.next(); }
 
     static void all(Suite s) {
-        s.test("Bluetooth, what there is", () -> {
+        s.sense("Bluetooth, what there is", () -> {
             for (String f : new String[] { "android.hardware.bluetooth_le", "android.hardware.bluetooth", "android.software.companion_device_setup" }) eq(s.getPackageManager().hasSystemFeature(f), true);
             BluetoothAdapter a = adapter(s); eq(a.isEnabled(), true); eq(a.getState(), BluetoothAdapter.STATE_ON); eq(a.getAddress(), "02:00:00:00:00:00"); eq(a.getName(), "Tinydroid"); eq(a.getBondedDevices().size(), 0); eq(a.getScanMode(), BluetoothAdapter.SCAN_MODE_NONE);
             eq(Buku.ask(s, new Intent(s, Buku.Minta.class).putExtra("i", new Intent(BluetoothAdapter.ACTION_REQUEST_ENABLE))), "9 -1"); eq(Buku.ask(s, new Intent(s, Buku.Minta.class).putExtra("i", new Intent(BluetoothAdapter.ACTION_REQUEST_DISCOVERABLE))), "9 0");
@@ -62,7 +62,7 @@ class Gigi {
             eq(no.poll(5, TimeUnit.SECONDS), AdvertiseCallback.ADVERTISE_FAILED_FEATURE_UNSUPPORTED);
             long t = System.nanoTime(); eq(s.getSystemService(BluetoothManager.class).openGattServer(s, new BluetoothGattServerCallback() { }), null); Suite.within(t, 3000, "no server");
         });
-        s.test("Bluetooth, a scan", () -> {
+        s.sense("Bluetooth, a scan", () -> {
             BluetoothLeScanner l = adapter(s).getBluetoothLeScanner();
             if (s.checkSelfPermission(permission.ACCESS_FINE_LOCATION) != 0) {
                 // it begins and finds nothing
@@ -86,7 +86,7 @@ class Gigi {
             eq(i.<ScanResult>getParcelableArrayListExtra(BluetoothLeScanner.EXTRA_LIST_SCAN_RESULT).get(0).getDevice(), d); eq(i.getIntExtra(BluetoothLeScanner.EXTRA_CALLBACK_TYPE, 0), 1);
             LinkedBlockingQueue<String> old = new LinkedBlockingQueue<>(); BluetoothAdapter.LeScanCallback c = (y, r, m) -> old.add(y.getAddress() + " " + r); eq(adapter(s).startLeScan(new UUID[] { sig(0x180d) }, c), true); eq(old.poll(5, TimeUnit.SECONDS), d.getAddress() + " 127"); adapter(s).stopLeScan(c);
         });
-        s.test("Bluetooth, a connection", () -> {
+        s.sense("Bluetooth, a connection", () -> {
             BluetoothDevice d = device(s); BluetoothManager m = s.getSystemService(BluetoothManager.class); Talk t = new Talk(); BluetoothGatt g = d.connectGatt(s, false, t); eq(t.next(), "state 0 2");
             eq(m.getConnectionState(d, BluetoothProfile.GATT), BluetoothProfile.STATE_CONNECTED); eq(m.getConnectedDevices(BluetoothProfile.GATT).toString(), "[" + d + "]");
             eq(g.discoverServices(), true); eq(t.next(), "services 0 3");
@@ -108,19 +108,19 @@ class Gigi {
             // somebody who is not there
             t = new Talk(); g = adapter(s).getRemoteDevice("C0:11:22:AA:BB:CC").connectGatt(s, false, t); eq(t.next(), "state 133 0"); g.close();
         });
-        s.test("Bluetooth, a service that nobody has named", () -> {
+        s.sense("Bluetooth, a service that nobody has named", () -> {
             BluetoothDevice d = device(s); Talk t = new Talk(); BluetoothGatt g = d.connectGatt(s, false, t); eq(t.next(), "state 0 2"); g.discoverServices(); eq(t.next(), "services 0 3"); eq(g.getService(LATE), null); eq(g.getService(sig(0x1801)), null);
             // (somebody chooses it again)
             Thread.sleep(200); g.discoverServices(); eq(t.next(), "services 0 4"); eq(g.getService(LATE) != null, true); g.close();
         });
-        s.test("Bluetooth, off and on", () -> {
+        s.sense("Bluetooth, off and on", () -> {
             BluetoothAdapter a = adapter(s); BluetoothDevice d = device(s); Talk t = new Talk(); BluetoothGatt g = d.connectGatt(s, false, t); eq(t.next(), "state 0 2");
             LinkedBlockingQueue<String> said = new LinkedBlockingQueue<>(); BroadcastReceiver b = new BroadcastReceiver() { @Override public void onReceive(Context c, Intent i) { said.add(i.getIntExtra(BluetoothAdapter.EXTRA_PREVIOUS_STATE, 0) + " " + i.getIntExtra(BluetoothAdapter.EXTRA_STATE, 0) + " " + a.getState()); } };
             s.registerReceiver(b, new IntentFilter(BluetoothAdapter.ACTION_STATE_CHANGED));
             eq(a.disable(), true); eq(t.next(), "state 8 0"); eq(said.poll(5, TimeUnit.SECONDS), "12 13 10"); eq(said.poll(5, TimeUnit.SECONDS), "13 10 10"); eq(a.getBluetoothLeScanner(), null); eq(d.connectGatt(s, false, t), null); g.close();
             eq(a.enable(), true); eq(said.poll(5, TimeUnit.SECONDS), "10 11 12"); eq(said.poll(5, TimeUnit.SECONDS), "11 12 12"); s.unregisterReceiver(b); eq(device(s), d);
         });
-        s.test("Bluetooth, a companion", () -> {
+        s.sense("Bluetooth, a companion", () -> {
             CompanionDeviceManager m = s.getSystemService(CompanionDeviceManager.class); LinkedBlockingQueue<Object> got = new LinkedBlockingQueue<>(); eq(m.getAssociations().size(), 0);
             s.runOnUiThread(() -> m.associate(new AssociationRequest.Builder().setSingleDevice(true).addDeviceFilter(new BluetoothLeDeviceFilter.Builder().setNamePattern(java.util.regex.Pattern.compile("Tinydroid .*")).build()).build(), new CompanionDeviceManager.Callback() { @Override public void onDeviceFound(IntentSender i) { got.add(i); } @Override public void onFailure(CharSequence e) { got.add(e); } }, null));
             IntentSender i = (IntentSender) got.poll(5, TimeUnit.SECONDS); Buku.Minta.got.clear(); s.runOnUiThread(() -> s.startActivity(new Intent(s, Buku.Minta.class).putExtra("s", i))); eq(Buku.Minta.got.poll(10, TimeUnit.SECONDS), "9 -1");

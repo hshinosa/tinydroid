@@ -197,7 +197,7 @@ class Kodek {
             Film m = drawn(); File f = new File(s.getFilesDir(), "gambar.mp4"); MediaMuxer x = new MediaMuxer(f.getPath(), MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4); int t = x.addTrack(m.f); x.start(); for (int n = 0; n < 10; n++) x.writeSampleData(t, ByteBuffer.wrap(m.d.get(n)), m.i.get(n)); x.stop(); x.release();
             List<int[]> l = play(f, W, H); eq(l.size() >= 5, true); same(l.get(0), 0, -1); same(l.get(l.size() - 1), 9, -1); f.delete();
         });
-        s.test("recording what is drawn", () -> {
+        s.sense("recording what is drawn", () -> {
             Rekam.may(s);
             for (int kind = 0; kind < 2; kind++) {
                 File f = new File(s.getFilesDir(), "rekam.mp4"); MediaRecorder r = new MediaRecorder(); fails(IllegalStateException.class, () -> r.getSurface()); if (kind == 0) r.setAudioSource(MediaRecorder.AudioSource.MIC); r.setVideoSource(MediaRecorder.VideoSource.SURFACE); r.setOutputFormat(MediaRecorder.OutputFormat.MPEG_4); r.setOutputFile(f); r.setVideoEncodingBitRate(1000000); r.setVideoFrameRate(25); r.setVideoSize(W, H); r.setVideoEncoder(MediaRecorder.VideoEncoder.H264);
@@ -211,7 +211,7 @@ class Kodek {
             File f = new File(s.getFilesDir(), "cepat.mp4"); MediaRecorder r = new MediaRecorder(); r.setVideoSource(MediaRecorder.VideoSource.SURFACE); r.setOutputFormat(MediaRecorder.OutputFormat.MPEG_4); r.setOutputFile(f); r.setVideoFrameRate(20); r.setCaptureRate(10); r.setVideoSize(W, H); r.setVideoEncoder(MediaRecorder.VideoEncoder.DEFAULT); r.prepare(); Surface p = r.getSurface(); r.start(); for (int n = 0; n < 16; n++) { draw(p, n); Thread.sleep(50); } r.stop(); r.release();
             MediaExtractor e = new MediaExtractor(); e.setDataSource(f.getPath()); e.selectTrack(0); int n = 0; long last = 0; do { n++; last = e.getSampleTime(); } while (e.advance()); e.release(); f.delete(); if (n < 5 || n > 9 || last < 250000 || last > 600000) throw new AssertionError(n + " pictures until " + last);
         });
-        s.test("newer formats beside an encoder", () -> {
+        s.sense("newer formats beside an encoder", () -> {
             // HE-AAC, VP9 and AV1, while MediaRecorder is at work and after it: each clip has 30 pictures, half of each one step lighter from one to the next. A decoder hands them to an encoder, and MediaPlayer plays those with ten bits.
             Rekam.may(s); File f = new File(s.getFilesDir(), "rekam.mp4"), g = new File(s.getFilesDir(), "campur"); MediaRecorder r = new MediaRecorder(); r.setAudioSource(MediaRecorder.AudioSource.MIC); r.setVideoSource(MediaRecorder.VideoSource.SURFACE); r.setOutputFormat(MediaRecorder.OutputFormat.MPEG_4); r.setOutputFile(f); r.setVideoFrameRate(25); r.setVideoSize(W, H); r.setVideoEncoder(MediaRecorder.VideoEncoder.H264); r.setAudioEncoder(MediaRecorder.AudioEncoder.AAC); r.prepare(); Surface p = r.getSurface(); r.start(); draw(p, 0);
             int[] clips = { R.raw.vp9_gambar, R.raw.vp9_sepuluh, R.raw.av1_gambar, R.raw.av1_sepuluh }; Film m = null;

@@ -36,7 +36,7 @@ class Arah {
         LocationManager w = s.getSystemService(LocationManager.class);
         HandlerThread t = new HandlerThread("arah"); t.start(); Handler h = new Handler(t.getLooper());
         PackageManager pm = s.getPackageManager();
-        s.test("which sensors there are", () -> {
+        s.sense("which sensors there are", () -> {
             for (int k : new int[] { 1, 2, 3, 4, 9, 10, 11, 14, 15, 16, 20, 35 }) { Sensor a = m.getDefaultSensor(k); eq(a.getType(), k); eq(a.getReportingMode(), Sensor.REPORTING_MODE_CONTINUOUS); eq(a.getMinDelay(), 5000); eq(a.isWakeUpSensor(), false); eq(a.getStringType().startsWith("android.sensor."), true); eq(a.getMaximumRange() > 0 && a.getResolution() > 0, true); }
             Sensor g = m.getDefaultSensor(Sensor.TYPE_SIGNIFICANT_MOTION); eq(g.getReportingMode(), Sensor.REPORTING_MODE_ONE_SHOT); eq(g.isWakeUpSensor(), true);
             // there is no light to measure, and nothing that comes near
@@ -44,7 +44,7 @@ class Arah {
             eq(m.getSensorList(Sensor.TYPE_ALL).size(), 13); eq(m.getDefaultSensor(1).getStringType(), Sensor.STRING_TYPE_ACCELEROMETER);
             eq(pm.hasSystemFeature(PackageManager.FEATURE_SENSOR_ACCELEROMETER) && pm.hasSystemFeature(PackageManager.FEATURE_SENSOR_GYROSCOPE) && pm.hasSystemFeature(PackageManager.FEATURE_SENSOR_COMPASS), true); eq(pm.hasSystemFeature(PackageManager.FEATURE_SENSOR_LIGHT), false);
         });
-        s.test("how the device is held", () -> {
+        s.sense("how the device is held", () -> {
             Ear a = new Ear(), g = new Ear(), r = new Ear(), n = new Ear();
             try {
                 eq(m.registerListener(a, m.getDefaultSensor(Sensor.TYPE_ACCELEROMETER), 20000, h), true); eq(m.registerListener(g, m.getDefaultSensor(Sensor.TYPE_GYROSCOPE), 10000, h), true); eq(m.registerListener(r, m.getDefaultSensor(Sensor.TYPE_ROTATION_VECTOR), SensorManager.SENSOR_DELAY_GAME, h), true); m.registerListener(n, m.getDefaultSensor(Sensor.TYPE_MAGNETIC_FIELD), 50000, h);
@@ -63,12 +63,12 @@ class Arah {
             } finally { for (Ear x : new Ear[] { a, g, r, n }) m.unregisterListener(x); }
             Thread.sleep(40); int k = a.at.size(); Thread.sleep(100); eq(a.at.size(), k); eq(m.flush(a), false);
         });
-        s.test("which way is up", () -> {
+        s.sense("which way is up", () -> {
             LinkedBlockingQueue<Integer> got = new LinkedBlockingQueue<>(); android.view.OrientationEventListener[] o = { null };
             Jari.ui(s, () -> { o[0] = new android.view.OrientationEventListener(s, SensorManager.SENSOR_DELAY_UI) { @Override public void onOrientationChanged(int d) { got.add(d); } }; eq(o[0].canDetectOrientation(), true); o[0].enable(); });
             try { eq(got.poll(5, TimeUnit.SECONDS), 0); } finally { Jari.ui(s, () -> o[0].disable()); }
         });
-        s.test("somebody shakes the device", () -> {
+        s.sense("somebody shakes the device", () -> {
             Ear a = new Ear(); LinkedBlockingQueue<Float> once = new LinkedBlockingQueue<>(); Sensor g = m.getDefaultSensor(Sensor.TYPE_SIGNIFICANT_MOTION);
             TriggerEventListener l = new TriggerEventListener() { @Override public void onTrigger(TriggerEvent e) { once.add(e.values[0]); } };
             eq(m.requestTriggerSensor(l, g), true); eq(m.registerListener(a, g, 20000, h), false);
@@ -82,9 +82,9 @@ class Arah {
         });
         if (Arah.class.getClassLoader().getResource("lib/arm64-v8a/libarah.so") != null) {
             System.loadLibrary("arah");
-            s.test("sensors for native code", () -> { int[] r = { 1 }; for (int k = 0; k < 2; k++) { Thread x = new Thread(() -> r[0] = sensors()); x.start(); x.join(); eq(r[0], 0); } });
+            s.sense("sensors for native code", () -> { int[] r = { 1 }; for (int k = 0; k < 2; k++) { Thread x = new Thread(() -> r[0] = sensors()); x.start(); x.join(); eq(r[0], 0); } });
         }
-        s.test("a device that vibrates", () -> {
+        s.sense("a device that vibrates", () -> {
             Vibrator v = s.getSystemService(Vibrator.class); eq(v.hasVibrator(), true); v.vibrate(VibrationEffect.createWaveform(new long[] { 0, 20, 10, 20 }, new int[] { 0, 255, 0, 80 }, -1)); v.vibrate(VibrationEffect.createPredefined(VibrationEffect.EFFECT_CLICK)); v.cancel();
         });
 
@@ -96,7 +96,7 @@ class Arah {
             GnssStatus.Callback c = new GnssStatus.Callback() { }; Kebal.fails(SecurityException.class, () -> w.registerGnssStatusCallback(c, h)); w.unregisterGnssStatusCallback(c);
             eq(Buku.ask(s, Buku.want(s, permission.ACCESS_FINE_LOCATION, permission.ACCESS_COARSE_LOCATION), "Allow"), "7[0, 0]"); eq(w.getProviders(true).size(), 3); eq(w.getBestProvider(new Criteria(), true), "gps");
         });
-        s.test("where the device is", () -> {
+        s.sense("where the device is", () -> {
             Where far = new Where(), others = new Where(), one = new Where(); LinkedBlockingQueue<String> sky = new LinkedBlockingQueue<>();
             GnssStatus.Callback c = new GnssStatus.Callback() { @Override public void onStarted() { sky.add("on"); } @Override public void onStopped() { sky.add("off"); } @Override public void onFirstFix(int ms) { sky.add("fix"); } @Override public void onSatelliteStatusChanged(GnssStatus g) { sky.add("" + g.getSatelliteCount()); } };
             eq(w.registerGnssStatusCallback(c, h), true); eq(w.getLastKnownLocation("network"), null);
@@ -118,7 +118,7 @@ class Arah {
             } finally { for (Where x : new Where[] { a, far, others, one }) w.removeUpdates(x); w.removeUpdates(p); w.removeProximityAlert(near); s.unregisterReceiver(r); }
             Thread.sleep(100); a.l.clear(); Thread.sleep(700); eq(a.l.size(), 0); while (!sky.isEmpty()) if (sky.poll().equals("off")) { w.unregisterGnssStatusCallback(c); return; } throw new AssertionError("still on");
         });
-        s.test("a place that is only about right", () -> {
+        s.sense("a place that is only about right", () -> {
             java.lang.reflect.Field f = Class.forName("tinydroid.Pm").getDeclaredField("granted"); f.setAccessible(true); Set<String> g = (Set<String>) f.get(null); g.remove(permission.ACCESS_FINE_LOCATION);
             Where x = new Where();
             try {

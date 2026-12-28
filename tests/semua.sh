@@ -15,7 +15,7 @@ want lang && run lang python3 tests/lang.py
 want mac && run mac bash tests/mac.sh
 want one && run one env O=$O/one bash tests/one.sh
 want suite && run suite bash tests/suite.sh
-want plain && run plain bash -c "cargo build -q --profile $P -p tinydroid --no-default-features --target-dir target/plain && WEB=0 P=plain/$P bash tests/suite.sh"
+want plain && run plain bash -c "cargo build -q --profile $P -p tinydroid --no-default-features --target-dir target/plain && WEB=0 SENSES=0 P=plain/$P bash tests/suite.sh"
 want adb && run adb env -u P bash tests/adb.sh $B $SYS
 want debug && run debug bash tests/debug.sh
 want bagian && run bagian bash tests/bagian.sh

@@ -94,7 +94,7 @@ class Kamera {
     static int exif(byte[] j) throws IOException { return new ExifInterface(new ByteArrayInputStream(j)).getAttributeInt("Orientation", 0); }
 
     static void all(Suite s) {
-        s.test("camera: what it says about itself", () -> {
+        s.sense("camera: what it says about itself", () -> {
             android.content.pm.PackageManager p = s.getPackageManager();
             for (String f : new String[] { "", ".any", ".front" }) eq(p.hasSystemFeature("android.hardware.camera" + f), true); for (String f : new String[] { ".flash", ".autofocus" }) eq(p.hasSystemFeature("android.hardware.camera" + f), false);
             CameraManager m = s.getSystemService(CameraManager.class);
@@ -115,7 +115,7 @@ class Kamera {
             try { m.setTorchMode("0", true); eq(1, 2); } catch (IllegalArgumentException e) { }
             eq(p.queryIntentActivities(new Intent(MediaStore.ACTION_IMAGE_CAPTURE), 0).size(), 1); eq(p.queryIntentActivities(new Intent(MediaStore.ACTION_VIDEO_CAPTURE), 0).size(), 1);
         });
-        s.test("camera: only with permission", () -> {
+        s.sense("camera: only with permission", () -> {
             if (s.checkSelfPermission("android.permission.CAMERA") == 0) return;
             CameraManager m = s.getSystemService(CameraManager.class);
             try { m.openCamera("0", new CameraDevice.StateCallback() { public void onOpened(CameraDevice d) { } public void onDisconnected(CameraDevice d) { } public void onError(CameraDevice d, int e) { } }, new Handler(Looper.getMainLooper())); eq(1, 2); } catch (SecurityException e) { }
@@ -123,7 +123,7 @@ class Kamera {
             // an app that says that it uses the camera may not let others do it instead
             try { s.startActivity(new Intent(MediaStore.ACTION_IMAGE_CAPTURE)); eq(1, 2); } catch (SecurityException e) { }
         });
-        s.test("camera2: YUV, JPEG and a texture at a time", () -> {
+        s.sense("camera2: YUV, JPEG and a texture at a time", () -> {
             allow(s);
             LinkedBlockingQueue<String> free = new LinkedBlockingQueue<>();
             CameraManager.AvailabilityCallback a = new CameraManager.AvailabilityCallback() { @Override public void onCameraAvailable(String id) { free.add("free " + id); } @Override public void onCameraUnavailable(String id) { free.add("taken " + id); } };
@@ -165,7 +165,7 @@ class Kamera {
             }
             m.unregisterAvailabilityCallback(a); s.runOnUiThread(l::finish);
         });
-        s.test("camera2: bursts, triggers, zoom and flush", () -> {
+        s.sense("camera2: bursts, triggers, zoom and flush", () -> {
             allow(s);
             ImageReader y = ImageReader.newInstance(320, 240, ImageFormat.YUV_420_888, 8), o = ImageReader.newInstance(640, 480, ImageFormat.PRIVATE, 2);
             try (Two c = new Two(s, "0")) {
@@ -213,7 +213,7 @@ class Kamera {
             Two c = new Two(s, "0"); Camera old = Camera.open(1); eq(soon(c.said), "gone"); old.release(); c.d.close();
             y.close(); o.close();
         });
-        s.test("camera: a SurfaceView that is scaled", () -> {
+        s.sense("camera: a SurfaceView that is scaled", () -> {
             // this is how libraries for cameras put a picture that lies on its side into a view that stands
             Layar l = layar(s); int[] at = new int[2];
             Callable<String> where = () -> Tabel.read(l.v, SurfaceView.class, "mRTLastReportedPosition").toString();
@@ -226,7 +226,7 @@ class Kamera {
             l.until(where, "Rect(" + (at[0] + 20) + ", " + at[1] + " - " + (at[0] + 320) + ", " + (at[1] + 400) + ")");
             l.finish();
         });
-        s.test("camera: held another way", () -> {
+        s.sense("camera: held another way", () -> {
             allow(s);
             ImageReader y = ImageReader.newInstance(640, 480, ImageFormat.YUV_420_888, 3);
             Buku.until(s, () -> s.hasWindowFocus());
@@ -244,7 +244,7 @@ class Kamera {
             }
             p.runOnUiThread(p::finish); Buku.until(s, () -> s.hasWindowFocus() && s.getWindowManager().getDefaultDisplay().getRotation() == 0); y.close(); Putar.log.clear();
         });
-        s.test("android.hardware.Camera", () -> {
+        s.sense("android.hardware.Camera", () -> {
             allow(s);
             Layar l = layar(s);
             HandlerThread t = new HandlerThread("kamera"); t.start(); Handler h = new Handler(t.getLooper());
@@ -280,7 +280,7 @@ class Kamera {
             }
             t.quitSafely(); s.runOnUiThread(l::finish);
         });
-        s.test("a photo from the camera app", () -> {
+        s.sense("a photo from the camera app", () -> {
             allow(s);
             ContentResolver r = s.getContentResolver();
             ContentValues v = new ContentValues(); v.put("_display_name", "potret.jpg"); v.put("mime_type", "image/jpeg"); Uri u = r.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, v);
@@ -311,7 +311,7 @@ class Kamera {
     }
     static MediaRecorder recorder(File f, int eye, boolean loud) { MediaRecorder r = new MediaRecorder(); if (loud) r.setAudioSource(MediaRecorder.AudioSource.CAMCORDER); r.setVideoSource(eye); return r; }
     static void films(Suite s) {
-        s.test("filming with camera2", () -> {
+        s.sense("filming with camera2", () -> {
             allow(s); Rekam.may(s); File f = new File(s.getFilesDir(), "film.mp4"); StreamConfigurationMap k = s.getSystemService(CameraManager.class).getCameraCharacteristics("0").get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP); eq(k.isOutputSupportedFor(MediaRecorder.class) && k.isOutputSupportedFor(MediaCodec.class), true); eq(Arrays.asList(k.getOutputSizes(MediaRecorder.class)).contains(new Size(1280, 720)), true);
             for (String id : new String[] { "0", "1" }) try (Two c = new Two(s, id)) {
                 boolean front = id.equals("1"); int turn = front ? 270 : 90; ImageReader y = ImageReader.newInstance(640, 480, ImageFormat.YUV_420_888, 4); LinkedBlockingQueue<Image> ys = images(y, c.h);
@@ -325,7 +325,7 @@ class Kamera {
                 List<int[]> l = m.look(); eq(l.size() >= 6, true); for (int[] q : l) eq(corners(q), BACK); List<Long> at = new ArrayList<>(); for (TotalCaptureResult r : c.results) at.add(r.get(CaptureResult.SENSOR_TIMESTAMP) / 1000); for (MediaCodec.BufferInfo i : m.i) eq(at.contains(i.presentationTimeUs), true);
             }
         });
-        s.test("filming with android.hardware.Camera", () -> {
+        s.sense("filming with android.hardware.Camera", () -> {
             allow(s); Rekam.may(s); Layar l = layar(s); File f = new File(s.getFilesDir(), "film.mp4"); HandlerThread t = new HandlerThread("film"); t.start(); Handler h = new Handler(t.getLooper());
             for (int id = 0; id < 2; id++) {
                 boolean front = id == 1; int turn = front ? 270 : 90, n = id; FutureTask<Camera> o = new FutureTask<>(() -> Camera.open(n)); h.post(o); Camera c = o.get(); LinkedBlockingQueue<byte[]> q = new LinkedBlockingQueue<>(); c.setPreviewDisplay(l.v.getHolder()); c.setDisplayOrientation(90); c.startPreview(); c.setOneShotPreviewCallback((d, x) -> q.add(d)); soon(q);
@@ -340,7 +340,7 @@ class Kamera {
             Camera c = Camera.open(0); c.release(); MediaRecorder x = new MediaRecorder(); x.setCamera(c); x.setVideoSource(MediaRecorder.VideoSource.CAMERA); x.setOutputFormat(MediaRecorder.OutputFormat.MPEG_4); x.setVideoEncoder(MediaRecorder.VideoEncoder.H264); x.setOutputFile(f); x.prepare(); try { x.start(); eq(1, 2); } catch (RuntimeException e) { } x.release(); f.delete();
             t.quitSafely(); s.runOnUiThread(l::finish);
         });
-        s.test("a video from the camera app", () -> {
+        s.sense("a video from the camera app", () -> {
             allow(s); Rekam.may(s); ContentResolver r = s.getContentResolver(); File f = new File(s.getFilesDir(), "film.mp4"); ContentValues v = new ContentValues(); v.put("_display_name", "pendek.mp4"); v.put("mime_type", "video/mp4"); Uri u = r.insert(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, v);
             for (Uri to : new Uri[] { u, null }) {
                 Buku.until(s, () -> s.hasWindowFocus() && Touch.windows().size() == 1); Buku.Minta.got.clear(); Buku.Minta.back = null;

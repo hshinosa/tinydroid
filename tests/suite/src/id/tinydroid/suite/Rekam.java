@@ -33,14 +33,15 @@ class Rekam {
 
     static void all(Suite s) {
         System.loadLibrary("rekam");
-        s.test("recording, not allowed", () -> {
+        if (Suite.prop("debug.senses").equals("0")) s.test("no microphone and no camera", () -> { PackageManager p = s.getPackageManager(); eq(p.hasSystemFeature(PackageManager.FEATURE_MICROPHONE), false); eq(p.hasSystemFeature(PackageManager.FEATURE_CAMERA_ANY), false); eq(s.getSystemService(android.hardware.camera2.CameraManager.class).getCameraIdList().length, 0); });
+        s.sense("recording, not allowed", () -> {
             eq(s.getPackageManager().hasSystemFeature(PackageManager.FEATURE_MICROPHONE), true);
             if (s.checkSelfPermission(permission.RECORD_AUDIO) == 0) return;
             AudioRecord r = new AudioRecord(MediaRecorder.AudioSource.MIC, 44100, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, 8192); eq(r.getState(), AudioRecord.STATE_UNINITIALIZED); fails(IllegalStateException.class, () -> { r.startRecording(); return 0; }); eq(r.read(new byte[100], 0, 100), AudioRecord.ERROR_INVALID_OPERATION); r.release();
             MediaRecorder m = new MediaRecorder(); fails(RuntimeException.class, () -> { m.setAudioSource(MediaRecorder.AudioSource.MIC); return 0; }); m.release();
             eq(rekam(0), 0);
         });
-        s.test("recording", () -> {
+        s.sense("recording", () -> {
             may(s);
             int in1 = AudioFormat.CHANNEL_IN_MONO, in2 = AudioFormat.CHANNEL_IN_STEREO;
             int[][] kinds = { { 48000, in1, 2 }, { 44100, in2, 2 }, { 8000, in1, 2 }, { 16000, in1, 3 }, { 11025, in2, 3 }, { 48000, in2, 4 }, { 22050, in1, 4 }, { 96000, in1, 2 }, { 192000, in2, 2 } };
@@ -64,7 +65,7 @@ class Rekam {
             // what others say on the phone is nobody's business
             AudioRecord r = new AudioRecord(MediaRecorder.AudioSource.VOICE_CALL, 44100, in1, 2, 8192); eq(r.getState(), AudioRecord.STATE_UNINITIALIZED); r.release();
         });
-        s.test("recording without waiting, places and times", () -> {
+        s.sense("recording without waiting, places and times", () -> {
             may(s);
             HandlerThread h = new HandlerThread("rekam"); h.start(); BlockingQueue<String> said = new LinkedBlockingQueue<>();
             AudioRecord r = new AudioRecord.Builder().setAudioSource(MediaRecorder.AudioSource.VOICE_RECOGNITION).setAudioFormat(new AudioFormat.Builder().setEncoding(2).setSampleRate(16000).setChannelMask(AudioFormat.CHANNEL_IN_MONO).build()).setBufferSizeInBytes(16000).build();
@@ -81,7 +82,7 @@ class Rekam {
             // somebody who waits comes back when it is over
             Thread t = new Thread(() -> { try { Thread.sleep(150); } catch (InterruptedException e) { } r.stop(); }); t.start(); long at = System.nanoTime(); k = r.read(new short[160000], 0, 160000); eq(k > 0 && k < 16000, true); eq(System.nanoTime() - at < 1_000_000_000L, true); t.join(); r.release(); h.quit();
         });
-        s.test("who records, and a mute microphone", () -> {
+        s.sense("who records, and a mute microphone", () -> {
             may(s);
             AudioManager a = s.getSystemService(AudioManager.class); BlockingQueue<Integer> said = new LinkedBlockingQueue<>(); AudioManager.AudioRecordingCallback cb = new AudioManager.AudioRecordingCallback() { @Override public void onRecordingConfigChanged(List<AudioRecordingConfiguration> l) { said.add(l.size()); } };
             a.registerAudioRecordingCallback(cb, new Handler(Looper.getMainLooper())); eq(a.getActiveRecordingConfigurations().size(), 0); AudioRecord r = open(44100, AudioFormat.CHANNEL_IN_STEREO, 2); r.startRecording(); eq(said.poll(5, TimeUnit.SECONDS), 1);
@@ -117,7 +118,7 @@ class Rekam {
                 e.release(); d.release(); h.quit();
             }
         });
-        s.test("MediaRecorder", () -> {
+        s.sense("MediaRecorder", () -> {
             may(s);
             File f = new File(s.getCacheDir(), "rekaman"); int[] a = new int[3];
             int[][] kinds = { { MediaRecorder.OutputFormat.MPEG_4, MediaRecorder.AudioEncoder.AAC, 44100, 2, 128000 }, { MediaRecorder.OutputFormat.AAC_ADTS, MediaRecorder.AudioEncoder.AAC, 48000, 1, 96000 }, { MediaRecorder.OutputFormat.THREE_GPP, MediaRecorder.AudioEncoder.AMR_NB, 8000, 1, 0 } };
@@ -139,12 +140,12 @@ class Rekam {
             m.setAudioSource(MediaRecorder.AudioSource.MIC); m.setOutputFormat(MediaRecorder.OutputFormat.MPEG_4); m.setAudioEncoder(MediaRecorder.AudioEncoder.AAC); m.setOutputFile(f); m.prepare(); m.start(); m.pause(); m.reset();
             m.setAudioSource(MediaRecorder.AudioSource.MIC); m.setOutputFormat(MediaRecorder.OutputFormat.AMR_NB); m.setAudioEncoder(MediaRecorder.AudioEncoder.AMR_NB); m.setOutputFile(f); fails(IOException.class, () -> { m.prepare(); return 0; }); fails(IllegalStateException.class, () -> { m.start(); return 0; }); m.reset(); m.release(); f.delete();
         });
-        s.test("a page that records", () -> {
+        s.sense("a page that records", () -> {
             Buku.until(s, () -> s.hasWindowFocus() && Touch.windows().size() == 1); Buku.Minta.got.clear(); Buku.Minta.back = null;
             android.content.Intent i = new android.content.Intent(android.provider.MediaStore.Audio.Media.RECORD_SOUND_ACTION); eq(i.resolveActivity(s.getPackageManager()) != null, true); s.runOnUiThread(() -> s.startActivity(new android.content.Intent(s, Buku.Minta.class).putExtra("i", i)));
             Touch.tap(s, "Record"); Thread.sleep(700); Touch.tap(s, "Stop"); Touch.tap(s, "Done"); eq(Buku.Minta.got.poll(10, TimeUnit.SECONDS), "9 -1");
             android.net.Uri u = Buku.Minta.back.getData(); File f = new File(s.getCacheDir(), "rekaman"); try (InputStream in = s.getContentResolver().openInputStream(u); FileOutputStream o = new FileOutputStream(f)) { o.write(Suite.all(in)); } int[] a = new int[3]; eq(Suara.tones(decode(f, a), 1, 44100), "440"); eq(a[2] > 350, true); f.delete(); s.getContentResolver().delete(u, null, null);
         });
-        s.test("native recording", () -> { may(s); eq(rekam(1), 0); });
+        s.sense("native recording", () -> { may(s); eq(rekam(1), 0); });
     }
 }

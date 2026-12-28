@@ -43,6 +43,8 @@ public class Suite extends Activity {
         String l = n + ": " + r + " (" + (System.nanoTime() - s) / 1000000 + " ms)";
         out.add(l); Log.i("Suite", l);
     }
+    /** A test that needs the camera, the microphone or another of the senses that a program for tests brings with it (host/src/senses.rs). One as in a package has none: --prop debug.senses=0 */
+    void sense(String n, T t) { if (!prop("debug.senses").equals("0")) test(n, t); }
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
         TextView v = new TextView(this); v.setTextSize(11);
