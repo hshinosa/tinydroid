@@ -308,9 +308,23 @@ Games may use the graphics card of the PC: `--gl gpu`, or the settings. Without 
 
 ## Video and sound
 
-H.264, H.265 (8 bits, progressive) and VP9 are decoded in `core/src/h264`, `core/src/h265` and `core/src/vp9`, with common parts in `video.rs`. They are announced as codecs of the device (`Codec.java`). For AV1, apps have to bring a decoder of their own, which runs through the translator. H.265 with 10 bits is refused when the codec starts, so that the app can choose another decoder.
+H.264, H.265 (8 bits, progressive), VP9 and AV1 (main profile) are decoded in `core/src/h264`, `core/src/h265`, `core/src/vp9` and `core/src/av1`, with common parts in `video.rs`. They are announced as codecs of the device (`Codec.java`). H.265 with 10 bits is refused when the codec starts, so that the app can choose another decoder.
 
-Everything that shows pictures here takes 8 bits and colours of half the size. For VP9 with 10 or 12 bits, or with colours in full size, the decoder keeps the samples as they are beside such a picture (`Raw` in `video.rs`), because the next pictures are made from them. The code for both is the same, written for any `Sample`; for 8 bits the compiler leaves out what only the others need. Nothing translates the colours of HDR.
+Everything that shows pictures here takes 8 bits and colours of half the size. For VP9 and AV1 with more bits, or with colours in full size, the decoder keeps the samples as they are beside such a picture (`Raw` in `video.rs`), because the next pictures are made from them. The code for both is the same, written for any `Sample`; for 8 bits the compiler leaves out what only the others need. Nothing translates the colours of HDR.
+
+The decoder for AV1 is written after the standard, like the others, although there is a good one in Rust: rav1d, which began as dav1d. These were the reasons (December 2026, rav1d 1.1.0, one thread, milliseconds for a picture with 8 bits):
+
+| | 720p | 1080p | adds to the program |
+|---|---|---|---|
+| ours | 7 | 19 | 0.7 MB |
+| rav1d without machine code | 13 | 48 | 1.4 MB |
+| rav1d with it, which needs nasm for the build | 2.4 | 7 | 2.6 MB |
+
+- A damaged stream made it end the whole process, in every one of 180 tries, and here that is the device. With several threads it did not come back at all now and then.
+- It cannot be built for the browser: its interface is that of the C library, with pointers and `libc`, so whoever calls it has to be `unsafe` too.
+- It brings fourteen more crates.
+
+`tests/av1.sh` compares ours with dav1d. The tables come from the text of the standard through `tools/av1/tables.py`. A packet holds several pictures, and `pictures` in `av1/mod.rs` cuts it so that each part has one header; the filters come after all blocks of a picture, line by line, so that a long picture does not hold up the player. Film grain is laid over a copy: other pictures are made from the one without it.
 
 A frame is a promise. The decoder first reads only the headers, to know which frames there are and in what order, and makes the contents just before somebody looks. A player that asks for eleven frames in advance gets eleven promises, not nine megabytes.
 

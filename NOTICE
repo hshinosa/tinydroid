@@ -238,6 +238,14 @@ that begin with java, host, lang, apps or tools are complete.
       Copyright (c) 2010, The WebM Project authors. All rights reserved.
     Licence: [BSD-3-Clause]
 
+  AV1 Bitstream & Decoding Process Specification, version 1.0.0 with errata 1: the tables in
+    av1/tables.rs and av1/tables.bin, and the steps in av1, which follow it
+      Copyright 2018, The Alliance for Open Media
+      The MATERIALS ARE PROVIDED "AS IS." Licensing information is available at
+        http://aomedia.org/license/. The decoder that belongs to it, libaom, has the same tables:
+      Copyright (c) 2016, Alliance for Open Media. All rights reserved.
+    Licence: [BSD-2-Clause]
+
   libopus 1.3: sound/opus, which follows RFC 6716 and this library function by function
       Copyright 2001-2011 Xiph.Org, Skype Limited, Octasic, Jean-Marc Valin, Timothy B. Terriberry,
         CSIRO, Gregory Maxwell, Mark Borgerding, Erik de Castro Lopo

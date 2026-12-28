@@ -54,7 +54,7 @@ fn track(d: &[u8], scale: u32) -> Option<Track> {
     let mut t = Track { video, codec: codec.try_into().unwrap(), w: 0, h: 0, turn: 0, rate: 0, ch: 0, config: vec![], s: vec![] };
     if video {
         t.w = be16(e, 24); t.h = be16(e, 26);
-        for c in [b"avcC", b"hvcC", b"bvcC", b"vpcC"] { if let Some(c) = e.get(78..).and_then(|x| find(x, &[c])) { t.config = c.to_vec(); } }
+        for c in [b"avcC", b"hvcC", b"bvcC", b"vpcC", b"av1C"] { if let Some(c) = e.get(78..).and_then(|x| find(x, &[c])) { t.config = c.to_vec(); } }
         let th = find(d, &[b"tkhd"])?;
         let m = if *th.first()? == 1 { 52 } else { 40 };
         t.turn = match (be32(th, m) as i32 >> 16, be32(th, m + 4) as i32 >> 16) { (0, 1) => 90, (-1, 0) => 180, (0, -1) => 270, _ => 0 };
@@ -117,10 +117,14 @@ impl Track {
     /// H.265; some files call it `bvc1`
     fn hevc(&self) -> bool { matches!(&self.codec, b"hvc1" | b"hev1" | b"bvc1") && self.config.len() > 22 }
     fn vp9(&self) -> bool { &self.codec == b"vp09" && self.config.len() > 6 }
-    /// Is there a decoder for these pictures? For H.265 and VP9 only with 8 bits, and colours for every second sample.
-    fn known(&self) -> bool { matches!(&self.codec, b"avc1" | b"avc3") && self.config.len() > 6 || self.vp9() && self.config[4] < 4 && self.config[6] >> 1 & 7 != 2 || self.hevc() && self.config[16] & 3 == 1 && (self.config[17] | self.config[18]) & 7 == 0 }
+    fn av1(&self) -> bool { &self.codec == b"av01" && self.config.len() > 3 }
+    /// Its packets go to the decoder as they are, without start codes.
+    fn whole(&self) -> bool { self.vp9() || self.av1() }
+    fn sort(&self) -> u64 { if self.av1() { 3 } else if self.vp9() { 2 } else { self.hevc() as u64 } }
+    /// Is there a decoder for these pictures? For H.265 only with 8 bits, for AV1 only the main profile, and colours for every second sample.
+    fn known(&self) -> bool { matches!(&self.codec, b"avc1" | b"avc3") && self.config.len() > 6 || self.vp9() && self.config[4] < 4 && self.config[6] >> 1 & 7 != 2 || self.av1() && self.config[1] >> 5 == 0 || self.hevc() && self.config[16] & 3 == 1 && (self.config[17] | self.config[18]) & 7 == 0 }
     /// Bytes that hold the length of a unit, and the parameter sets with start codes
-    fn sets(&self) -> (usize, Vec<u8>) { if self.vp9() { (0, vec![]) } else if self.hevc() { h265::config(&self.config) } else { h264::config(&self.config) } }
+    fn sets(&self) -> (usize, Vec<u8>) { if self.vp9() { (0, vec![]) } else if self.av1() { (0, self.config.clone()) } else if self.hevc() { h265::config(&self.config) } else { h264::config(&self.config) } }
 }
 fn bytes(vm: &Vm, r: u32, n: usize) -> &'static [u8] { let b = vm.heap.bytes(r); &b[..n.min(b.len())] }
 pub fn register(n: &mut Nats) {
@@ -154,12 +158,12 @@ pub fn register(n: &mut Nats) {
     n.n("picture", |vm, a| {
         let t = &mv(a.j(2)).tracks[a.u(4) as usize];
         let b = bytes(vm, a.r(5), a.u(6) as usize);
-        if t.vp9() { vid(a.j(0)).push(b, a.j(7)); return Ok(0); }
+        if t.whole() { vid(a.j(0)).push(b, a.j(7)); return Ok(0); }
         vid(a.j(0)).push(&start_codes(b, (t.config[if t.hevc() { 21 } else { 4 }] & 3) as usize + 1), a.j(7));
         Ok(0)
     });
     n.n("config", |vm, a| { let c = &mv(a.j(0)).tracks[a.u(2) as usize].config; Ok(vm.arr_bytes(c) as u64) });
-    n.n("sort", |_, a| { let t = &mv(a.j(0)).tracks[a.u(2) as usize]; Ok(if t.vp9() { 2 } else { t.hevc() as u64 }) });
+    n.n("sort", |_, a| Ok(mv(a.j(0)).tracks[a.u(2) as usize].sort()));
     n.n("sets", |vm, a| { let c = mv(a.j(0)).tracks[a.u(2) as usize].sets().1; Ok(vm.arr_bytes(&c) as u64) });
     n.n("sound", |_, a| Ok(Aac::new(&mv(a.j(0)).tracks[a.u(2) as usize].config).map_or(0, crate::handle)));
     n.n("sure", |_, a| Ok(aac(a.j(0)).sure() as u64));
@@ -207,9 +211,9 @@ mod tests {
         let m = movie(find(&d, &[b"moov"]).unwrap()).unwrap();
         let t = m.tracks.iter().find(|t| t.video).unwrap();
         assert!(t.known());
-        let mut v = if t.vp9() { Decoder::vp9() } else if t.hevc() { Decoder::hevc() } else { Decoder::new() };
+        let mut v = match t.sort() { 3 => Decoder::av1(), 2 => Decoder::vp9(), 1 => Decoder::hevc(), _ => Decoder::new() };
         v.push(&t.sets().1, 0);
-        for s in &t.s { let b = &d[s.at as usize..][..s.size as usize]; if t.vp9() { v.push(b, s.time) } else { v.push(&start_codes(b, (t.config[if t.hevc() { 21 } else { 4 }] & 3) as usize + 1), s.time) } }
+        for s in &t.s { let b = &d[s.at as usize..][..s.size as usize]; if t.whole() { v.push(b, s.time) } else { v.push(&start_codes(b, (t.config[if t.hevc() { 21 } else { 4 }] & 3) as usize + 1), s.time) } }
         v.drain();
         while !v.work(500) {}
         let mut all = vec![];

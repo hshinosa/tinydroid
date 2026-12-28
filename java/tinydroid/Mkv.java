@@ -99,7 +99,7 @@ final class Mkv {
             case "V_MPEGH/ISO/HEVC": if (own.length < 23) return; m = MediaFormat.MIMETYPE_VIDEO_HEVC; t.wide = (own[21] & 3) + 1; c = new byte[][] { hevc(own) }; break;
             case "V_VP8": m = MediaFormat.MIMETYPE_VIDEO_VP8; break;
             case "V_VP9": m = MediaFormat.MIMETYPE_VIDEO_VP9; if (own.length > 0) c = new byte[][] { own }; break;
-            case "V_AV1": m = MediaFormat.MIMETYPE_VIDEO_AV1; if (own.length > 0) c = new byte[][] { own }; break;
+            case "V_AV1": m = MediaFormat.MIMETYPE_VIDEO_AV1; if (own.length > 3) { c = new byte[][] { own }; t.format.put(MediaFormat.KEY_PROFILE, (own[2] & 0x40) != 0 ? 2 : 1); } break;
             case "A_OPUS": m = MediaFormat.MIMETYPE_AUDIO_OPUS; c = new byte[][] { own, nano(delay), nano(roll) }; break;
             case "A_VORBIS": m = MediaFormat.MIMETYPE_AUDIO_VORBIS; c = vorbis(own); if (c == null) return; t.tail = 4; break;
             case "A_MPEG/L3": m = MediaFormat.MIMETYPE_AUDIO_MPEG; break;

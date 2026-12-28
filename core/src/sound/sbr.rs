@@ -1,4 +1,4 @@
-//! The upper half of the spectrum in HE-AAC (ISO/IEC 14496-3, 4.6.18): the lower half is cut into 32 bands, copied upwards band by band, and made as loud, as noisy and as tonal there as the stream says in
+//! The upper half of the spectrum in HE-AAC (ISO/IEC 14496-3, 4.6.18), after aacsbr of FFmpeg (LGPL-2.1+): the lower half is cut into 32 bands, copied upwards band by band, and made as loud, as noisy and as tonal there as the stream says in
 //! a few bytes. Time goes in slots of 64 samples, 32 of them in a packet; the stream counts in pairs of slots.
 use super::codes::*;
 use super::ps::Ps;

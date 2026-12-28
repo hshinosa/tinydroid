@@ -53,7 +53,7 @@ public final class Player implements Runnable {
     private static native long sound(long m, int track);
     /** What the file says about how to decode a track: avcC, hvcC, or the AudioSpecificConfig */
     static native byte[] config(long m, int track);
-    /** Which decoder a video needs, 0: H.264, 1: H.265, 2: VP9; its parameter sets with start codes */
+    /** Which decoder a video needs, 0: H.264, 1: H.265, 2: VP9, 3: AV1; its parameter sets with start codes */
     static native int sort(long m, int track);
     static native byte[] sets(long m, int track);
     /** Is it known what comes out? If not, a packet or two may tell; after `settle` that does not change any more. */
@@ -348,7 +348,7 @@ public final class Player implements Runnable {
         v = track(m, true); a = track(m, false);
         if (v != null && v[5] == 0) android.util.Log.w("MediaPlayer", "no decoder for " + codec(m, v[0]));
         if (a != null && a[5] != 0) aac = sound(m, a[0]);
-        if (v != null && v[5] != 0) { int k = sort(m, v[0]); seen = k == 2 ? MediaFormat.MIMETYPE_VIDEO_VP9 : k == 1 ? MediaFormat.MIMETYPE_VIDEO_HEVC : MediaFormat.MIMETYPE_VIDEO_AVC; dec = Codec.open(k); configure(dec, m, v[0]); }
+        if (v != null && v[5] != 0) { int k = sort(m, v[0]); seen = k == 3 ? MediaFormat.MIMETYPE_VIDEO_AV1 : k == 2 ? MediaFormat.MIMETYPE_VIDEO_VP9 : k == 1 ? MediaFormat.MIMETYPE_VIDEO_HEVC : MediaFormat.MIMETYPE_VIDEO_AVC; dec = Codec.open(k); configure(dec, m, v[0]); }
         if (dec == 0 && aac == 0) throw new Unsupported("no decoder for these tracks");
         if (aac != 0) {
             pcm = new short[4096];
@@ -385,7 +385,7 @@ public final class Player implements Runnable {
                 if (!ok) { android.util.Log.w("MediaPlayer", "no decoder for " + mime); continue; }
                 film = p; dec = Codec.open(sort);
                 // what VP9 has there is not for the decoder
-                for (int i = 0; i < 2 && sort < 2; i++) { byte[] c = own(p, i); if (c != null) { room(c.length).put(c); Codec.push(dec, ((sun.nio.ch.DirectBuffer) in).address(), c.length, 0); while (!Codec.work(dec, 300)) Thread.yield(); } }
+                for (int i = 0; i < 2 && sort != 2; i++) { byte[] c = own(p, i); if (c != null) { room(c.length).put(c); Codec.push(dec, ((sun.nio.ch.DirectBuffer) in).address(), c.length, 0); while (!Codec.work(dec, 300)) Thread.yield(); } }
                 // ten bits for a sample, for example
                 if (Codec.fits(dec) < 0) { android.util.Log.w("MediaPlayer", "no decoder for this kind of " + mime); Codec.close(dec); dec = 0; film = null; v[5] = 0; }
             }

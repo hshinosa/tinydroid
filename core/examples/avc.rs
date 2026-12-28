@@ -1,5 +1,5 @@
-//! avc in.h264 [out.yuv]: decode a raw H.264 stream (or H.265, if its name ends so, or VP9 in a .ivf) and time it.
-//! tests/avc.sh, tests/hevc.sh and tests/vp9.sh compare the result with ffmpeg's.
+//! avc in.h264 [out.yuv]: decode a raw H.264 stream (or H.265, if its name ends so, or VP9 or AV1 in a .ivf) and time it.
+//! tests/avc.sh, tests/hevc.sh, tests/vp9.sh and tests/av1.sh compare the result with ffmpeg's.
 //! avc in.h265 --sum: compare the pictures with the checksums that the encoder put into the stream
 //! avc in.h264 --player: again as a player does it, with a queue of pictures that are not looked at
 //! yet and some that are dropped; what it looks at has to be the same.
@@ -9,9 +9,12 @@ use tinydroid_core::video::*;
 use std::hash::Hasher;
 use std::io::Write;
 fn hevc() -> bool { std::env::args().nth(1).is_some_and(|n| n.ends_with("265")) }
-fn vp9() -> bool { std::env::args().nth(1).is_some_and(|n| n.ends_with("ivf")) }
-fn decoder() -> Decoder { if vp9() { Decoder::vp9() } else if hevc() { Decoder::hevc() } else { Decoder::new() } }
-fn all(v: &mut Decoder, d: &[u8]) { if vp9() { for (i, u) in units(d).iter().enumerate() { v.push(u, i as i64); } } else { v.push(d, 0); } v.drain(); }
+/// Packets instead of units with start codes: VP9 or AV1
+fn packets() -> bool { std::env::args().nth(1).is_some_and(|n| n.ends_with("ivf")) }
+/// The name of the format is at the beginning of the file.
+fn av1() -> bool { thread_local! { static IS: bool = { let mut b = [0; 12]; std::io::Read::read_exact(&mut std::fs::File::open(std::env::args().nth(1).unwrap()).unwrap(), &mut b).is_ok() && b.ends_with(b"AV01") }; } IS.with(|i| *i) }
+fn decoder() -> Decoder { if packets() { if av1() { Decoder::av1() } else { Decoder::vp9() } } else if hevc() { Decoder::hevc() } else { Decoder::new() } }
+fn all(v: &mut Decoder, d: &[u8]) { if packets() { for (i, u) in units(d).iter().enumerate() { v.push(u, i as i64); } } else { v.push(d, 0); } v.drain(); }
 /// Of a unit without its start code: is it a slice, the first one of a picture, something that comes before the slices of a picture, a slice that no other picture needs?
 fn slice(u: &[u8]) -> bool { if hevc() { u[0] >> 1 & 63 < 32 } else { matches!(u[0] & 31, 1 | 5) } }
 fn opens(u: &[u8]) -> bool { slice(u) && u.get(if hevc() { 2 } else { 1 }).is_some_and(|b| b & 128 != 0) }
@@ -20,7 +23,7 @@ fn spare(u: &[u8]) -> bool { slice(u) && if hevc() { u[0] >> 1 & 63 < 16 && u[0]
 fn hash(f: &Shot) -> u64 { f.look(); let mut h = std::collections::hash_map::DefaultHasher::new(); h.write(&f.px); if let Some(r) = f.raw.get() { for v in &r.px { h.write_u16(*v); } } h.finish() }
 /// The stream in access units: a new one starts with the first slice of a picture, or with what comes before it.
 fn units(d: &[u8]) -> Vec<&[u8]> {
-    if vp9() {
+    if packets() {
         // a header of 32 bytes; before each packet its length and the time
         let (mut v, mut i) = (vec![], 32);
         while i + 12 <= d.len() { let n = u32::from_le_bytes(d[i..i + 4].try_into().unwrap()) as usize; i += 12; v.push(&d[i..(i + n).min(d.len())]); i += n; }
@@ -96,7 +99,7 @@ fn sum(d: &[u8]) {
     println!("{n} pictures, {} checksums, {bad} wrong", want.len());
     if bad != 0 || n != want.len() || n == 0 { std::process::exit(1); }
 }
-/// Packets of VP9 that are missing, cut short or damaged. Pictures made from them are wrong too, but there is one for every promise.
+/// Packets of VP9 or AV1 that are missing, cut short or damaged. Pictures made from them are wrong too, but there is one for every promise.
 fn harmed(d: &[u8]) {
     let mut x = 12345u32;
     let mut any = |n: usize| { x ^= x << 13; x ^= x >> 17; x ^= x << 5; x as usize % n.max(1) };
@@ -119,7 +122,7 @@ fn harmed(d: &[u8]) {
     if wrong != 0 { std::process::exit(1); }
 }
 fn lost(d: &[u8]) {
-    if vp9() { return harmed(d); }
+    if packets() { return harmed(d); }
     let at: Vec<usize> = (0..d.len() - 3).filter(|i| d[*i..i + 3] == [0, 0, 1]).collect();
     let nal = |k: usize| &d[at[k]..at.get(k + 1).copied().unwrap_or(d.len())];
     // slices, and those of pictures that no other one is made from

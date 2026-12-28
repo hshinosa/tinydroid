@@ -1,4 +1,4 @@
-//! Tables of the VP9 bitstream specification (version 0.7, sections 6, 8 and 10).
+//! Tables of the VP9 bitstream specification (version 0.7, sections 6, 8 and 10); the steps for 10 and 12 bits come from libvpx (BSD-3-Clause).
 /// what is read of a difference between probabilities, in the order of the differences
 pub static INV_MAP: [u8; 255] = [
     7, 20, 33, 46, 59, 72, 85, 98, 111, 124, 137, 150, 163, 176, 189, 202, 215, 228, 241, 254, 1, 2, 3, 4, 5, 6, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 21, 22, 23, 24, 25, 26, 27,

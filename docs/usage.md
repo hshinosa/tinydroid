@@ -252,7 +252,7 @@ To measure yourself, build Tinydroid and run `python3 tests/memori.py`, or `tool
 - Native code only for arm64-v8a.
 - No camera, location, sensors, Bluetooth or telephone.
 - The microphone is that of the browser which shows the page of `--serve`; without such a page there is none. Recordings are AAC-LC: an app that asks for AMR in an MP4 or 3GP file gets AAC, and AMR files or Opus do not work.
-- Video: H.264 and H.265 with 8 bits, VP9 with 8, 10 and 12 bits. More than 8 bits are shown as 8, and the colours of HDR as if they were not HDR. AV1 and others only if the app brings a decoder.
+- Video: H.264 and H.265 with 8 bits, VP9 with 8, 10 and 12 bits, AV1 in its main profile (8 and 10 bits). More than 8 bits are shown as 8, and the colours of HDR as if they were not HDR. Others only if the app brings a decoder.
 - Sound: AAC (LC, and HE-AAC in both versions), MP3, Ogg Vorbis, Opus, FLAC and WAV. Not AAC Main, LTP, LD, ELD and xHE-AAC.
 - Without a graphics card OpenGL ES 1.1 to 3.0 is drawn by the processor. That is fine for 2D games and too slow for heavy 3D games.
 - Chinese, Japanese, Arabic, Hindi and other scripts are drawn with the fonts of the computer. Where it has none for a script, boxes stand in for the letters.
@@ -264,4 +264,4 @@ To measure yourself, build Tinydroid and run `python3 tests/memori.py`, or `tool
 
 ## Patents
 
-Tinydroid contains decoders for H.264, H.265, VP9 and AAC. In some countries patents of others may cover these standards. The AGPL grants rights only to patents of the contributors. Whoever distributes or sells Tinydroid has to find out for themselves whether a licence is needed.
+Tinydroid contains decoders for H.264, H.265, VP9, AV1 and AAC. In some countries patents of others may cover these standards. The AGPL grants rights only to patents of the contributors. Whoever distributes or sells Tinydroid has to find out for themselves whether a licence is needed.

@@ -277,6 +277,8 @@ impl Decoder {
     pub fn hevc() -> Decoder { Decoder::with(crate::h265::reader()) }
     /// VP9
     pub fn vp9() -> Decoder { Decoder::with(crate::vp9::reader()) }
+    /// AV1
+    pub fn av1() -> Decoder { Decoder::with(crate::av1::reader()) }
     fn with(r: Box<dyn Reader>) -> Decoder {
         Decoder { c: Rc::new_cyclic(|w| {
             let mut plan = r.fresh(true);

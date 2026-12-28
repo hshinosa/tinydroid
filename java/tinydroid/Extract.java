@@ -52,6 +52,9 @@ final class Extract {
             } else if (video && Player.sort(m, t) == 2) {
                 wide = 0; format.put(MediaFormat.KEY_MIME, MediaFormat.MIMETYPE_VIDEO_VP9); format.put(MediaFormat.KEY_WIDTH, v[2]); format.put(MediaFormat.KEY_HEIGHT, v[3]); format.put(MediaFormat.KEY_PROFILE, 1 << (c[4] & 3));
                 if (v[4] != 0) format.put(MediaFormat.KEY_ROTATION, v[4]);
+            } else if (video && Player.sort(m, t) == 3) {
+                wide = 0; format.put(MediaFormat.KEY_MIME, MediaFormat.MIMETYPE_VIDEO_AV1); format.put(MediaFormat.KEY_WIDTH, v[2]); format.put(MediaFormat.KEY_HEIGHT, v[3]); format.put(MediaFormat.KEY_PROFILE, (c[2] & 0x40) != 0 ? 2 : 1); format.put("csd-0", ByteBuffer.wrap(c));
+                if (v[4] != 0) format.put(MediaFormat.KEY_ROTATION, v[4]);
             } else if (video) {
                 boolean hevc = Player.sort(m, t) == 1;
                 format.put(MediaFormat.KEY_MIME, hevc ? MediaFormat.MIMETYPE_VIDEO_HEVC : MediaFormat.MIMETYPE_VIDEO_AVC); format.put(MediaFormat.KEY_WIDTH, v[2]); format.put(MediaFormat.KEY_HEIGHT, v[3]);

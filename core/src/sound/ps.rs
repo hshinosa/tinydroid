@@ -1,4 +1,4 @@
-//! Stereo that is made from one channel (ISO/IEC 14496-3, 8.6.4): the stream says for some bands how much louder one side is, how alike both are and how their phases differ. A second channel that has nothing
+//! Stereo that is made from one channel (ISO/IEC 14496-3, 8.6.4), after aacps of FFmpeg (LGPL-2.1+): the stream says for some bands how much louder one side is, how alike both are and how their phases differ. A second channel that has nothing
 //! to do with the first one, but sounds the same, comes from filters that only spread it in time; both sides are mixtures of the two. The lowest bands are cut further, into 71 or 91 bands altogether.
 use super::codes::*;
 use super::sbr::{Field, C};
