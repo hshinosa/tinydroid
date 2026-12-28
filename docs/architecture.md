@@ -26,7 +26,7 @@ This document explains the ideas and says in which files they are. [Building](bu
 | `java/tinydroid/` | system services: `Boot` start, `Pm` packages, `Atm` activities, `Am` processes, `Wm` windows, `Media`, `Installer`, `Settings` and others |
 | `apps/home/` | home screen, file manager, settings page |
 | `lang/` | what Tinydroid says, in other languages than English |
-| `host/src/` | the program for Linux (`unix/`) and Windows (`win/`); `main.rs` has the options and the script commands |
+| `host/src/` | the program for Linux (`unix/`), macOS (`unix/mac/`) and Windows (`win/`); `main.rs` has the options and the script commands |
 | `web/` | the browser version |
 | `tests/`, `tools/` | tests, and what builds the system image and the packages |
 
@@ -278,6 +278,18 @@ What Tinydroid itself says to people stands in the code in English, as `tr("Inst
 ### On its way into the window
 
 On Windows the device draws straight into a sheet, a DIB section with the colours in the order of Windows (`win/carry.rs`). One thread copies the parts that have changed, one `BitBlt` for each rectangle, and waits if it is not time yet; the app meanwhile draws into a second sheet, which exists only while it is needed. If the window has another size than the device, `Fit` computes the pixels (`gfx/fit.rs`). That thread never reads the heap of the program, because its pages may be packed.
+
+### A window on a Mac
+
+Tinydroid.app (`host/src/unix/mac/window.rs`) is a second process of the same program. It opens a window with the WebKit of the system, which shows the page of `--serve`, and starts the device with `--serve` beside it.
+
+- **Why the page, and no picture of our own as on Windows:** camera, microphone, tilting, sound, input methods and dropped files are in that page already, and are tried out there. WebKit belongs to macOS, so nothing comes along with the program. What it costs is a copy of each picture through a socket of this computer.
+- **Why two processes:** for each app the device becomes another process with the same number (`exec`), and macOS closes the windows of a program that does this. AppKit also wants the first thread for itself, which is that of the device. So the main loop of the device is the same with and without a window, and if the device breaks, the window stays and starts it again.
+- **What holds them together:** the window opens a port that the system chooses, on 127.0.0.1 only, and leaves it to the device (`--under <socket>,<process>`). A page that asks before the device is there waits for it, and is not refused. SIGTERM means that the window is closed: the app in front gets the time to save. The device also ends if the window is gone.
+- **What the page does not know:** `window.js` runs in it before everything else. It lets the device fill the window, tells the program about its shape, and brings what WebKit has not: `navigator.geolocation` (`place.rs`, CoreLocation) and `navigator.bluetooth` (`blue.rs`, CoreBluetooth, with a list to choose from in the page). `serve.html` is the same file as in a browser. Pages may only ever be those of this port, and only these get the camera.
+- **Without Apple's SDK:** the program is linked on Linux with the C library alone. `objc.rs` loads AppKit, WebKit and the others when the window opens, sends messages by their names, and makes the classes that listen. Nobody checks the types of a message there, so they stand at each call.
+
+`tests/jendela.sh` tries all of that on Linux but for AppKit, with Chromium in the place of WebKit.
 
 ### Rotation
 

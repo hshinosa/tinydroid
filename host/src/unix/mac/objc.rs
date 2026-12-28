@@ -68,16 +68,15 @@ pub fn make(name: &CStr, methods: &[(&CStr, *const (), &CStr)]) -> Id {
 }
 
 // ---- blocks: functions that the system wants to have for later, and those that it hands to us ----
-#[repr(C)] struct Block<T> { isa: *const c_void, flags: i32, more: i32, code: usize, about: *const [usize; 2], with: T }
+#[repr(C)] struct Block { isa: *const c_void, flags: i32, more: i32, code: *const (), about: *const [usize; 2] }
 extern "C" { static _NSConcreteGlobalBlock: [usize; 0]; }
-/// A block that stays for ever, like those that a compiler makes of functions without surroundings. `code` gets the block itself first (`with`), then what the system says.
-pub fn block<T>(code: usize, with: T) -> Id {
-    let about = Box::leak(Box::new([0, size_of::<Block<T>>()]));
-    Box::leak(Box::new(Block { isa: unsafe { _NSConcreteGlobalBlock.as_ptr() as *const _ }, flags: 1 << 28, more: 0, code, about, with })) as *mut _ as Id
+/// A block that stays for ever, like those that a compiler makes of functions without surroundings. `code` gets the block itself first, then what the system says.
+pub fn block(code: *const ()) -> Id {
+    let about = Box::leak(Box::new([0, size_of::<Block>()]));
+    Box::leak(Box::new(Block { isa: unsafe { _NSConcreteGlobalBlock.as_ptr() as *const _ }, flags: 1 << 28, more: 0, code, about })) as *mut _ as Id
 }
-pub unsafe fn with<'a, T>(b: Id) -> &'a T { &(*(b as *const Block<T>)).with }
 /// Call one that the system has given us, with a number (or a yes, which is one)
-pub unsafe fn answer(b: Id, n: isize) { let f: unsafe extern "C" fn(Id, isize) = transmute((*(b as *const Block<()>)).code); f(b, n) }
+pub unsafe fn answer(b: Id, n: isize) { let f: unsafe extern "C" fn(Id, isize) = transmute((*(b as *const Block)).code); f(b, n) }
 
 // ---- the main thread, which alone may touch windows ----
 extern "C" {

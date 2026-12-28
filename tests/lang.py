@@ -25,7 +25,7 @@ for top in ['java/tinydroid', 'apps/home/src', 'core/src', 'host/src', 'host/mac
     for d, _, names in os.walk(top):
         for f in sorted(names):
             at = os.path.join(d, f)
-            if at.endswith(('.html', '.plist')):
+            if at.endswith(('.html', '.plist', '.js')):
                 for t in re.findall(r'\[\[([^\[\]]+)\]\]', open(at, encoding='utf-8').read()):
                     if t != 'en': texts.setdefault(t, at); page.add(t)
             # (lang.rs is what looks for them)

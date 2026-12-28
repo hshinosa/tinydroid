@@ -1216,3 +1216,15 @@ Aplikasi di perangkat bisa menemukan perangkat Bluetooth yang kamu pilih, dan te
 
 Apps on the device that you have allowed to know the location get the one of this Mac.
 Aplikasi di perangkat yang sudah kamu izinkan mengetahui lokasi menerima lokasi Mac ini.
+
+Looking for Bluetooth devices
+Mencari perangkat Bluetooth
+
+Without a name
+Tanpa nama
+
+Bluetooth is turned off, or this computer has none.
+Bluetooth mati, atau komputer ini tidak punya.
+
+macOS does not let Tinydroid use Bluetooth. That can be changed in System Settings, Privacy and Security, Bluetooth.
+macOS tidak mengizinkan Tinydroid memakai Bluetooth. Itu bisa diubah di Pengaturan Sistem, Privasi dan Keamanan, Bluetooth.

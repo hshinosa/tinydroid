@@ -40,6 +40,7 @@ The [rule about automation](usage.md#what-tinydroid-does-not-do-and-why) holds f
 | `P=quick tests/tamu.sh` | two apps in one process: services, providers, broadcasts and pages of an app that is not open, what happens when it falls, and who may show another signature than its own; with `MICROG=<file>` also with a real microG |
 | `tests/tautan.sh target/quick/tinydroid image` | an app that signs in through the browser of the computer |
 | `tests/biru.sh target/quick/tinydroid image` | Bluetooth from an app through the page of `--serve` to a device that Chromium plays; needs Node.js and Playwright, and is left out without them |
+| `tests/jendela.sh target/quick/tinydroid image` | the window of a Mac without a Mac: its page, Bluetooth and location with a made-up CoreBluetooth and CoreLocation, an app that is brought, and how the device ends; needs Node.js and Playwright |
 | `tests/pergi.sh target/quick/tinydroid image` | apps that go away, come back, or crash |
 | `tests/ulang.sh target/quick/tinydroid image` | an app that ends its process and starts itself again |
 | `P=quick tests/mati.sh 5` | what is on the disk after the process was killed |

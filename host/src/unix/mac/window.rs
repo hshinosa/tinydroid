@@ -246,7 +246,7 @@ unsafe fn open() {
     if knows(p, c"_setMediaDevicesEnabled:") { send!(p, c"_setMediaDevicesEnabled:", 1 => i8; ()); }
     let u = send!(c, c"userContentController");
     send!(u, c"addScriptMessageHandler:name:", t.me => Id, text("tiny") => Id; ());
-    let x = send!(send!(class(c"WKUserScript"), c"alloc"), c"initWithSource:injectionTime:forMainFrameOnly:", text(include_str!("window.js")) => Id, 0 => isize, 1 => i8);
+    let x = send!(send!(class(c"WKUserScript"), c"alloc"), c"initWithSource:injectionTime:forMainFrameOnly:", text(&lang::page(include_str!("window.js"))) => Id, 0 => isize, 1 => i8);
     send!(u, c"addUserScript:", x => Id; ());
     t.web = send!(send!(class(c"WKWebView"), c"alloc"), c"initWithFrame:configuration:", size => Rect, c => Id);
     send!(t.web, c"setUIDelegate:", t.me => Id; ());
@@ -468,7 +468,7 @@ fn picture() {
     later(ms, || unsafe {
         let t = s();
         js("tiny.check()");
-        send!(t.web, c"takeSnapshotWithConfiguration:completionHandler:", NIL => Id, block(page as *const () as usize, ()) => Id; ());
+        send!(t.web, c"takeSnapshotWithConfiguration:completionHandler:", NIL => Id, block(page as *const ()) => Id; ());
         let v = send!(send!(t.wnd, c"contentView"), c"superview");
         let b = rect(v, c"bounds");
         let r = send!(v, c"bitmapImageRepForCachingDisplayInRect:", b => Rect);
