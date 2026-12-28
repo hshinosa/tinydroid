@@ -3,7 +3,7 @@
 //! the channels and the kind of numbers that he asks for. As long as nothing comes from it, because somebody still has to allow it or because it is mute, there is silence that takes just as long:
 //! a loop that reads does not stand still.
 use super::os::*;
-use super::senses;
+use super::{guests, senses};
 use crate::natives::lang::err;
 use crate::vm::*;
 use std::cell::RefCell;
@@ -58,9 +58,9 @@ pub type MicRc = Rc<RefCell<Mic>>;
 #[derive(Default)]
 pub struct Record { all: Vec<MicRc>, ports: u32, session: u32, /* AudioManager.setMicrophoneMute */ pub deaf: bool }
 
-/// May the app that runs listen? The permission, and what somebody has said about it since (java/tinydroid/Pm.java and Ops.java write these files; 27 is OP_RECORD_AUDIO)
+/// May the package that asks listen? The permission, and what somebody has said about it since (java/tinydroid/Pm.java and Ops.java write these files; 27 is OP_RECORD_AUDIO)
 pub fn may(vm: &mut Vm) -> bool {
-    let p = vm.ext.fw.pkg.clone();
+    let p = guests::name(vm);
     let mut has = |f: &str, l: &dyn Fn(&str) -> bool| vm.ext.files.slurp(f).is_some_and(|b| String::from_utf8_lossy(&b).lines().any(l));
     has(&format!("/data/system/grants/{p}"), &|l| l == "android.permission.RECORD_AUDIO") && !has("/data/system/appops", &|l| l.strip_prefix(&p[..]).and_then(|l| l.strip_prefix(" 27 ")).is_some_and(|m| m != "0" && m != "4"))
 }

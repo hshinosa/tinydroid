@@ -52,7 +52,7 @@ public abstract class Place extends ILocationManager.Stub {
     // ---- who wants to know ----
     private static final class Want { final LocationRequest r; final long until; Location last; Want(LocationRequest q) { r = q; until = q.getExpirationRealtimeMs(SystemClock.elapsedRealtime()); } }
     private static final class Ear {
-        final ILocationListener l; final PendingIntent p; final boolean fine; /* by provider */ final ArrayMap<String, Want> wants = new ArrayMap<>();
+        final String pkg = Pm.me(); final ILocationListener l; final PendingIntent p; final boolean fine; /* by provider */ final ArrayMap<String, Want> wants = new ArrayMap<>();
         Ear(ILocationListener a, PendingIntent b, boolean f) { l = a; p = b; fine = f; }
         void at(Location x) { x = new Location(x); if (l != null) try { l.onLocationChanged(x); } catch (RemoteException e) { } else send(p, new Intent().putExtra(LocationManager.KEY_LOCATION_CHANGED, x)); }
         void enabled(String n, boolean on) { if (l != null) try { if (on) l.onProviderEnabled(n); else l.onProviderDisabled(n); } catch (RemoteException e) { } else send(p, new Intent().putExtra(LocationManager.KEY_PROVIDER_ENABLED, on)); }
@@ -61,11 +61,13 @@ public abstract class Place extends ILocationManager.Stub {
     /** By the binder of a listener, or by the PendingIntent */
     private final ArrayMap<Object, Ear> ears = new ArrayMap<>();
     /** A circle that somebody goes into or leaves */
-    private static final class Fence { final Geofence g; final PendingIntent p; final long until; boolean in; Fence(Geofence a, PendingIntent b, long u) { g = a; p = b; until = u; } }
+    private static final class Fence { final String pkg = Pm.me(); final Geofence g; final PendingIntent p; final long until; boolean in; Fence(Geofence a, PendingIntent b, long u) { g = a; p = b; until = u; } }
     private final ArrayList<Fence> fences = new ArrayList<>();
-    private final ArrayList<IGnssStatusListener> sats = new ArrayList<>();
+    private final ArrayList<IGnssStatusListener> sats = new ArrayList<>(); private final ArrayList<String> whose = new ArrayList<>();
+    /** A guest is no longer there (Guest.end). */
+    void gone(String pkg) { synchronized (all) { for (int i = ears.size() - 1; i >= 0; i--) if (ears.valueAt(i).pkg.equals(pkg)) ears.removeAt(i); fences.removeIf(f -> f.pkg.equals(pkg)); for (int i = sats.size() - 1; i >= 0; i--) if (whose.get(i).equals(pkg)) { sats.remove(i); whose.remove(i); } } apply(); }
 
-    private static boolean may(String p) { return Pm.get().perm("android.permission." + p, Pm.get().app.packageName) == 0; }
+    private static boolean may(String p) { return Pm.get().perm("android.permission." + p, Pm.me()) == 0; }
     /** Exactly, or about? Neither is a mistake. */
     private static boolean fine() { if (may("ACCESS_FINE_LOCATION")) return true; if (may("ACCESS_COARSE_LOCATION")) return false; throw new SecurityException("uid " + Binder.getCallingUid() + " does not have android.permission.ACCESS_COARSE_LOCATION or android.permission.ACCESS_FINE_LOCATION."); }
 
@@ -165,7 +167,7 @@ public abstract class Place extends ILocationManager.Stub {
                     Location l = e.fine ? fine : about;
                     if (w.until >= now && w.r.getNumUpdates() > 0 && (w.last == null || (l.getElapsedRealtimeNanos() - w.last.getElapsedRealtimeNanos()) / 1_000_000 >= w.r.getFastestInterval() - 100 && (w.r.getSmallestDisplacement() <= 0 || l.distanceTo(w.last) > w.r.getSmallestDisplacement()))) {
                         w.last = l; w.r.decrementNumUpdates();
-                        say.add(() -> { if (Ops.get().noteOperation(e.fine ? AppOpsManager.OP_FINE_LOCATION : AppOpsManager.OP_COARSE_LOCATION, Pm.UID, Pm.get().app.packageName, null, false, null, false) == 0) e.at(l); });
+                        say.add(() -> { if (Ops.get().noteOperation(e.fine ? AppOpsManager.OP_FINE_LOCATION : AppOpsManager.OP_COARSE_LOCATION, Pm.uid(e.pkg), e.pkg, null, false, null, false) == 0) e.at(l); });
                     }
                     if (w.until >= now && w.r.getNumUpdates() > 0) continue;
                     e.wants.remove(n); gone = true;
@@ -242,15 +244,15 @@ public abstract class Place extends ILocationManager.Stub {
     public boolean sendExtraCommand(String n, String c, Bundle x) { fine(); return true; }
     public boolean registerGnssStatusCallback(IGnssStatusListener l, String pkg, String feat) throws RemoteException {
         if (!may("ACCESS_FINE_LOCATION")) throw new SecurityException("uid " + Binder.getCallingUid() + " does not have android.permission.ACCESS_FINE_LOCATION.");
-        boolean on; synchronized (all) { if (all.isEmpty()) return false; sats.add(l); on = gps; }
+        boolean on; synchronized (all) { if (all.isEmpty()) return false; sats.add(l); whose.add(Pm.me()); on = gps; }
         if (on) l.onGnssStarted();
         return true;
     }
-    public void unregisterGnssStatusCallback(IGnssStatusListener l) { synchronized (all) { sats.removeIf(x -> x.asBinder() == l.asBinder()); } }
+    public void unregisterGnssStatusCallback(IGnssStatusListener l) { synchronized (all) { for (int i = sats.size() - 1; i >= 0; i--) if (sats.get(i).asBinder() == l.asBinder()) { sats.remove(i); whose.remove(i); } } }
     public String getGnssHardwareModelName() { return ""; }
 
     // ---- test providers ----
-    private static void tries(String pkg) { if (Ops.get().mode(AppOpsManager.OP_MOCK_LOCATION, pkg) != AppOpsManager.MODE_ALLOWED && !Probe.may("android.permission.ACCESS_MOCK_LOCATION")) throw new SecurityException(pkg + " from uid " + Binder.getCallingUid() + " not allowed to perform MOCK_LOCATION"); }
+    private static void tries() { String pkg = Pm.me(); if (Ops.get().mode(AppOpsManager.OP_MOCK_LOCATION, pkg) != AppOpsManager.MODE_ALLOWED && !Probe.may("android.permission.ACCESS_MOCK_LOCATION")) throw new SecurityException(pkg + " from uid " + Binder.getCallingUid() + " not allowed to perform MOCK_LOCATION"); }
     /** Tells everybody who listens to it when a provider goes on or off. */
     private void change(String n, java.util.function.Consumer<Provider> c) {
         boolean was, is; ArrayList<Ear> l = new ArrayList<>();
@@ -271,9 +273,9 @@ public abstract class Place extends ILocationManager.Stub {
     private static void mock(Provider p) { if (p.mock == null) throw new IllegalArgumentException(p.name + " provider is not a test provider"); }
     void enable(String n, boolean on) { change(n, p -> { mock(p); p.on = on; }); }
     void at(String n, Location l) { synchronized (all) { mock(need(n)); } Location m = new Location(l); m.setProvider(n); m.setIsFromMockProvider(true); report(n, m); }
-    public void addTestProvider(String n, ProviderProperties x, String pkg, String feat) { tries(pkg); add(n, x); }
-    public void removeTestProvider(String n, String pkg, String feat) { tries(pkg); remove(n); }
-    public void setTestProviderEnabled(String n, boolean on, String pkg, String feat) { tries(pkg); enable(n, on); }
-    public void setTestProviderLocation(String n, Location l, String pkg, String feat) { tries(pkg); if (!l.isComplete()) throw new IllegalArgumentException("incomplete location object, missing timestamp or accuracy?"); at(n, l); }
+    public void addTestProvider(String n, ProviderProperties x, String pkg, String feat) { tries(); add(n, x); }
+    public void removeTestProvider(String n, String pkg, String feat) { tries(); remove(n); }
+    public void setTestProviderEnabled(String n, boolean on, String pkg, String feat) { tries(); enable(n, on); }
+    public void setTestProviderLocation(String n, Location l, String pkg, String feat) { tries(); if (!l.isComplete()) throw new IllegalArgumentException("incomplete location object, missing timestamp or accuracy?"); at(n, l); }
     public List<LocationRequest> getTestProviderCurrentRequests(String n) { ArrayList<LocationRequest> l = new ArrayList<>(); synchronized (all) { mock(need(n)); for (Ear e : ears.values()) if (e.wants.containsKey(n)) l.add(new LocationRequest(e.wants.get(n).r)); } return l; }
 }

@@ -83,7 +83,7 @@ public final class Ask extends Activity {
         return l;
     }
     static boolean explain(String perm) { for (Group g : GROUPS) if (g.of(perm)) return !Pm.granted.contains(perm) && g.refused() == 1; return false; }
-    static Intent answer(String[] n) { int[] r = new int[n.length]; for (int i = 0; i < n.length; i++) r[i] = Pm.get().perm(n[i], Pm.get().app.packageName); return new Intent(PERMS).putExtra(NAMES, n).putExtra(RESULTS, r); }
+    static Intent answer(String[] n, String pkg) { int[] r = new int[n.length]; for (int i = 0; i < n.length; i++) r[i] = Pm.get().perm(n[i], pkg); return new Intent(PERMS).putExtra(NAMES, n).putExtra(RESULTS, r); }
     /** The role that an intent wants, or null */
     private static String role(Intent i) {
         String a = String.valueOf(i.getAction());
@@ -125,7 +125,7 @@ public final class Ask extends Activity {
     private AlertDialog.Builder box() { return new AlertDialog.Builder(this, android.R.style.Theme_Material_Light_Dialog_Alert); }
     private void say(String title, String text) { Browse.show(box().setTitle(title).setMessage(text).setPositiveButton(tr("OK"), null).setOnDismissListener(x -> finish())); }
     private void next() {
-        if (left.isEmpty()) { String[] n = getIntent().getStringArrayExtra(NAMES); setResult(RESULT_OK, answer(n == null ? new String[0] : n)); finish(); return; }
+        if (left.isEmpty()) { String[] n = getIntent().getStringArrayExtra(NAMES); setResult(RESULT_OK, answer(n == null ? new String[0] : n, Pm.get().app.packageName)); finish(); return; }
         Group g = left.remove(0);
         Browse.show(box().setMessage(g.asks(label())).setCancelable(false)
             .setPositiveButton(tr("Allow"), (x, w) -> { g.allow(); next(); }).setNegativeButton(tr("Don't allow"), (x, w) -> { g.refused(g.refused() + 1); next(); }));

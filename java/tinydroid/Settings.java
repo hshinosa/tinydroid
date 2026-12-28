@@ -26,7 +26,7 @@ public abstract class Settings extends Binder implements IContentProvider {
             "system/haptic_feedback_enabled", "0", "system/sound_effects_enabled", "0", "system/accelerometer_rotation", "0", "secure/default_input_method", "tinydroid/.Ime", "secure/enabled_input_methods", "tinydroid/.Ime", "system/show_password", "1", "system/vibrate_when_ringing", "0", "system/ringtone", Bells.uri(0), "system/notification_sound", Bells.uri(1), "system/alarm_alert", Bells.uri(2), "secure/install_non_market_apps", "1",
             "global/http_proxy", "", "global/wifi_on", "1", "global/mobile_data", "0", "global/data_roaming", "0", "global/device_name", "Tinydroid", "secure/bluetooth_name", "Tinydroid",
             // each app has another one, and it stays: some games know their players by it
-            "secure/android_id", Sys.id("android_id " + Pm.get().app.packageName).substring(0, 16) };
+            "secure/android_id", id(Pm.get().app.packageName) };
         for (int i = 0; i < d.length; i += 2) plain.put(d[i], d[i + 1]);
         plain.put("system/system_locales", SystemProperties.get("tinydroid.locales"));
         if (Place.able()) { plain.put("secure/location_mode", "3"); plain.put("secure/location_providers_allowed", "gps,network"); }
@@ -43,7 +43,8 @@ public abstract class Settings extends Binder implements IContentProvider {
         for (String k : plain.keySet()) if (!v.containsKey(k)) s.append('-').append(k).append('\n');
         if (s.length() == 0) FILE.delete(); else Apps.write(FILE, s.toString().getBytes());
     }
-    synchronized String get(String table, String k) { return v.get(table + "/" + k); }
+    synchronized String get(String table, String k) { String s = v.get(table + "/" + k); return s != null && k.equals("android_id") && table.equals("secure") && s.equals(plain.get("secure/android_id")) ? id(Pm.me()) : s; }
+    private static String id(String pkg) { return Sys.id("android_id " + pkg).substring(0, 16); }
     void put(String table, String k, String x) {
         String at = table + "/" + k;
         synchronized (this) {
@@ -63,7 +64,7 @@ public abstract class Settings extends Binder implements IContentProvider {
         if (!table.equals("system")) throw new SecurityException("Permission denial: writing to settings requires:android.permission.WRITE_SECURE_SETTINGS");
         int m = Ops.get().mode(AppOpsManager.OP_WRITE_SETTINGS, pkg);
         if (m != AppOpsManager.MODE_ALLOWED && (m != AppOpsManager.MODE_DEFAULT || Pm.get().perm("android.permission.WRITE_SETTINGS", pkg) != 0)) throw new SecurityException(pkg + " was not granted  this permission: android.permission.WRITE_SETTINGS.");
-        if (!android.provider.Settings.System.PUBLIC_SETTINGS.contains(k) && Pm.get().app.applicationInfo.targetSdkVersion > 22)
+        if (!android.provider.Settings.System.PUBLIC_SETTINGS.contains(k) && Pm.get().load(pkg).applicationInfo.targetSdkVersion > 22)
             throw new IllegalArgumentException(android.provider.Settings.System.PRIVATE_SETTINGS.contains(k) ? "You cannot change private secure settings." : "You cannot keep your settings in the secure settings.");
     }
     public IBinder asBinder() { return this; }

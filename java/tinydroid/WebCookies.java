@@ -12,8 +12,11 @@ import org.json.*;
  * and after every page we take what it has then.
  */
 public abstract class WebCookies extends CookieManager {
-    private static WebCookies me;
-    static WebCookies get() { if (me == null) { WebCookies c = Sys.implement(WebCookies.class); if (me == null) me = c; } return me; }
+    private static final HashMap<String, WebCookies> each = new HashMap<>();
+    /** For whoever asks: each package has its own */
+    static WebCookies get() { return of(Pm.me()); }
+    static WebCookies of(String pkg) { synchronized (each) { WebCookies c = each.get(pkg); if (c == null) { c = Sys.implement(WebCookies.class); c.of = pkg; each.put(pkg, c); } return c; } }
+    private String of;
     static final class Cookie {
         String name, value, domain, path, same = ""; /* seconds since 1970, 0: as long as the app wants */ long until; boolean secure, http; int order;
         String key() { return domain + "\t" + path + "\t" + name; }
@@ -28,7 +31,7 @@ public abstract class WebCookies extends CookieManager {
     private LinkedHashMap<String, Cookie> all;
     private int orders, changes;
     private boolean accept = true;
-    private static File file() { return new File(WebEngine.folder(), "cookies"); }
+    private File file() { return new File(WebEngine.folder(of), "cookies"); }
     /** Several threads of an app ask here, and to read or write the file takes a while: all of it is behind the lock of this object, and nobody of the app is called there. */
     private synchronized LinkedHashMap<String, Cookie> all() {
         if (all != null) return all;
@@ -48,7 +51,7 @@ public abstract class WebCookies extends CookieManager {
     private synchronized void save() {
         StringBuilder b = new StringBuilder();
         for (Cookie c : all().values()) if (!c.over()) b.append(c.key()).append('\t').append(c.value).append('\t').append(c.until).append('\t').append(c.secure ? 1 : 0).append('\t').append(c.http ? 1 : 0).append('\t').append(c.same).append('\n');
-        WebEngine.folder().mkdirs();
+        WebEngine.folder(of).mkdirs();
         if (b.length() == 0) file().delete(); else Apps.write(file(), b.toString().getBytes());
     }
     /** Something is different: write it down, but not for each cookie. */
@@ -95,7 +98,7 @@ public abstract class WebCookies extends CookieManager {
                 if (other || n.size() != all().size()) { all = n; changed(); }
             }
     }
-    private static int page() { return WebEngine.up && WebEngine.pages.size() > 0 && !WebEngine.fresh ? WebEngine.pages.keyAt(0) : 0; }
+    private int page() { return WebEngine.up(of) && WebEngine.pages.size() > 0 && !WebEngine.fresh ? WebEngine.pages.keyAt(0) : 0; }
 
     // ---- as apps know it ----
     private static Uri uri(String u) { if (u == null) return null; if (!u.contains("://")) u = "https://" + u; return Uri.parse(u); }

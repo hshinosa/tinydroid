@@ -37,6 +37,7 @@ The [rule about automation](usage.md#what-tinydroid-does-not-do-and-why) holds f
 | `P=quick tests/one.sh` | one device per computer: a second start, changes of the app while others try, a killed device, starts from other namespaces and from Docker, two tabs of a browser, and the Windows program under Wine if it is there |
 | `tests/adb.sh target/quick/tinydroid image` | the real `adb` against the device |
 | `P=quick tests/bagian.sh` | apps that consist of several APKs, in all kinds of archives |
+| `P=quick tests/tamu.sh` | two apps in one process: services, providers, broadcasts and pages of an app that is not open, what happens when it falls, and who may show another signature than its own; with `MICROG=<file>` also with a real microG |
 | `tests/tautan.sh target/quick/tinydroid image` | an app that signs in through the browser of the computer |
 | `tests/pergi.sh target/quick/tinydroid image` | apps that go away, come back, or crash |
 | `tests/ulang.sh target/quick/tinydroid image` | an app that ends its process and starts itself again |

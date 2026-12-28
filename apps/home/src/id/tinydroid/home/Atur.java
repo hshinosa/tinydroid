@@ -9,6 +9,7 @@ import android.view.*;
 import android.widget.*;
 import java.util.*;
 import tinydroid.Browse;
+import tinydroid.Micro;
 import tinydroid.Setelan;
 
 import static tinydroid.Sys.tr;
@@ -66,6 +67,11 @@ public class Atur extends Activity {
         t = text(tr("The number in the status bar does not include the RAM of this browser. It is shown separately, such as 38 MB + web 140 MB."), 13, 0xff5b6b8a, "sans-serif");
         t.setPadding(dp(20), 0, dp(20), dp(8));
         l.addView(t);
+        // nothing of this is there as long as nobody has installed it
+        if (Micro.there()) {
+            section(l, "microG");
+            row(l, tr("Stand in for Google Play services"), tr("Apps that look for Google Play services find microG, with the signature that it asks for. Only the real microG can do this. Applies from the next app you open."), false, Setelan::microg, () -> Setelan.microg(!Setelan.microg()));
+        }
         section(l, tr("Device"));
         row(l, tr("Language and time"), tr("Language, region, time zone and clock. Until you choose something, they are the same as on this computer."), false, null, () -> startActivity(new android.content.Intent().setClassName("android", "tinydroid.Tempat")));
         TextView[] at = { null };

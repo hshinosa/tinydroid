@@ -204,6 +204,12 @@ pub fn end(vm: &mut Vm, code: i32, kill: bool) -> NRes {
 /// kill(2): programs that the app has started, and this process. Is there one of this number?
 pub fn kill(vm: &mut Vm, pid: i32, sig: i32) -> Result<bool, Trap> {
     if crate::adb::exec::kill(vm, pid, sig).is_some() { return Ok(true); }
+    let g = pid.wrapping_sub(guests::PID as i32);
+    if g > 0 && guests::is(vm, guests::APP + g as u32) {
+        // a guest ends itself, or somebody else ends it
+        if matches!(sig, 9 | 15) { let c = vm.boot("Ltinydroid/Guest;"); let m = vm.method(c, "ends", "(I)V"); return Err(Trap::call(m, &[guests::APP + g as u32])); }
+        return Ok(true);
+    }
     if pid == 4321 && matches!(sig, 9 | 15) { end(vm, 128 + sig, true)?; }
     Ok(pid == 4321)
 }
@@ -569,13 +575,10 @@ pub fn register(n: &mut Nats) {
 
     // ---- Binder ----
     n.class("Landroid/os/Binder;");
-    n.n("getCallingPid", |_, _| Ok(4321));
-    n.n("getCallingUid", |vm, _| { let t = vm.t().id; Ok(vm.ext.fw.callers.iter().find(|x| x.0 == t).map_or(vm.ext.uid(), |x| x.1 as _) as u64) });
-    n.n("isHandlingTransaction", |_, _| Ok(0));
-    n.n("getNativeBBinderHolder", |_, _| Ok(1));
+    // (who is asking: guests.rs)
     n.n("getFinalizer", |_, _| Ok(0));
     n.n("getNativeFinalizer", |_, _| Ok(0));
-    for s in ["clearCallingIdentity", "restoreCallingIdentity", "clearCallingWorkSource", "restoreCallingWorkSource", "setCallingWorkSourceUid", "getThreadStrictModePolicy", "setThreadStrictModePolicy", "flushPendingCommands", "blockUntilThreadAvailable", "markVintfStability", "setExtension", "getExtension"] { n.n(s, |_, _| Ok(0)); }
+    for s in ["clearCallingWorkSource", "restoreCallingWorkSource", "setCallingWorkSourceUid", "getThreadStrictModePolicy", "setThreadStrictModePolicy", "flushPendingCommands", "blockUntilThreadAvailable", "markVintfStability", "setExtension", "getExtension"] { n.n(s, |_, _| Ok(0)); }
     n.n("getCallingWorkSourceUid", |_, _| Ok(u32::MAX as u64));
     n.class("Lcom/android/internal/os/BinderInternal;");
     for s in ["disableBackgroundScheduling", "setMaxThreads", "handleGc", "joinThreadPool", "nSetBinderProxyCountEnabled", "nSetBinderProxyCountWatermarks", "nGetBinderProxyCount", "getContextObject"] { n.n(s, |_, _| Ok(0)); }

@@ -10,7 +10,7 @@ import java.util.List;
 /** Who records: what AudioRecord asks for, and what AudioManager says about it. The samples are in core/src/fw/record.rs. */
 final class Mic {
     private Mic() { }
-    /** May the app that runs listen? The permission, and what the shell has said about it since */
+    /** May the package that asks listen? The permission, and what the shell has said about it since */
     static native boolean may();
     /** @param weak the reference that AudioRecord has given for what is said to it; answers its session, 0 if there is no microphone */
     private static native int open(AudioRecord r, Object weak, int rate, int channels, int format, int bytes, int source, int session);
