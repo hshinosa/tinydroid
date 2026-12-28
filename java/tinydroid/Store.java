@@ -204,7 +204,7 @@ public final class Store {
         if (a == null || p != null && !p.endsWith(".documentsui")) return null;
         switch (a) {
             case Crop.ACTION: return "tinydroid.Crop";
-            case android.provider.MediaStore.ACTION_IMAGE_CAPTURE: case android.provider.MediaStore.ACTION_IMAGE_CAPTURE_SECURE: case android.provider.MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA: case android.provider.MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA_SECURE: return Senses.there() ? "tinydroid.Snap" : null;
+            case android.provider.MediaStore.ACTION_VIDEO_CAPTURE: case android.provider.MediaStore.INTENT_ACTION_VIDEO_CAMERA: case android.provider.MediaStore.ACTION_IMAGE_CAPTURE: case android.provider.MediaStore.ACTION_IMAGE_CAPTURE_SECURE: case android.provider.MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA: case android.provider.MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA_SECURE: return Senses.there() ? "tinydroid.Snap" : null;
             case android.provider.MediaStore.Audio.Media.RECORD_SOUND_ACTION: return Senses.there() ? "tinydroid.Voice" : null;
             case android.app.DownloadManager.ACTION_VIEW_DOWNLOADS: return "tinydroid.Downloads";
             case Intent.ACTION_GET_CONTENT: case Intent.ACTION_OPEN_DOCUMENT: case Intent.ACTION_CREATE_DOCUMENT: case Intent.ACTION_OPEN_DOCUMENT_TREE: case "android.provider.action.PICK_IMAGES": return "tinydroid.Pick";

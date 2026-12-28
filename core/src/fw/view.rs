@@ -235,6 +235,20 @@ fn look(vm: &mut Vm, vis: &[Vis], full: &IRect) -> (Vec<Item>, Vec<IRect>, bool)
     w.items.append(&mut frames);
     (w.items, more, drawn)
 }
+/// The windows for a picture that somebody takes away, if that is not the same as what one sees
+fn public(vis: &[Vis]) -> Option<Vec<Vis>> { if vis.iter().any(|v| v.secret()) { Some(vis.iter().map(|v| v.black()).collect()) } else { None } }
+/// Whoever mirrors the screen gets it, if it is time for that.
+fn reflect(vm: &mut Vm, vis: &[Vis], full: &IRect, changed: Vec<IRect>) {
+    let now = vm.host.now();
+    let parts = vm.ext.fw.mirrors.due(full, changed, now);
+    if !parts.is_empty() {
+        let open = public(vis);
+        let (p, stride) = { let b = vm.ext.fw.mirrors.base(); (b.px.borrow_mut().as_mut_ptr(), b.stride()) };
+        for r in &parts { paint(vm, open.as_deref().unwrap_or(vis), r, p.wrapping_add(r.t as usize * stride + r.l as usize * 4), stride, Fmt::Rgba); }
+    }
+    super::mirror::show(vm, now);
+    if vm.ext.fw.mirrors.left() { rt_schedule(vm); }
+}
 /// Show what changed. Returns true if anything did.
 pub fn compose(vm: &mut Vm) -> bool {
     use super::ledger::{ticks, COPY, HAND, LOOK, PAINT};
@@ -247,13 +261,14 @@ pub fn compose(vm: &mut Vm) -> bool {
     let (items, more, drawn) = look(vm, &vis, &full);
     let new = plan(&items, &full, &more, true);
     vm.ext.fw.ledger.add(LOOK, began);
+    if !vm.ext.fw.mirrors.none() { reflect(vm, &vis, &full, new.paint.iter().chain(&new.copy).copied().collect()); }
     if new.paint.is_empty() && new.copy.is_empty() { return false; }
     crate::gfx::again::turn();
     // all nodes say now that they are on this picture: whoever does not show it has to remember what is missing
     let all = new.paint.iter().chain(&new.copy).fold(IRect::default(), |a, r| a.union(r));
     if let Grab::Wanted = vm.ext.fw.screen.grab {
         let mut p = vec![0u32; (full.w() * full.h()) as usize];
-        let open = if vis.iter().any(|v| v.secret()) { Some(vis.iter().map(|v| v.black()).collect::<Vec<_>>()) } else { None };
+        let open = public(&vis);
         paint(vm, open.as_deref().unwrap_or(&vis), &full, p.as_mut_ptr() as *mut u8, full.w() as usize * 4, Fmt::Rgba);
         for x in &mut p { *x |= 0xff00_0000; }
         vm.ext.fw.screen.grab = Grab::Done(p);
@@ -385,7 +400,7 @@ fn straight(vm: &mut Vm, vis: &[Vis], full: &IRect) -> bool {
 /// it is there, and nobody waits for the main thread. False: that is for the compositor.
 pub fn at_once(vm: &mut Vm, s: &SurfRc) -> bool {
     let c = &vm.ext.fw.screen;
-    if !vm.ext.fw.game || !c.straight || !c.damage.empty() || c.wait != 0 || !matches!(c.grab, Grab::No) || !c.front.as_ref().is_some_and(|f| f.as_ptr() == Rc::as_ptr(s)) { return false; }
+    if !vm.ext.fw.game || !vm.ext.fw.mirrors.none() || !c.straight || !c.damage.empty() || c.wait != 0 || !matches!(c.grab, Grab::No) || !c.front.as_ref().is_some_and(|f| f.as_ptr() == Rc::as_ptr(s)) { return false; }
     let Some(a) = c.above.clone() else { return false };
     let b = match &s.borrow().c { Content::Buf(b) => b.clone(), _ => return false };
     let Some(f) = b.gl.as_ref().and_then(|f| f.distant(true)) else { return false };
@@ -654,8 +669,9 @@ pub fn queue_at(vm: &mut Vm, s: &SurfRc, b: Rc<Bmp>, stamp: i64) {
     vm.hurry(-8);
     if let Some(f) = &b.yuv { f.look(); }
     let now = vm.host.now();
-    let reader = { let mut m = s.borrow_mut(); m.stamp = stamp; m.frames += 1; m.line.as_mut().map(|l| { l.add(b.clone(), stamp); l.weak }) };
-    if let Some(w) = reader { return tell(vm, w, "Landroid/media/ImageReader;", "postEventFromNative(Ljava/lang/Object;)V", "mListenerHandler"); }
+    let reader = { let mut m = s.borrow_mut(); m.stamp = stamp; m.frames += 1; m.line.as_mut().map(|l| { l.add(b.clone(), stamp); (l.weak, l.waits) }) };
+    if let Some((0, t)) = reader { return super::film::wake(vm, t); }
+    if let Some((w, _)) = reader { return tell(vm, w, "Landroid/media/ImageReader;", "postEventFromNative(Ljava/lang/Object;)V", "mListenerHandler"); }
     let st = { let mut m = s.borrow_mut(); m.c = Content::Buf(b); m.dirty = true; m.at = now; if m.st != 0 { vm.ext.fw.pictures += 1; } if m.w == 0 { if let Content::Buf(b) = &m.c { let (w, h) = (b.w, b.h); m.w = w; m.h = h; } } m.st };
     if st != 0 { tell(vm, st, "Landroid/graphics/SurfaceTexture;", "postEventFromNative(Ljava/lang/ref/WeakReference;)V", "mOnFrameAvailableHandler"); } else { rt_schedule(vm); }
 }
@@ -783,7 +799,7 @@ pub fn register(n: &mut Nats) {
     n.n("nativeSetAlpha", |_, a| { sf(a.j(2)).borrow_mut().alpha = a.f(4); Ok(0) });
     n.n("nativeSetMatrix", |_, a| { let mut s = sf(a.j(2)).borrow_mut(); s.sx = a.f(4); s.sy = a.f(7); Ok(0) });
     n.n("nativeSetColor", |vm, a| { let c = [0, 1, 2].map(|i| f32::from_bits(vm.heap.r32(a.r(4), 8 + i * 4))); let mut s = sf(a.j(2)).borrow_mut(); s.c = Content::Color(c); s.dirty = true; Ok(0) });
-    n.n("nativeSetFlags", |_, a| { let (f, m) = (a.u(4), a.u(5)); let map = |v: u32| (if v & 1 != 0 { HIDDEN } else { 0 }) | (v & (OPAQUE | SECRET)); let mut s = sf(a.j(2)).borrow_mut(); s.flags = s.flags & !map(m) | map(f) & map(m); Ok(0) });
+    n.n("nativeSetFlags", |vm, a| { let (f, m) = (a.u(4), a.u(5)); let map = |v: u32| (if v & 1 != 0 { HIDDEN } else { 0 }) | (v & (OPAQUE | SECRET)); let mut s = sf(a.j(2)).borrow_mut(); let old = s.flags; s.flags = s.flags & !map(m) | map(f) & map(m); if (old ^ s.flags) & SECRET != 0 && vm.ext.fw.mirrors.anew() { drop(s); rt_schedule(vm); } Ok(0) });
     n.n("nativeSetWindowCrop", |_, a| { let r = IRect::new(a.i(4), a.i(5), a.i(6), a.i(7)); sf(a.j(2)).borrow_mut().crop = if r.empty() { None } else { Some(r) }; Ok(0) });
     n.n("nativeReparent", |_, a| { let mut s = sf(a.j(2)).borrow_mut(); if a.j(4) == 0 { s.dead = true; s.parent = None; } else { s.dead = false; s.parent = Some(Rc::downgrade(sf(a.j(4)))); } Ok(0) });
     n.n("nativeReparentChildren", |_, _| Ok(0));

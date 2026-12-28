@@ -42,6 +42,17 @@ public class Tuan extends Activity {
         public void onServiceDisconnected(ComponentName n) { lost.countDown(); }
         IBinder get() throws Exception { IBinder b = got.poll(20, TimeUnit.SECONDS); yes(b != null, "nobody has answered"); return b; }
     }
+    public static class Rekam extends Service {
+        static final CountDownLatch there = new CountDownLatch(1);
+        @Override public IBinder onBind(Intent i) { return null; }
+        @Override public int onStartCommand(Intent i, int f, int id) { startForeground(3, new Notification.Builder(this, "r").setSmallIcon(android.R.drawable.ic_dialog_info).build()); there.countDown(); return START_NOT_STICKY; }
+    }
+    /** Presses the button with this text in the window in front. */
+    @SuppressWarnings("unchecked") void press(String t) throws Exception {
+        Class<?> c = Class.forName("android.view.WindowManagerGlobal"); java.lang.reflect.Field f = c.getDeclaredField("mViews"); f.setAccessible(true);
+        for (int n = 0; n < 500; n++, Thread.sleep(20)) { FutureTask<Boolean> g = new FutureTask<>(() -> { for (android.view.View v : (List<android.view.View>) f.get(c.getMethod("getInstance").invoke(null))) { ArrayList<android.view.View> l = new ArrayList<>(); v.findViewsWithText(l, t, android.view.View.FIND_VIEWS_WITH_TEXT); for (android.view.View x : l) if (v.hasWindowFocus() && x.isLaidOut()) return x.performClick(); } return false; }); runOnUiThread(g); if (g.get()) return; }
+        throw new AssertionError("no button: " + t);
+    }
     interface Say { void to(Parcel p); }
     static Parcel ask(IBinder b, int code, Say s) throws RemoteException { Parcel p = Parcel.obtain(), r = Parcel.obtain(); p.writeInterfaceToken("meja"); if (s != null) s.to(p); try { b.transact(code, p, r, 0); } finally { p.recycle(); } r.readException(); return r; }
     Intent at(String cls) { return new Intent().setComponent(new ComponentName(T, T + ".Rumah$" + cls)); }
@@ -193,6 +204,13 @@ public class Tuan extends Activity {
         test("and so is the camera", () -> {
             android.hardware.Camera.open(0).release();
             eq(ask(k[0], 15, null).readString(), "refused");
+        });
+        test("and the screen", () -> {
+            android.media.projection.MediaProjectionManager m = getSystemService(android.media.projection.MediaProjectionManager.class); startActivityForResult(m.createScreenCaptureIntent(), 5); press("Start now"); Object[] o = results.poll(20, TimeUnit.SECONDS); yes(o != null, "no answer"); eq(o[1], RESULT_OK); Intent yes = (Intent) o[2];
+            getSystemService(NotificationManager.class).createNotificationChannel(new NotificationChannel("r", "r", 2)); startForegroundService(new Intent(this, Rekam.class)); yes(Rekam.there.await(10, TimeUnit.SECONDS), "no service");
+            eq(ask(k[0], 17, p -> yes.writeToParcel(p, 0)).readString(), "The screen was not given to " + T + ", setVideoSource failed.");
+            android.media.projection.MediaProjection p = m.getMediaProjection(RESULT_OK, yes); android.media.ImageReader i = android.media.ImageReader.newInstance(90, 160, 1, 2); android.hardware.display.VirtualDisplay d = p.createVirtualDisplay("tuan", 90, 160, 160, 0, i.getSurface(), null, null); eq(d.getDisplay().getName(), "tuan");
+            android.media.Image x = null; for (int n = 0; n < 500 && (x = i.acquireLatestImage()) == null; n++) Thread.sleep(10); yes(x != null, "no picture"); x.close(); p.stop(); i.close(); stopService(new Intent(this, Rekam.class));
         });
         BlockingQueue<String> news = new LinkedBlockingQueue<>();
         BroadcastReceiver r = new BroadcastReceiver() { @Override public void onReceive(Context x, Intent i) { news.add(i.getStringExtra("x")); } };

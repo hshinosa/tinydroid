@@ -88,8 +88,8 @@ final class Shutter implements Runnable {
     static void startPreview(Camera c) { Shutter s = of(c); synchronized (s) { if (!s.open) throw new RuntimeException("startPreview failed"); if (!s.preview) s.round++; s.preview = true; s.notifyAll(); } }
     // ---- for a film: the same pictures once more, as the camera sees them; the file says how they are turned ----
     private Surface film; private int filmW, filmH, filmFps;
-    static void show(Object c, Surface to, int w, int h, int fps) { Shutter s = of((Camera) c); synchronized (s) { if (!s.preview) s.round++; s.preview = true; s.film = to; s.filmW = w; s.filmH = h; s.filmFps = fps; s.notifyAll(); } }
-    static void leave(Object c, Surface to) { Shutter s; try { s = of((Camera) c); } catch (RuntimeException e) { /* it is closed already */ return; } synchronized (s) { if (s.film == to) s.film = null; } }
+    static void show(Camera c, Surface to, int w, int h, int fps) { Shutter s = of(c); synchronized (s) { if (!s.open) throw new RuntimeException("start failed"); if (!s.preview) s.round++; s.preview = true; s.film = to; s.filmW = w; s.filmH = h; s.filmFps = fps; s.notifyAll(); } }
+    static void leave(Camera c, Surface to) { Shutter s; try { s = of(c); } catch (RuntimeException e) { /* it is closed already */ return; } synchronized (s) { if (s.film == to) s.film = null; } }
     static void _stopPreview(Camera c) { Shutter s = of(c); synchronized (s) { s.preview = false; s.round++; s.bowls.clear(); } }
     static boolean previewEnabled(Camera c) { Shutter s = of(c); synchronized (s) { return s.preview; } }
     /** @param own the app brings the memory for them; otherwise it says after each one that it wants another */

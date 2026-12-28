@@ -22,6 +22,11 @@ public class Rumah extends Application {
         android.hardware.camera2.CameraDevice.StateCallback b = new android.hardware.camera2.CameraDevice.StateCallback() { public void onOpened(android.hardware.camera2.CameraDevice d) { d.close(); } public void onDisconnected(android.hardware.camera2.CameraDevice d) { } public void onError(android.hardware.camera2.CameraDevice d, int e) { } };
         try { c.getSystemService(android.hardware.camera2.CameraManager.class).openCamera("0", b, new Handler(Looper.getMainLooper())); return "sees"; } catch (SecurityException e) { return "refused"; } catch (android.hardware.camera2.CameraAccessException e) { return e.toString(); }
     }
+    /** The screen, with a yes that somebody has given to the other app; and a film of the camera */
+    static String screen(Context c, Intent yes) {
+        String s; try { c.getSystemService(android.media.projection.MediaProjectionManager.class).getMediaProjection(-1, yes); s = "sees"; } catch (SecurityException e) { s = e.getMessage(); }
+        android.media.MediaRecorder m = new android.media.MediaRecorder(); try { m.setVideoSource(android.media.MediaRecorder.VideoSource.CAMERA); return s + ", films"; } catch (RuntimeException e) { return s + ", " + e.getMessage(); } finally { m.release(); }
+    }
     static int count; static String made = "";
     static Rumah me;
     @Override protected void attachBaseContext(Context c) { super.attachBaseContext(c); made += "attach "; me = this; }
@@ -92,6 +97,7 @@ public class Rumah extends Application {
                     r.writeNoException(); r.writeBundle(b); return true;
                 }
                 case 14: r.writeNoException(); r.writeString(Rumah.ear()); return true;
+                case 17: { android.content.Intent i = Intent.CREATOR.createFromParcel(d); r.writeNoException(); r.writeString(Rumah.screen(Rumah.me, i)); return true; }
                 case 15: r.writeNoException(); r.writeString(Rumah.eye(Rumah.me)); return true;
                 case 12: new Thread(() -> { throw new Error("in a thread"); }, "jatuh").start(); r.writeNoException(); return true;
             }

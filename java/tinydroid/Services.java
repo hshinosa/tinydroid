@@ -49,6 +49,7 @@ public final class Services {
             case "package": return Pm.get();
             case "window": return Wm.get();
             case "display": return Sys.implement(Misc.Display.class);
+            case "media_projection": return Sys.implement(Mirror.Manager.class);
             case "input": return Sys.implement(Misc.Input.class);
             case "user": return Sys.implement(Misc.User.class);
             case "appops": return Sys.implement(Ops.class);
