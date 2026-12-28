@@ -493,6 +493,8 @@ pub struct Vm {
     /// References to objects that wait for their finalizer, found dead since the last change and before; when the older ones go
     pub finals: [Ref; 2], pub finals_at: u64,
     pub exit_code: Option<i32>,
+    /// code of a guest that was ended goes no further (fw/guests.rs)
+    pub falling: bool,
     pub trace: u32,
     pub missing: Map<String, u32>,
     pub regmaps: crate::regmap::Maps,
@@ -523,7 +525,7 @@ impl Vm {
             isa_cache: vec![(NONE, NONE, false); ISA].into(), imt: vec![(NONE, NONE, NONE); 8192].into(), answers: crate::answers::Answers::new(), near: crate::near::Near::new(),
             threads: vec![None], room: vec![], cur: std::ptr::null_mut(), next_seq: 1, vnow: 0, hnow: 0, next: 0, hints: 0, fr: Default::default(), steady: false, due: u64::MAX, last: 0, slice: 0, load: (0, 0), bursts: (0, 0, 0), calm: 0, main_tid: 1, monitors: Map::default(),
             strs: vec![0; 1024], str_sums: vec![0; 1024], nstrs: 0, more: false, new_strs: vec![], new_interned: vec![], new_mirrors: vec![], globals: vec![0], free_globals: vec![], serials: vec![0], refused: vec![],
-            pending_refs: 0, finals: [0; 2], finals_at: u64::MAX, exit_code: None, trace: 0, missing: Map::default(), regmaps: Default::default(), props: vec![], tight: false, full: false, since: 0, insns: 0,
+            pending_refs: 0, finals: [0; 2], finals_at: u64::MAX, exit_code: None, falling: false, trace: 0, missing: Map::default(), regmaps: Default::default(), props: vec![], tight: false, full: false, since: 0, insns: 0,
             soft_clear: false, polls: 0, cm: NONE, #[cfg(target_arch = "x86_64")] dj: Default::default(), dbg: Default::default(), ext: Default::default(),
         });
         crate::natives::register(&mut vm.nats);

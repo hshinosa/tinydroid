@@ -69,6 +69,9 @@ public final class Setelan {
     /** May this app go on in the background? (PowerManager.isIgnoringBatteryOptimizations) */
     static boolean stays(String pkg) { return get("background." + pkg, "0").equals("1"); }
     static void stays(boolean on) { put(own("background"), on ? "1" : null); }
+    /** May it do anything at all while it is not open? Yes, as long as nobody says no. */
+    public static boolean works(String pkg) { return !get("background." + pkg, "").equals("0"); }
+    public static void works(String pkg, boolean on) { if (on != works(pkg)) put("background." + pkg, on ? null : "0"); if (!on) Later.end(pkg); else Later.get().wake(0); }
     static void held(int r) { put(own("rotate"), r == 0 ? null : "" + r); }
     /** From the window. The first time it says how one gets out again. */
     static void full(String v) {

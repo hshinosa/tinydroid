@@ -54,6 +54,33 @@ Sometimes an app needs another one: it binds to a service, asks a provider, send
 
 What is not separate: the main thread, the memory of native code, native libraries by name and signals, and the way to files. Java code of one side does not reach objects of the other by accident, but native code can read all of the process, and whoever knows the path of a file can open it, as before. A native crash of a guest takes the app with it.
 
+### Work in the background
+
+A reminder has to come although another app is open, or the home screen. When an alarm or a job of an app is due that is not open, `java/tinydroid/Later.java` loads it as a guest, sends it the broadcast or binds to its `JobService`, and is done with it afterwards.
+
+**Why a guest and not a process of its own.** A second process would be separate from the first one also in its native code, and could be killed. But it would be a second device beside the first: with services of its own that know nothing of the notifications, volume and files that the other one has, without a binder to ask for them, and with another 7 to 20 MB. And there is one device for each computer. A guest has all of that already, and what it lacks is less important for work without pages:
+
+- It is as separate as any guest. If its native code crashes, the app in front goes with it. `data/system/busy` says who was at work; the next process finds it and counts that as a fall of that package.
+- The main thread is shared: a receiver that computes for five seconds holds up the app in front for five seconds.
+- A native library exists once in a process, by its name. A guest whose library has the same name as one of the app in front gets that one, as with every guest.
+- It cannot ask for permissions. What it was allowed when it was open holds.
+
+**When.** An alarm that has to be on time (`setExact`, `setAlarmClock`, `...AllowWhileIdle`) goes off beside whatever is open. Everything else waits for a pause: two seconds without a touch on the home screen, half a minute beside an app, and never while a game is in game mode; an inexact alarm waits until its window ends. The first seconds of a process belong to the app that was opened.
+
+**Limits.** One package works at a time, and there are three seconds between two of them. An alarm that is due stops the job of another package, which goes on later. A guest has 20 seconds to come up, 10 for an alarm, and 10 minutes for a job (then `onStopJob`, and 8 seconds more); jobs of one package get 10 minutes in an hour, unless its user has let it always run in the background. Alarms of one package are at least 10 seconds apart, repeating ones a minute. Whoever takes longer is ended (`Sys.end`): from then on its threads get an `Error` at the next instruction of its own code (`falls` in `core/src/fw/guests.rs`), as Java has no other way to stop a thread; a loop in native code cannot be stopped. Who falls waits for a minute, after the second time for ten, and after the third until somebody opens the app (`data/system/later`). A guest that has ended is not loaded again into the same process, so beside another app it does nothing more until that one is left. An app that was never opened, or was stopped by force (`am force-stop`), has no alarms and no jobs, as on a phone. The settings of an app and its menu on the home screen have a switch for all of this.
+
+**Pages, services, sound.** In the background nobody opens a page, as since Android 10; a tap on its notification opens the app. There is one exception, which a phone has too: a notification with a `fullScreenIntent`, as alarm clocks have it, shows its page if the home screen is in front and nobody has touched anything for ten seconds. That page belongs to the guest, which goes on ringing. Beside an app there is only the notification. A service in the foreground lives as long as the process: if the user opens another app, the ringing ends with the process. Other services end a minute after the last work.
+
+**The same app is opened meanwhile.** The process is replaced, as always. An alarm that was not dealt with yet and a job that was not finished are still in their files and begin once more, in the app.
+
+**What stays.** Each package has a file in `data/system/alarms` and one in `data/system/jobs`, written a tenth of a second after something has changed. Both begin with the time of the first thing that is due, so nobody has to read what is due next week. A `PendingIntent` is written with its intent and extras; what lives in a process (listeners, binders, files) is not. The end of Tinydroid is not a restart of the phone: nobody gets `BOOT_COMPLETED`, and so nobody would set his alarms again, which is why they stay. What was due while Tinydroid did not run goes off once when it starts again, a repeating alarm with the number of those missed (`EXTRA_ALARM_COUNT`). Uninstalling an app or clearing its data forgets both, an update does not.
+
+**Time.** All of it is kept in the time of day, as the clock that programs measure with stands still while a computer sleeps. The runtime compares the two (`woke`), and if the time of day has jumped ahead, the sleep is added to `elapsedRealtime`, and `Later` looks at once what is due. Tinydroid does not wake the computer.
+
+**Memory.** What a guest has loaded stays until its process ends. Beside an app that is until it is left; the home screen begins anew when the work is done, nothing more is to come within two minutes, and nobody is at it.
+
+**On a Mac.** The window tells macOS that it does something its user waits for, or else App Nap would hold back the timers of a hidden one; the Mac may go to sleep all the same. The page, which makes the sounds, is told to go on when nobody sees it (`stay` and `open` in `host/src/unix/mac/window.rs`). When the window is closed, Tinydroid ends, and nothing rings. If an alarm clock is set, the window says so and asks (`data/system/clocks`).
+
 ### microG
 
 `Micro.java` is all there is about it. microG asks systems to show other apps the signature that stands in its manifest (`fake-signature`), and only for microG. A package gets that only if it is called `com.google.android.gms` or `com.android.vending`, if it is signed with the key of microG's releases (the SHA-256 of the certificate is in the file) and all of its bytes agree with the signature, and if the user has turned it on. It changes what `PackageInfo` says, and lets all apps see the two packages. Checks among signatures, updates and who has installed an app stay as they are.
@@ -377,7 +404,7 @@ When several activities take an intent equally well, `Pm.resolveIntent` answers 
 
 ### Work for later, accounts, permissions
 
-- `Jobs.java` runs jobs of `JobScheduler` while their app is open. Unfinished ones are written down and go on when it is opened again. Nothing runs in the background. The same holds for alarms and for `Sync.java`, which wakes the `SyncAdapter` of an app.
+- `Alarms.java` has the alarms and `Jobs.java` the jobs of `JobScheduler`, which is what WorkManager uses. They also run while their app is not open, see "Work in the background". `Sync.java`, which wakes the `SyncAdapter` of an app, only does so while that one is open.
 - `Accounts.java` is the account manager. It has the accounts that apps make themselves, in `data/system/app-accounts`. That file is sealed on Windows and hidden from apps (`host/src/vault.rs`).
 - Permissions are asked for once for each group (`Ask.java`). After two refusals nobody asks again; the page of the app in the settings changes them. What is granted is in `data/system/grants`. The telephone does not exist, so it is refused without a question; the same goes for the camera and the microphone if no browser lends them.
 - The app runs in the same process as the services, and so does another app that it uses. Permissions are checked by the providers (`Table.need`); they do not protect files against an app that opens their path itself. Tinydroid is not a sandbox for malware. See "What an app can reach".

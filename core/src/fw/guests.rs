@@ -4,6 +4,7 @@
 //! treated like a message between processes (Far.java). As long as there is no guest, none of this looks at anything.
 use super::*;
 use crate::natives::lang::loader_id;
+const MS: u64 = 1_000_000;
 
 /// The app that runs has this number, guests those after it.
 pub const APP: u32 = 10085;
@@ -20,6 +21,14 @@ pub struct Guests {
     pub closed: String,
     /// names of the providers of the app
     ours: Vec<String>,
+    /// those that have been ended: their code goes no further, wherever it is
+    ended: Vec<u32>,
+    /// A guest that works in the background, and when it has to be done with that (Later.java)
+    limit: Option<(u32, u64)>,
+    /// when somebody last touched the screen or a key
+    pub hand: u64,
+    /// by how many ms the clock on the wall is ahead of the one that only goes while the computer is awake
+    apart: Option<i64>,
 }
 /// Whose class loader is it? One that a package has made itself has that of the package above it.
 fn owner(vm: &mut Vm, l: u32) -> u32 {
@@ -37,13 +46,14 @@ fn owner(vm: &mut Vm, l: u32) -> u32 {
     who
 }
 /// The package that does what is being done now. Code of the framework and of our services works for whoever called it, and what comes from nobody is for the app.
-pub fn who(vm: &mut Vm) -> u32 {
+pub fn who(vm: &mut Vm) -> u32 { let id = vm.t().id; at_work(vm, id) }
+/// The same about any thread
+fn at_work(vm: &mut Vm, id: u32) -> u32 {
     if vm.ext.fw.guests.all.is_empty() && vm.ext.fw.guests.far.is_empty() { return vm.ext.uid(); }
     let far = vm.boot("Ltinydroid/Far;");
-    let t = vm.t();
-    let (id, mut fp) = (t.id, t.fp);
+    let mut fp = vm.thread(id).fp;
     loop {
-        let t = vm.t();
+        let t = vm.thread(id);
         let fl = *t.w(fp + F_FLAGS) & FK_MASK;
         if fl == FK_BASE { return vm.ext.uid(); }
         let (m, prev) = (*t.w(fp + F_METHOD), *t.w(fp + F_PREV));
@@ -83,8 +93,59 @@ fn far(vm: &mut Vm, o: Ref) -> Option<(u32, u32)> {
     (me != of).then_some((me, of))
 }
 
+// ---- the end of a guest ----
+/// Nothing of it goes on. There is no process that one could end, so its threads fall one by one: when they are about to do the next thing in its own code (never in the middle of the framework, whose
+/// objects belong to everybody), and those that only wait are woken for that. The main thread falls as well if it is with the guest, and then goes on with others (Boot.main).
+pub fn end(vm: &mut Vm, uid: u32) {
+    if uid == vm.ext.uid() || vm.ext.fw.guests.ended.contains(&uid) { return; }
+    vm.ext.fw.guests.ended.push(uid);
+    vm.falling = true;
+    for id in vm.threads.iter().flatten().filter(|t| !t.dead && t.on == 0).map(|t| t.id).collect::<Vec<_>>() {
+        if at_work(vm, id) == uid { let t = vm.thread(id); crate::natives::lang::interrupt(vm, t); }
+    }
+}
+/// For the interpreter, as soon as one was ended: is this thread about to go on in code of such a one?
+pub fn falls(vm: &mut Vm, t: &Thread) -> bool {
+    let l = { let m = vm.mth(*t.w(t.fp + F_METHOD)).class; vm.cls(m).loader() };
+    if l == 0 { return false; }
+    let u = owner(vm, l);
+    vm.ext.fw.guests.ended.contains(&u)
+}
+/// So many ns a computer has slept since this process began, as far as we saw it. `uptimeMillis` and with it every message that is to come later knows nothing of them, as on a phone; `elapsedRealtime` counts them.
+pub static SLEPT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+pub fn slept() -> u64 { SLEPT.load(std::sync::atomic::Ordering::Relaxed) }
+/// The clock on the wall and ours go at the same pace. If the first one is suddenly ahead, the computer has slept, or somebody has set it; what waits for a time of day has to look again (Later.java), for
+/// our timers would come too late by just that. Small steps are those of a clock that is kept right.
+fn woke(vm: &mut Vm, now: u64) {
+    let d = vm.host.wall_ms() - (now / MS) as i64;
+    let by = d - *vm.ext.fw.guests.apart.get_or_insert(d);
+    if by.abs() < 2000 { return; }
+    vm.ext.fw.guests.apart = Some(d);
+    if by > 0 { SLEPT.fetch_add(by as u64 * MS, std::sync::atomic::Ordering::Relaxed); }
+    vm.log(4, "tinydroid", &format!("the clock has jumped by {by} ms"));
+    crate::machine::tell(vm, "Ltinydroid/Later;", "slept(Ljava/lang/String;)V", &by.to_string());
+}
+/// Called before each step of the machine; returns when to look again. A guest that works in the background has had its time: a phone would end its process.
+pub fn tick(vm: &mut Vm, now: u64) -> u64 {
+    woke(vm, now);
+    let Some((uid, at)) = vm.ext.fw.guests.limit else { return u64::MAX };
+    if now < at { return at - now; }
+    // the one main thread there is may be busy with others: that is not the fault of this one
+    let m = vm.main_tid;
+    if vm.thread(m).wait == Wait::None && at_work(vm, m) != uid { vm.ext.fw.guests.limit = Some((uid, now + 1000 * MS)); return 1000 * MS; }
+    vm.ext.fw.guests.limit = None;
+    let who = vm.ext.fw.guests.all.iter().find(|g| g.1 == uid).map_or(String::new(), |g| g.0.clone());
+    vm.log(6, "ActivityManager", &format!("ANR in {who}: it had something to do in the background and did not come to an end"));
+    end(vm, uid);
+    crate::machine::tell(vm, "Ltinydroid/Guest;", "late(Ljava/lang/String;)V", &uid.to_string());
+    0
+}
+
 pub fn register(n: &mut Nats) {
     n.class("Ltinydroid/Sys;");
+    n.n("end", |vm, a| { end(vm, a.u(0)); Ok(0) });
+    n.n("limit", |vm, a| { let t = vm.host.now(); vm.ext.fw.guests.limit = (a.i(1) > 0).then(|| (a.u(0), t + a.i(1) as u64 * MS)); Ok(0) });
+    n.n("idle", |vm, _| Ok(vm.host.now().saturating_sub(vm.ext.fw.guests.hand) / MS));
     n.n("who", |vm, _| Ok(who(vm) as u64));
     n.n("guest", |vm, a| { let (n, l) = (vm.str_get(a.r(0)), loader_id(vm, a.r(2))); let g = &mut vm.ext.fw.guests; g.all.retain(|x| x.0 != n); g.all.push((n, a.u(1), l)); g.of.clear(); Ok(0) });
     n.n("far", |vm, a| { let t = vm.t().id; vm.ext.fw.guests.far.push((t, a.u(0), a.u(1))); Ok(0) });

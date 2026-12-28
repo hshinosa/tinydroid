@@ -106,6 +106,7 @@ public abstract class Notes extends INotificationManager.Stub {
             else shown.add(s);
         }
         changed();
+        Later.show(pkg, n);
         if (n.getTimeoutAfter() > 0) new Handler(Looper.getMainLooper()).postDelayed(() -> gone(s), n.getTimeoutAfter());
     }
     /** `all`: also one that belongs to a service in the foreground, which the app itself cannot take away */

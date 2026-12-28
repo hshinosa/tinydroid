@@ -16,7 +16,7 @@ Nothing here has a date.
 | What | Where to begin |
 |---|---|
 | Notifications outside of the window of their app: on the home screen, or on the desktop of the computer | `java/tinydroid/Notes.java`, `Shade.java` |
-| Alarms and jobs run only while their app is open, because one app is alive at a time | `java/tinydroid/Misc.java`, `Jobs.java` |
+| Work in the background: a `SyncAdapter` runs only while its app is open; ringing ends when another app is opened; `BOOT_COMPLETED` is never sent; jobs that wait for a change of a content address run only while their app is open; the computer is not woken | `java/tinydroid/Later.java`, `Sync.java` |
 | Processes of an app besides its main one ([why there are none](#more-than-one-process-for-an-app)): a service that a manifest puts into one is not started unless the app binds to it | `java/tinydroid/Am.java`, `Pm.aside` |
 | Another app beside the one that is open cannot ask for permissions, has services and receivers that an intent without a package does not find, and takes the whole process with it if its native code fails | `java/tinydroid/Guest.java`, `Atm.java`, `Pm.java` |
 | `<queries>` in a manifest is not looked at: an app for Android 11 without `QUERY_ALL_PACKAGES` does not see the others | `sees` in `java/tinydroid/Pm.java` |

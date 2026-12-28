@@ -246,6 +246,11 @@ unsafe fn open() {
     send!(c, c"setMediaTypesRequiringUserActionForPlayback:", 0 => usize; ());
     let p = send!(c, c"preferences");
     send!(p, c"setJavaScriptCanOpenWindowsAutomatically:", 1 => i8; ());
+    // the page brings the sound of an alarm, also when the window is hidden or lies under others. (The first is there since macOS 14 and says it to everybody, the other is what WebKit itself looks at.)
+    let (a, b) = (knows(p, c"setInactiveSchedulingPolicy:"), knows(p, c"_setPageVisibilityBasedProcessSuppressionEnabled:"));
+    if a { send!(p, c"setInactiveSchedulingPolicy:", 2 => isize; ()); }
+    if b { send!(p, c"_setPageVisibilityBasedProcessSuppressionEnabled:", 0 => i8; ()); }
+    eprintln!("the page goes on when nobody sees it: {a} {b}");
     if knows(p, c"_setMediaDevicesEnabled:") { send!(p, c"_setMediaDevicesEnabled:", 1 => i8; ()); }
     let u = send!(c, c"userContentController");
     send!(u, c"addScriptMessageHandler:name:", t.me => Id, text("tiny") => Id; ());
@@ -339,6 +344,7 @@ const BIGGER: isize = 12;
 const SMALLER: isize = 13;
 const NET: isize = 14;
 const TILT: isize = 15;
+const QUIT: isize = 16;
 const RATE: isize = 100;
 const CMD: usize = 1 << 20;
 const SHIFT: usize = 1 << 17;
@@ -365,7 +371,7 @@ unsafe fn bar() {
     let quit = tr!("Quit {0}", "Tinydroid");
     let hide = tr!("Hide {0}", "Tinydroid");
     let about = tr!("About {0}", "Tinydroid");
-    let app = menu("Tinydroid", &[Sys(&about, c"orderFrontStandardAboutPanel:", "", 0), Line, Sys(&hide, c"hide:", "h", CMD), Sys(tr!("Hide others"), c"hideOtherApplications:", "h", CMD | ALT), Sys(tr!("Show all"), c"unhideAllApplications:", "", 0), Line, Sys(&quit, c"terminate:", "q", CMD)]);
+    let app = menu("Tinydroid", &[Sys(&about, c"orderFrontStandardAboutPanel:", "", 0), Line, Sys(&hide, c"hide:", "h", CMD), Sys(tr!("Hide others"), c"hideOtherApplications:", "h", CMD | ALT), Sys(tr!("Show all"), c"unhideAllApplications:", "", 0), Line, Own(&quit, QUIT, "q", CMD)]);
     let file = menu(tr!("File"), &[Own(tr!("Open APK"), PICK, "o", CMD), Own(tr!("Open folder on the computer"), FILES, "", 0), Line, Sys(tr!("Close"), c"performClose:", "w", CMD)]);
     let edit = menu(tr!("Edit"), &[Own(tr!("Cut"), CUT, "x", CMD), Own(tr!("Copy"), COPY, "c", CMD), Own(tr!("Paste"), PASTE, "v", CMD), Own(tr!("Select all"), ALL, "a", CMD)]);
     let rates = menu("", &[Own(tr!("Dynamic FPS"), RATE, "", 0), Own("30 FPS", RATE + 30, "", 0), Own("60 FPS", RATE + 60, "", 0), Own("90 FPS", RATE + 90, "", 0), Own("120 FPS", RATE + 120, "", 0)]);
@@ -387,6 +393,7 @@ extern "C" fn act(_: Id, _: Id, from: Id) {
             // whether apps have a network is settled when the device begins
             NET => { t.net = !t.net; let _ = std::fs::write(format!("{}/network", t.data), if t.net { "1" } else { "0" }); if t.pid != 0 { t.again = true; end(); } }
             TILT => js("$('tb').click()"),
+            QUIT => { if leave() { send!(t.app, c"terminate:", NIL => Id; ()); } }
             n if n >= RATE => { t.fps = (n - RATE) as u32; tell(&format!("fps {}", t.fps)); }
             _ => {}
         }
@@ -414,7 +421,15 @@ const METHODS: &[(&CStr, *const (), &CStr)] = &[
     (c"webView:createWebViewWithConfiguration:forNavigationAction:windowFeatures:", outside as *const (), c"@@:@@@@"),
     (c"webView:decidePolicyForNavigationAction:decisionHandler:", go as *const (), c"v@:@@@?"), (c"webViewWebContentProcessDidTerminate:", broken as *const (), c"v@:@"),
 ];
-extern "C" fn began(_: Id, _: Id, _: Id) { unsafe { open(); start(None); picture(); } }
+extern "C" fn began(_: Id, _: Id, _: Id) { unsafe { stay(); open(); start(None); picture(); } }
+/// macOS slows down a program whose window nobody sees ("App Nap"): its timers come late by minutes, and maybe those of the device, which is a child of this one. But then is when an alarm has to go off.
+/// The Mac itself may go to sleep all the same: the number is NSActivityUserInitiatedAllowingIdleSystemSleep.
+unsafe fn stay() {
+    let a = send!(send!(class(c"NSProcessInfo"), c"processInfo"), c"beginActivityWithOptions:reason:", 0xef_ffff => u64, text("Alarms of apps go off on time") => Id);
+    // it lasts as long as this object
+    send!(a, c"retain");
+    eprintln!("no App Nap: {}", if a.is_null() { "macOS has not answered".into() } else { string(send!(a, c"description")) });
+}
 /// However it ends, by the menu, the red button, the Dock or because somebody logs out: the window goes, and this waits until the device has saved. (Everything happens in here: the answer
 /// "later" would depend on a loop of the system that does not run in every case.)
 extern "C" fn quit(_: Id, _: Id, _: Id) -> usize {
@@ -432,7 +447,21 @@ extern "C" fn quit(_: Id, _: Id, _: Id) -> usize {
 extern "C" fn reopen(_: Id, _: Id, _: Id, _: i8) -> i8 { unsafe { let w = s().wnd; send!(w, c"deminiaturize:", NIL => Id; ()); send!(w, c"makeKeyAndOrderFront:", NIL => Id; ()); } 0 }
 extern "C" fn sure(_: Id, _: Id, _: Id) -> i8 { 1 }
 extern "C" fn files(_: Id, _: Id, _: Id, l: Id) { unsafe { take(l) } }
-extern "C" fn close(_: Id, _: Id, _: Id) -> i8 { unsafe { send!(s().app, c"terminate:", NIL => Id; ()); } 0 }
+extern "C" fn close(_: Id, _: Id, _: Id) -> i8 { unsafe { if leave() { send!(s().app, c"terminate:", NIL => Id; ()); } } 0 }
+/// When the next alarm clock goes off that somebody has set in an app, in ms (Alarms.java)
+fn clock(data: &str) -> Option<u64> { let t = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).ok()?.as_millis() as u64; crate::disk::text(format!("{data}/data/system/clocks")).ok()?.lines().filter_map(|l| l.split(' ').nth(1)?.parse().ok()).filter(|n| *n > t).min() }
+/// May the window go? With it goes the device, and with that every alarm: whoever has set an alarm clock may not know. (When somebody logs out or turns off the Mac nobody is asked: that would hold it up.)
+unsafe fn leave() -> bool {
+    let Some(n) = clock(&s().data) else { return true };
+    // the day only if it is not in the next hours
+    let at = send!(class(c"NSDate"), c"dateWithTimeIntervalSince1970:", n as f64 / 1000. => f64);
+    let near = send!(at, c"timeIntervalSinceNow"; f64) < 20. * 3600.;
+    let at = string(send!(class(c"NSDateFormatter"), c"localizedStringFromDate:dateStyle:timeStyle:", at => Id, if near { 0 } else { 2 } => usize, 1 => usize));
+    let a = question(&tr!("An alarm is set for {0}. Quit anyway?", at), tr!("Alarms only go off while Tinydroid is open and the Mac is awake."));
+    send!(a, c"addButtonWithTitle:", text(tr!("Cancel")) => Id);
+    send!(a, c"addButtonWithTitle:", text(&tr!("Quit {0}", "Tinydroid")) => Id);
+    send!(a, c"runModal"; isize) == 1001
+}
 extern "C" fn resized(_: Id, _: Id, _: Id) { unsafe { zoomed() } }
 // (it may have been turned meanwhile)
 extern "C" fn small(_: Id, _: Id, _: Id) { unsafe { fitted() } }
@@ -483,6 +512,8 @@ fn picture() {
     unsafe fn save(r: Id, n: &str) { let d = send!(r, c"representationUsingType:properties:", 4 => usize, send!(class(c"NSDictionary"), c"dictionary") => Id); send!(d, c"writeToFile:atomically:", text(&format!("{}/{n}", s().shot)) => Id, 1 => i8; i8); }
     // (whoever tries something else puts it there)
     if let Ok(x) = std::fs::read_to_string(format!("{}/do.js", t.shot)) { later(3000, move || js(&x)); }
+    // (and this file: nobody is to see the window from the sixth second on, which is how macOS finds out that it may slow it down)
+    if std::path::Path::new(&format!("{}/hide", t.shot)).exists() { later(6000, || unsafe { send!(s().app, c"hide:", NIL => Id; ()) }); }
     later(ms, || unsafe {
         let t = s();
         js("tiny.check()");

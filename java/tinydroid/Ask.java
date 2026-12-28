@@ -265,8 +265,8 @@ public final class Ask extends Activity {
         ArrayList<Group> l = new ArrayList<>();
         for (Group g : GROUPS) if (g.wanted()) l.add(g);
         String[] n = new String[l.size() + 1]; boolean[] on = new boolean[n.length];
-        n[l.size()] = tr("Always run in the background"); on[l.size()] = Setelan.stays(Pm.get().app.packageName);
+        n[l.size()] = tr("Work in the background"); on[l.size()] = Setelan.works(Pm.get().app.packageName);
         for (int i = 0; i < l.size(); i++) { n[i] = l.get(i).label(); on[i] = l.get(i).allowed(); }
-        Browse.show(box().setTitle(label()).setMultiChoiceItems(n, on, (x, i, c) -> { if (i == l.size()) Setelan.stays(c); else if (c) l.get(i).allow(); else l.get(i).take(); }).setPositiveButton(tr("Done"), (x, w) -> finish()).setOnCancelListener(x -> finish()));
+        Browse.show(box().setTitle(label()).setMultiChoiceItems(n, on, (x, i, c) -> { if (i == l.size()) Setelan.works(Pm.get().app.packageName, c); else if (c) l.get(i).allow(); else l.get(i).take(); }).setPositiveButton(tr("Done"), (x, w) -> finish()).setOnCancelListener(x -> finish()));
     }
 }

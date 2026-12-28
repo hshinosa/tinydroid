@@ -342,7 +342,10 @@ To measure yourself, build Tinydroid and run `python3 tests/memori.py`, or `tool
 
 ## Limitations
 
-- One app at a time. Nothing goes on in the background: jobs and alarms run while their app is open. So does what it notifies about: a dot beside the clock says that there is something, and pulling at the status bar shows it.
+- One app at a time. Alarms, reminders and jobs of the others go on beside it, or beside the home screen, for a short time and one after the other. That ends with the window: while Tinydroid is closed or the computer sleeps, nothing rings, and what was missed comes once when it is there again. Tinydroid does not wake a computer. If an alarm clock is set, Tinydroid.app asks before it quits.
+- An app that rings falls silent when you open another one. Its page only comes by itself over the home screen; otherwise there is a notification. Accounts are synchronized only while their app is open, unless the app does that with jobs.
+- To forbid an app to work in the background, hold it on the home screen, or open its page in the settings.
+- When an app has something to say, there is a dot beside the clock, and pulling at the status bar shows it.
 - An app has one process. A service that its manifest puts into a second one is not started; if the app binds to it, it runs in the same process.
 - An app can use services, providers and receivers of another installed one that are meant for others. That one is loaded beside it then, and goes away with it. If it fails, it is gone until the app is opened again. It cannot ask for permissions there: open it itself and allow them.
 - Native code only for arm64-v8a.

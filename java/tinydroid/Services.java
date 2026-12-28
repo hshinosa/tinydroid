@@ -71,7 +71,7 @@ public final class Services {
             case "appwidget": return Sys.implement(Widgets.class);
             case "deviceidle": return Sys.implement(Misc.Idle.class);
             case "accessibility": return Sys.implement(Access.class);
-            case "alarm": return Sys.implement(Misc.Alarm.class);
+            case "alarm": return Sys.implement(Alarms.class);
             case "content": return Sys.implement(Misc.Content.class);
             case "media_session": return Sys.implement(Stage.Manager.class);
             case "batteryproperties": return Sys.implement(Misc.Batt.class);

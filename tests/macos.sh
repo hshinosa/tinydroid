@@ -52,7 +52,7 @@ A=$T/tinydroid-macos-x86_64/Tinydroid.app; codesign --force -s - "$A" >> "$O/win
 APP=$A/Contents/MacOS/tinydroid
 # (macOS looks through a program that it has not seen before, which can take a while before it starts. `open` by its whole name: the one in front of it is for tools/mac.sh)
 run() {
-    local k=0; mkdir -p "$O/$1"; /usr/bin/open -n "$A" --args --data "$T/$1" --shot "$O/$1,$2" > "$O/$1/open.txt" 2>&1; echo "open: $?" >> "$O/$1/open.txt"
+    local k=0; mkdir -p "$O/$1"; /usr/bin/open -n "$A" --args --data "$T/$1" --shot "$O/$1,$2" ${3:+--open "$3"} > "$O/$1/open.txt" 2>&1; echo "open: $?" >> "$O/$1/open.txt"
     until pgrep -f "$APP" > /dev/null || [ -e "$O/$1/check.txt" ] || [ $k -ge 120 ]; do k=$((k + 1)); sleep 0.5; done; echo "there after $k halves of a second" >> "$O/$1/open.txt"
     sleep 6; screencapture -x "$O/$1/screen.png" 2> /dev/null
 }
@@ -61,6 +61,16 @@ run window 9000; ok "the window ends, and the device with it" "ends 60" "$T/wind
 ok "WebKit lends what the page wants" "grep -q '\"secure\":true,\"media\":true,\"worklet\":true,\"sound\":\"running' '$O/window/check.txt'" "$O/window/check.txt"
 run window2 60000; W=$(pgrep -f "$APP.*--shot" | head -1); ok "a second window" "[ -n '$W' ] && kill -9 '$W'" "$O/window2/open.txt"; ok "a device without its window ends as well" "ends 20"
 cp "$T/window/tinydroid.log" "$O/window/" 2> /dev/null
+# an alarm clock (tests/bangun) rings after 45 seconds, in time, although its app is closed and nobody has seen the window for 39 of them: macOS slows down such programs
+if [ -f "$I/bangun.apk" ]; then
+    mkdir -p "$T/bangun/data/app" "$O/bangun"; cp "$I/bangun.apk" "$T/bangun/data/app/"; touch "$O/bangun/hide"; echo "key(3, 0)" > "$O/bangun/do.js"
+    timeout 120 "$B" --sys "$P/image" --data "$T/bangun" --script "until tinydroid.home 60000; wait 4000" > "$O/bangun/first.log" 2>&1
+    run bangun 65000 "/data/app/bangun.apk intent:#Intent;component=id.tinydroid.bangun/.Bangun%24Layar;S.what=clock:45000;end"
+    ends 180; cp "$T/bangun/tinydroid.log" "$T/bangun/window.log" "$O/bangun/" 2> /dev/null; L=$O/bangun/tinydroid.log
+    grep "Bangun: \|alarm of\|has jumped" "$L" | cut -c1-200; grep "App Nap\|goes on when" "$O/bangun/window.log"; grep "^sound" "$O/bangun/check.txt" | tail -4
+    ok "an alarm clock behind a hidden window" "grep -q 'Bangun: rings clock in the background' '$L' && ! grep -q 'late by' '$L'" "$L"
+    ok "its page comes, and there is noise" "grep -q 'the page of the alarm, and there is noise' '$L' && grep '^sound' '$O/bangun/check.txt' | tail -1 | grep -q running" "$O/bangun/check.txt"
+fi
 # what macOS has written down about programs that fell
 sleep 5; for f in $(find ~/Library/Logs/DiagnosticReports -name 'tinydroid*' -newer "$T/begin" | head -4); do cp "$f" "$O/"; echo "---- $f"; head -c 6000 "$f"; echo; done
 rm -rf "$T"; echo "$N ok, $F failed"; [ $F = 0 ]

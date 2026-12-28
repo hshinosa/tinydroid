@@ -1248,7 +1248,7 @@ fn syscall(vm: &mut Vm, c: &mut Ctx, nr: u64, mut a: [u64; 6]) -> NRes {
         }
         32 => match vm.ext.files.flock(fd, a[1] as i32) { Ok(()) => 0, Err(11) if a[1] & 4 == 0 => return block_fd(vm, c, u64::MAX, &[fd]), Err(x) => -(x as i64) },
         232 => { sl(a[2], (a[1] + 4095) / 4096).fill(1); 0 }
-        113 => { let ns = match a[0] { 0 | 5 => vm.host.wall_ms() as u64 * 1_000_000 + vm.host.now() % 1_000_000, n @ (2 | 3) => { let all: u64 = if n == 2 { vm.threads.iter().flatten().map(|t| t.ns).sum() } else { vm.t().ns }; all + vm.host.now().saturating_sub(vm.since) } _ => vm.host.now() }; w64(a[1], ns / 1_000_000_000); w64(a[1] + 8, ns % 1_000_000_000); 0 }
+        113 => { let ns = match a[0] { 0 | 5 => vm.host.wall_ms() as u64 * 1_000_000 + vm.host.now() % 1_000_000, n @ (2 | 3) => { let all: u64 = if n == 2 { vm.threads.iter().flatten().map(|t| t.ns).sum() } else { vm.t().ns }; all + vm.host.now().saturating_sub(vm.since) } 7 => vm.host.now() + crate::fw::guests::slept(), _ => vm.host.now() }; w64(a[1], ns / 1_000_000_000); w64(a[1] + 8, ns % 1_000_000_000); 0 }
         114 => { if a[1] != 0 { w64(a[1], 0); w64(a[1] + 8, 1); } 0 }
         169 => { let ms = vm.host.wall_ms() as u64; w64(a[0], ms / 1000); w64(a[0] + 8, ms % 1000 * 1000); 0 }
         101 | 115 => {
@@ -1270,6 +1270,8 @@ fn syscall(vm: &mut Vm, c: &mut Ctx, nr: u64, mut a: [u64; 6]) -> NRes {
         172 => 4321, 173 => 1, 155 | 156 => 4321, 174..=177 => uid as i64, 178 => if c.tid == vm.main_tid { 4321 } else { c.tid as i64 },
         96 => { c.clear_tid = a[0]; if c.tid == vm.main_tid { 4321 } else { c.tid as i64 } }
         93 | 94 => {
+            // a guest ends itself, not the app
+            if nr == 94 { let u = crate::fw::guests::who(vm); if u != uid as u32 && crate::fw::guests::is(vm, u) { crate::machine::tell(vm, "Ltinydroid/Guest;", "late(Ljava/lang/String;)V", &u.to_string()); crate::fw::guests::end(vm, u); return Err(Trap::New("Ljava/lang/InternalError;", "its process ended itself".into())); } }
             if nr == 94 { vm.log(6, "native", &format!("exit_group({}) from {}", a[0], "native code")); let r = report(vm, c, &Stop::Svc); vm.log(6, "native", &r); if a[0] as i32 != 0 { vm.ext.fw.cmds.push(format!("crash it closed itself, code {}", a[0] as i32)); } return Err(Trap::Exit(a[0] as i32)); }
             // the last thread of a program ends it
             if !vm.proc().exe.is_empty() && vm.proc().ctx.len() == 1 { return Err(Trap::Exit(a[0] as i32 & 255)); }

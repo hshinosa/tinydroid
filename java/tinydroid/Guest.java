@@ -24,6 +24,8 @@ final class Guest {
     private Application app;
     private ClassLoader loader;
     private volatile boolean ready, gone;
+    /** It is here to work in the background (Later), and nobody sees or uses it. */
+    volatile boolean hidden;
     private final ArrayMap<String, IContentProvider> provs = new ArrayMap<>();
     private final ArrayList<IBinder.DeathRecipient> mourn = new ArrayList<>();
     private static final ArrayMap<String, Guest> all = new ArrayMap<>();
@@ -35,6 +37,8 @@ final class Guest {
     static Guest of(String pkg) { synchronized (all) { return all.get(pkg); } }
     private static Guest of(int uid) { synchronized (all) { for (Guest g : all.values()) if (g.uid == uid) return g; return null; } }
     static List<Guest> all() { synchronized (all) { return new ArrayList<>(all.values()); } }
+    static boolean is(int uid) { return of(uid) != null; }
+    boolean over() { return gone; }
     static boolean gone(int uid) { Guest g = of(uid); return g != null && g.gone; }
     static ClassLoader loader(int uid) { Guest g = of(uid); return g != null ? g.loader : Boot.thread == null || Boot.thread.getApplication() == null ? null : Boot.thread.getApplication().getClassLoader(); }
     /** For the runtime, in place of what ActivityThread says about the app: whoever asks is a guest. */
@@ -71,7 +75,7 @@ final class Guest {
         if (began) return;
         began = true;
         try { Far.as(uid, () -> { try { make(); } catch (Exception e) { throw e instanceof RuntimeException ? (RuntimeException) e : new RuntimeException(e); } }); }
-        catch (Throwable e) { Log.e("tinydroid", pkg + " could not start", e); end(); }
+        catch (Throwable e) { Log.e("tinydroid", pkg + " could not start", e); end(true); }
         synchronized (this) { ready = !gone; notifyAll(); }
     }
     @SuppressWarnings("unchecked") private static <T> T field(Class<?> c, Object o, String n) throws ReflectiveOperationException { java.lang.reflect.Field f = c.getDeclaredField(n); f.setAccessible(true); return (T) f.get(o); }
@@ -140,6 +144,7 @@ final class Guest {
             Guest g = call(pkg);
             if (g != null && g.soon != null && Looper.getMainLooper().isCurrentThread()) { for (ProviderInfo q : new ArrayList<>(g.soon)) if ((";" + q.authority + ";").contains(";" + auth + ";")) try { g.serve(q); } catch (ReflectiveOperationException e) { throw new RuntimeException(e); } } else g = need(pkg);
             if (g == null) return null;
+            if (!pkg.equals(Pm.me())) g.hidden = false;
             synchronized (g.provs) { p = g.provs.get(auth); }
         }
         // (as somebody in another process has it, also for the guest itself: the framework keeps one for all who ask)
@@ -154,17 +159,21 @@ final class Guest {
     static void wake(int uid, IBinder.DeathRecipient r) throws RemoteException { Guest g = of(uid); if (g == null) return; synchronized (g.mourn) { if (!g.gone) { g.mourn.add(r); return; } } throw new DeadObjectException(); }
     static boolean sleep(int uid, IBinder.DeathRecipient r) { Guest g = of(uid); if (g == null) return true; synchronized (g.mourn) { return g.mourn.remove(r); } }
     /** For the runtime: it ends its process, or somebody else does */
-    static void ends(int uid) { Guest g = of(uid); if (g != null) { Log.i("tinydroid", g.pkg + " ends"); g.end(); } }
+    static void ends(int uid) { Guest g = of(uid); if (g != null) { if (!g.gone) Log.i("tinydroid", g.pkg + " ends"); g.end(false); } }
+    /** From the runtime: it had something to do in the background and has not come to an end, or its native code has ended the process. A phone would end it. */
+    static void late(String uid) { Guest g = of(Integer.parseInt(uid)); if (g == null || g.gone) return; g.end(true); }
     /** It is no longer there for anybody, until the app is opened again: what is left of its threads cannot be told from others that begin anew. */
-    private void end() {
+    private void end(boolean fault) {
         synchronized (mourn) { if (gone) return; gone = true; }
         synchronized (this) { notifyAll(); }
         ArrayList<IBinder.DeathRecipient> l;
         synchronized (mourn) { l = new ArrayList<>(mourn); mourn.clear(); }
+        Later.ended(this, fault);
         Am.get().gone(pkg);
         Atm.get().gone(pkg);
         Place.get().gone(pkg);
         Sys.still(uid);
+        Sys.end(uid);
         if (Services.live.containsKey("bluetooth_manager")) Blue.left(pkg);
         for (IBinder.DeathRecipient r : l) try { r.binderDied(); } catch (RuntimeException e) { Log.w("Binder", "binderDied", e); }
     }
@@ -176,8 +185,10 @@ final class Guest {
         for (int i = 0; c != null && i < 50; i++, c = c.getCause()) { int w = Sys.whose(c); if (w != 0) u = w; }
         Guest g = u == 0 ? null : of(u);
         if (g == null) return false;
+        // (what is left of it stops that way, and there is nothing new in that)
+        if (g.gone) return true;
         Log.e("AndroidRuntime", "FATAL EXCEPTION: " + Thread.currentThread().getName() + "\nProcess: " + g.pkg + ", PID: " + (4321 + g.uid - Pm.UID) + "\n" + Log.getStackTraceString(e));
-        g.end();
+        g.end(true);
         return true;
     }
     /** For the runtime, in place of Thread.dispatchUncaughtException */
