@@ -44,7 +44,7 @@ final class Shutter implements Runnable {
             "focus-mode", "fixed", "focus-mode-values", "fixed", "focus-distances", "0.95,1.9,Infinity", "focal-length", "3.5", "horizontal-view-angle", "65", "vertical-view-angle", "39.4", "max-num-focus-areas", "0", "max-num-metering-areas", "0", "focus-areas", "(0,0,0,0,0)", "metering-areas", "(0,0,0,0,0)",
             "whitebalance", "auto", "whitebalance-values", "auto", "effect", "none", "effect-values", "none", "antibanding", "auto", "antibanding-values", "auto", "scene-mode", "auto", "scene-mode-values", "auto",
             "exposure-compensation", "0", "max-exposure-compensation", "0", "min-exposure-compensation", "0", "exposure-compensation-step", "0", "auto-exposure-lock", "false", "auto-exposure-lock-supported", "true", "auto-whitebalance-lock", "false", "auto-whitebalance-lock-supported", "true",
-            "zoom", "0", "zoom-supported", "true", "smooth-zoom-supported", "false", "max-zoom", "" + NEAREST, "zoom-ratios", z.toString(), "recording-hint", "false", "video-snapshot-supported", "false", "video-stabilization", "false", "video-stabilization-supported", "false",
+            "zoom", "0", "zoom-supported", "true", "smooth-zoom-supported", "false", "max-zoom", "" + NEAREST, "zoom-ratios", z.toString(), "recording-hint", "false", "video-snapshot-supported", "true", "video-stabilization", "false", "video-stabilization-supported", "false",
             "max-num-detected-faces-hw", "0", "max-num-detected-faces-sw", "0",
         };
         for (int i = 0; i < l.length; i += 2) set.put(l[i], l[i + 1]);
@@ -86,6 +86,10 @@ final class Shutter implements Runnable {
     static void setPreviewTexture(Camera c, SurfaceTexture t) { of(c).surface(t == null ? null : new Surface(t), true); }
     static void setPreviewCallbackSurface(Camera c, Surface s) { of(c); }
     static void startPreview(Camera c) { Shutter s = of(c); synchronized (s) { if (!s.open) throw new RuntimeException("startPreview failed"); if (!s.preview) s.round++; s.preview = true; s.notifyAll(); } }
+    // ---- for a film: the same pictures once more, as the camera sees them; the file says how they are turned ----
+    private Surface film; private int filmW, filmH, filmFps;
+    static void show(Object c, Surface to, int w, int h, int fps) { Shutter s = of((Camera) c); synchronized (s) { if (!s.preview) s.round++; s.preview = true; s.film = to; s.filmW = w; s.filmH = h; s.filmFps = fps; s.notifyAll(); } }
+    static void leave(Object c, Surface to) { Shutter s = all.get((Camera) c); if (s != null) synchronized (s) { if (s.film == to) s.film = null; } }
     static void _stopPreview(Camera c) { Shutter s = of(c); synchronized (s) { s.preview = false; s.round++; s.bowls.clear(); } }
     static boolean previewEnabled(Camera c) { Shutter s = of(c); synchronized (s) { return s.preview; } }
     /** @param own the app brings the memory for them; otherwise it says after each one that it wants another */
@@ -151,16 +155,16 @@ final class Shutter implements Runnable {
 
     @Override public void run() {
         while (true) {
-            Size s, big, thumb; int fps, q, r, near, d, press, now; Surface to; Location where; boolean apart;
+            Size s, big, thumb; int fps, q, r, near, d, press, now; Surface to, film; Size z; Location where; boolean apart;
             synchronized (this) {
                 if (open && !preview) { try { wait(2000); } catch (InterruptedException e) { } if (open && !preview) { eye.rest(); continue; } }
                 if (!open) return;
                 s = Size.parseSize(set.get("preview-size")); big = Size.parseSize(set.get("picture-size")); thumb = new Size(num(set, "jpeg-thumbnail-width", 0), num(set, "jpeg-thumbnail-height", 0)); apart = "yuv420p".equals(set.get("preview-format"));
                 String[] f = set.get("preview-fps-range").split(",");
                 fps = Math.max(5, Math.min(30, num(Collections.singletonMap("f", f[f.length - 1]), "f", 30000) / 1000)); q = num(set, "jpeg-quality", 90); r = num(set, "rotation", 0); near = 100 + num(set, "zoom", 0) * STEP; where = where();
-                press = this.press; d = turn; to = this.to; now = round;
+                press = this.press; d = turn; to = this.to; now = round; film = this.film; z = film == null ? s : new Size(Math.max(filmW, s.getWidth()), Math.max(filmH, s.getHeight())); if (film != null) fps = Math.max(fps, Math.min(30, filmFps));
             }
-            Size w = press != 0 ? big : s;
+            Size w = press != 0 ? big : z;
             long f = eye.next(w.getWidth(), w.getHeight(), fps, 50);
             if (f == 0) {
                 if (eye.why == null) continue;
@@ -171,8 +175,8 @@ final class Shutter implements Runnable {
             float[] window = Eye.zoom(near / 100f);
             try {
                 if (press != 0) {
-                    // the preview stands still from now on
-                    synchronized (this) { preview = false; round++; this.press = 0; bowls.clear(); if (!open) return; }
+                    // the preview stands still from now on, unless somebody films
+                    synchronized (this) { if (film == null) { preview = false; round++; bowls.clear(); } this.press = 0; if (!open) return; }
                     if ((press & SHUTTER) != 0) post(SHUTTER, 0, null);
                     long p = Eye.fit(f, window, w.getWidth(), w.getHeight(), false);
                     byte[] b;
@@ -183,6 +187,7 @@ final class Shutter implements Runnable {
                     continue;
                 }
                 boolean front = id == Eye.FRONT;
+                if (film != null && film.isValid()) { int fw, fh; synchronized (this) { fw = filmW; fh = filmH; } long p = Eye.fit(f, window, fw, fh, false); if (p != 0) try { Codec.show(p, film, eye.ns, 0); } finally { Eye.free(p); } }
                 if (to != null && to.isValid() && Eye.about(to) != null) { long p = Eye.fit(f, window, s.getWidth(), s.getHeight(), front); if (p != 0) try { Codec.show(p, to, eye.ns, d); } finally { Eye.free(p); } }
                 byte[] b = null;
                 int n = s.getWidth() * s.getHeight() * 3 / 2;
