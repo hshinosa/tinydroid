@@ -718,7 +718,7 @@ impl Ren {
         for g in &r.gs {
             let (f, bold, slant) = &r.fonts[g.f()];
             let gx = x + g.x;
-            if f.is_color() { if self.emoji(f, g.g, gx, y, r.size, pt) { continue; } if self.painted(f, g.g, gx, y, r.size, pt) { continue; } }
+            if f.is_color() { let y = y + g.y() * r.size; if self.emoji(f, g.g, gx, y, r.size, pt) || self.painted(f, g.g, gx, y, r.size, pt) { continue; } }
             let skew = r.skew + if *slant { -0.25 } else { 0. };
             let gm = Matrix([r.size * r.sx, -skew.abs() * r.size * if skew > 0. { -1. } else { 1. }, 0., 0., r.size, 0., 0., 0., 1.]);
             let gy = y + g.y() * r.size;

@@ -294,9 +294,11 @@ impl Font {
     pub fn glyph(&self, c: u32) -> u16 { if c < 128 { self.ascii[c as usize] } else { self.lookup(c) } }
     /// Advance in ems.
     pub fn advance(&self, g: u16) -> f32 {
-        let a = (u16b(self.d, self.hmtx + g.min(self.nh - 1) as usize * 4) as f32 + self.var.as_ref().map_or(0., |v| v.width(self.d, g))) / self.upem;
+        let a = self.width(g);
         match &self.fit { Some(f) if a != 0. => a + f.more, _ => a }
     }
+    /// The same as the font itself says, which is what its rules for places count on
+    pub fn width(&self, g: u16) -> f32 { (u16b(self.d, self.hmtx + g.min(self.nh - 1) as usize * 4) as f32 + self.var.as_ref().map_or(0., |v| v.width(self.d, g))) / self.upem }
     pub fn underline(&self) -> (f32, f32) { self.under }
     /// Has it pictures in Apple's way?
     pub fn is_apple(&self) -> bool { self.sbix != 0 }
@@ -697,14 +699,16 @@ pub enum Way { One(bool), Look(Base) }
 
 /// Chinese characters, and what looks different beside them in each language
 const HAN: &[(u32, u32)] = &[(0x2e80, 0x9fff), (0xf900, 0xfaff), (0xfe10, 0xfe1f), (0xfe30, 0xfe4f), (0xff00, 0xffef), (0x20000, 0x3ffff)];
+/// Glyphs of a picture with their places, its width, and how many units it is for
+type Picked = (Vec<(u16, f32, f32)>, f32, usize);
 type Slot = Option<Option<Rc<Font>>>;
 /// Fonts for what the font of a text does not have: ranges of characters, a font of the image, and otherwise one of the computer for a script
 pub struct Shaper { pub fallback: Vec<(&'static [(u32, u32)], &'static str, &'static str, Slot)>, /* the same for all other scripts, by their names */ more: Vec<(Script, Option<Rc<Font>>)>, pub load: Option<Box<dyn Fn(&str, &str) -> Option<Rc<Font>>>>,
-    /* units of the last text whose glyphs are not from its first font: from, to, number of the font in the run */ pub other: Vec<(u32, u32, u16)> }
+    /* units of the last text whose glyphs are not from its first font: from, to, number of the font in the run */ pub other: Vec<(u32, u32, u16)>, /* glyphs of it that stand on another one and make one picture with it */ pub halves: usize }
 impl Default for Shaper {
     fn default() -> Shaper {
         fn f(r: &'static [(u32, u32)], p: &'static str, s: &'static str) -> (&'static [(u32, u32)], &'static str, &'static str, Slot) { (r, p, s, None) }
-        Shaper { load: None, other: vec![], more: vec![], fallback: vec![
+        Shaper { load: None, halves: 0, other: vec![], more: vec![], fallback: vec![
             f(&[(0x1f000, 0x1faff), (0x2600, 0x27bf), (0x2300, 0x23ff), (0x2b00, 0x2bff), (0xfe0f, 0xfe0f), (0x1f1e6, 0x1f1ff), (0x200d, 0x200d), (0x20e3, 0x20e3)], "/system/fonts/NotoColorEmoji.ttf", "emoji"),
             f(&[(0x3040, 0x30ff), (0x31f0, 0x31ff), (0xff65, 0xff9f), (0x1b000, 0x1b16f)], "/system/fonts/NotoSansCJK-Regular.ttc", "kana"),
             f(&[(0x1100, 0x11ff), (0x3130, 0x318f), (0xa960, 0xa97f), (0xac00, 0xd7ff), (0xffa0, 0xffdc)], "", "hangul"),
@@ -765,8 +769,8 @@ impl Shaper {
         if g == 0 { return None; }
         Some((put(r, f, false, false)?, g))
     }
-    /// Flags, families and colours of skin are several characters that make one picture: its glyph and how many units it takes. `g`: the glyph of the first character, which takes `n` units. (With a font of Apple's these can be several glyphs, if it has no picture for all of them.)
-    fn picture(f: &Font, t: &[u16], i: usize, n: usize, g: u16) -> Option<(Vec<u16>, usize)> {
+    /// Flags, families and colours of skin are several characters that make one picture: its glyph and how many units it takes. `g`: the glyph of the first character, which takes `n` units. (With a font of Apple's these can be several glyphs: two halves of a picture, or what it has no common picture for.) How far to the right and down each stands and how wide all are, in ems
+    fn picture(f: &Font, t: &[u16], i: usize, n: usize, g: u16) -> Option<Picked> {
         // the glyphs and where their characters end; a second time with the characters that ask for a picture
         let c = unit(t, i).0;
         let (mut gs, mut all, mut j) = (vec![(g, i + n)], vec![(g, i + n)], i + n);
@@ -781,10 +785,10 @@ impl Shaper {
             all.push((f.glyph(d), j));
         }
         if f.morx != 0 { return Self::apple(f, &t[i..gs.last().unwrap().1]); }
-        let one = |v: &[(u16, usize)]| if v.len() > 1 { f.ligature(b"DFLT", b"ccmp", &v.iter().map(|x| x.0).collect::<Vec<_>>()).map(|(q, u)| (vec![q], v[u - 1].1 - i)) } else { None };
+        let one = |v: &[(u16, usize)]| if v.len() > 1 { f.ligature(b"DFLT", b"ccmp", &v.iter().map(|x| x.0).collect::<Vec<_>>()).map(|(q, u)| (vec![(q, 0., 0.)], f.advance(q), v[u - 1].1 - i)) } else { None };
         one(&gs).or_else(|| one(&all))
     }
-    fn apple(f: &Font, t: &[u16]) -> Option<(Vec<u16>, usize)> {
+    fn apple(f: &Font, t: &[u16]) -> Option<Picked> {
         let mut c = vec![];
         let mut i = 0;
         while i < t.len() { let (x, n) = unit(t, i); c.push((x, i as u32)); i += n; }
@@ -802,11 +806,17 @@ impl Shaper {
         }
         // a digit alone stays a letter, and what the font does not have at all is looked for elsewhere
         if v.is_empty() || v.iter().any(|g| g.g == 0) || c[0].0 < 0x80 && !v[0].is(CHANGED) { return None; }
-        Some((v.iter().map(|g| g.g).collect(), t.len()))
+        // the font's places are for pictures as wide as its own, but these can be wider
+        let k = v.iter().find(|g| f.width(g.g) > 0.).map_or(1., |g| f.advance(g.g) / f.width(g.g)) / f.upem;
+        let (mut o, mut x) = (vec![], 0);
+        for g in forms::settled(f, v) { o.push((g.g, (x + g.x) as f32 * k, -g.y as f32 / f.upem)); x += g.adv; }
+        Some((o, x as f32 * k, t.len()))
     }
+    fn count(&mut self, v: &[(u16, f32, f32)]) { self.halves += v.windows(2).filter(|w| (w[0].1 - w[1].1).abs() < 0.01).count(); }
     /// Lay out a part of a UTF-16 text; what is around it matters where letters join. `adv`, if given, gets one advance per unit.
     pub fn shape(&mut self, all: &[u16], part: std::ops::Range<usize>, p: &super::paint::Paint, face: &Face, mut adv: Option<&mut Vec<f32>>, way: Way) -> Run {
         self.other.clear();
+        self.halves = 0;
         let t = &all[part.clone()];
         // some languages have forms of their own of letters that others have, too
         let own = p.lang != 0 && face.fams.first().is_some_and(|f| f.pick(face.weight, face.italic).0.speaks(p.lang));
@@ -829,9 +839,9 @@ impl Shaper {
             if !hidden(c) {
                 if let Some((mut fi, mut g)) = self.find(&mut r, face, want, p.lang, c, if i + n < t.len() { unit(t, i + n).0 } else { 0 }) {
                     let mut f = r.fonts[fi].0.clone();
-                    let mut more = vec![];
+                    let (mut more, mut wide) = (vec![], 0.);
                     if f.is_color() && (i + n < t.len() || f.morx != 0) {
-                        if let Some((v, m)) = Self::picture(&f, t, i, n, g) { (g, n) = (v[0], m); if v.len() > 1 { more = v; } }
+                        if let Some((v, w, m)) = Self::picture(&f, t, i, n, g) { (g, n) = (v[0].0, m); if v.len() > 1 { self.count(&v); wide = w; more = v; } }
                         // a digit alone stays a letter
                         else if c < 0x80 { if let Some(x) = self.any(&mut r, face, want, p.lang, c, false) { (fi, g) = x; f = r.fonts[fi].0.clone(); } }
                     } else if !f.is_color() {
@@ -854,8 +864,7 @@ impl Shaper {
                             }
                             now = Some((fi, g, i));
                         }
-                        r.gs.push(G::new(g, fi, x + ls / 2., 0.));
-                        for g in more.iter().skip(1) { r.gs.push(G::new(*g, fi, x + a + ls / 2., 0.)); a += f.advance(*g) * k; }
+                        if more.is_empty() { r.gs.push(G::new(g, fi, x + ls / 2., 0.)); } else { for g in &more { r.gs.push(G::new(g.0, fi, x + g.1 * k + ls / 2., g.2)); } a = wide * k; }
                     }
                     a += ls;
                 }
@@ -882,7 +891,7 @@ impl Shaper {
         // what each character is drawn with: the number of its font (or a picture, which is one glyph), and its script
         const PICTURE: usize = 1 << 8;
         let mut with: Vec<(usize, Script)> = Vec::with_capacity(cs.len());
-        let mut pictures: Vec<(usize, Vec<u16>)> = vec![];
+        let mut pictures: Vec<(usize, Vec<(u16, f32, f32)>, f32)> = vec![];
         let mut i = 0;
         while i < cs.len() {
             let (c, at) = (cs[i].0, cs[i].1 as usize);
@@ -897,9 +906,9 @@ impl Shaper {
             // (letters in a font with colours are letters)
             if r.fonts[f].0.is_color() && (s == COMMON || s == INHERITED || c >= 0x1f000) {
                 let n = unit(t, at).1;
-                let (mut g, mut n, mut f) = (vec![g], n, f);
-                if let Some(x) = Self::picture(&r.fonts[f].0, t, at, n, g[0]) { (g, n) = x; } else if c < 0x80 { if let Some(x) = self.any(&mut r, face, want, p.lang, c, false) { (f, g) = (x.0, vec![x.1]); } }
-                if r.fonts[f].0.is_color() { pictures.push((i, g)); while i < cs.len() && (cs[i].1 as usize) < at + n { with.push((f | PICTURE, COMMON)); i += 1; } continue; }
+                let (mut g, mut n, mut f, mut wide) = (vec![(g, 0., 0.)], n, f, r.fonts[f].0.advance(g));
+                if let Some(x) = Self::picture(&r.fonts[f].0, t, at, n, g[0].0) { (g, wide, n) = x; self.count(&g); } else if c < 0x80 { if let Some(x) = self.any(&mut r, face, want, p.lang, c, false) { (f, g) = (x.0, vec![(x.1, 0., 0.)]); } }
+                if r.fonts[f].0.is_color() { pictures.push((i, g, wide)); while i < cs.len() && (cs[i].1 as usize) < at + n { with.push((f | PICTURE, COMMON)); i += 1; } continue; }
             }
             // a mark goes with its letter, if there is a font for both
             if mark && before.is_some_and(|w| w.0 != f && r.fonts[f].0.glyph(cs[i - 1].0) != 0) { with[i - 1].0 = f; }
@@ -932,9 +941,8 @@ impl Shaper {
                 if fi != 0 { self.note(cs[a].1 as usize, cs.get(e).map_or(t.len(), |c| c.1 as usize), fi); }
                 if with[a].0 >= PICTURE {
                     let Some(q) = pictures.iter().find(|q| q.0 == a) else { continue };
-                    let mut n = 0.;
-                    for g in &q.1 { r.gs.push(G::new(*g, fi, x + n + ls / 2., 0.)); n += f.advance(*g) * k; }
-                    n += ls;
+                    for g in &q.1 { r.gs.push(G::new(g.0, fi, x + g.1 * k + ls / 2., g.2)); }
+                    let n = q.2 * k + ls;
                     w[cs[a].1 as usize] = n;
                     x += n;
                     continue;
