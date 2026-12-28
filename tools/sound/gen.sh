@@ -13,3 +13,5 @@ two 44100 -c:a flac -compression_level 12 -bitexact flac_dua.flac
 two 48000 -c:a libopus -b:a 48k -bitexact opus_dua.opus
 # the same two tones with ten pictures of 64 x 48, one second in all
 ffmpeg -v error -y -f lavfi -i "testsrc=s=64x48:r=10:d=1" -f lavfi -i "sine=440:r=44100:d=1" -f lavfi -i "sine=880:r=44100:d=1" -filter_complex "[1]volume=4[a];[2]volume=4[b];[a][b]join=inputs=2:channel_layout=stereo[s]" -map 0:v -map "[s]" -c:v libx264 -pix_fmt yuv420p -g 5 -crf 30 -x264-params "threads=1" -c:a aac -b:a 48k -map_metadata -1 -bitexact mp4_dua.mp4
+# HE-AAC, which ffmpeg cannot make: a test does, and it is put into an MP4 file whose setup says nothing about the high tones
+(cd ../../../.. && AAC=$PWD/tests/suite/res/raw cargo test -q --profile quick -p tinydroid-core lc::tests::files > /dev/null 2>&1); ffmpeg -v error -y -i aac_tinggi.aac -c copy -movflags +faststart -fflags +bitexact aac_tinggi_mp4.m4a

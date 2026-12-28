@@ -21,6 +21,12 @@ class Suara {
         for (int c = 0; c < ch; c++) { int k = 0, first = -1, last = 0; for (int i = from; i < to; i++) if (b.get(i * ch + c) < 0 && b.get((i + 1) * ch + c) >= 0) { if (first < 0) first = i; else k++; last = i; } o.append(c > 0 ? " " : "").append(last == first ? 0 : Math.round(k * (float) rate / (last - first) / 10) * 10); }
         return o.toString();
     }
+    /** How loud one tone is in a channel, in the middle of some samples */
+    static int loud(byte[] pcm, int c, double hz, int rate) {
+        java.nio.ShortBuffer b = java.nio.ByteBuffer.wrap(pcm).order(java.nio.ByteOrder.LITTLE_ENDIAN).asShortBuffer(); int n = b.remaining() / 4; double re = 0, im = 0;
+        for (int i = 0; i < n; i++) { double w = 2 - 2 * Math.cos(i * 2 * Math.PI / n), a = i * hz * 2 * Math.PI / rate, v = b.get((n / 2 + i) * 2 + c) * w; re += v * Math.cos(a); im += v * Math.sin(a); }
+        return (int) (Math.sqrt(re * re + im * im) / n);
+    }
     static native int gambarNdk(int fd, long off, long len);
     static native int ndk(int fd, long off, long len);
     static void all(Suite s) {
@@ -71,6 +77,27 @@ class Suara {
                     int i = c.dequeueOutputBuffer(b, 10000); if (i < 0) continue; byte[] x = new byte[b.size]; c.getOutputBuffer(i).get(x); o.write(x); c.releaseOutputBuffer(i, false); if ((b.flags & MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0) break;
                 }
                 c.release(); near(o.size() / 2 / ch * 1000L / rate[k], ms[k], 80); eq(tones(o.toByteArray(), ch, rate[k]), tone[k]); e.seekTo(ms[k] * 500L, MediaExtractor.SEEK_TO_CLOSEST_SYNC); near(e.getSampleTime() / 1000, ms[k] / 2, 80); e.release();
+            }
+        });
+        s.test("HE-AAC", () -> {
+            // 22050 Hz and one channel is what the file says. The packets make 44100 Hz and two of it: a tone of 440 Hz, louder on the left, and others in the upper half, one of them at 5263 Hz.
+            for (int file : new int[] { R.raw.aac_tinggi, R.raw.aac_tinggi_mp4 }) {
+                MediaExtractor e = new MediaExtractor(); try (AssetFileDescriptor a = s.getResources().openRawResourceFd(file)) { e.setDataSource(a.getFileDescriptor(), a.getStartOffset(), a.getLength()); }
+                MediaFormat f = e.getTrackFormat(0); eq(f.getString(MediaFormat.KEY_MIME) + " " + f.getInteger(MediaFormat.KEY_SAMPLE_RATE) + " " + f.getInteger(MediaFormat.KEY_CHANNEL_COUNT), "audio/mp4a-latm 22050 1"); near(f.getLong(MediaFormat.KEY_DURATION) / 1000, 1068, 50); e.selectTrack(0);
+                for (long from : new long[] { 0, 500000 }) {
+                    e.seekTo(from, MediaExtractor.SEEK_TO_CLOSEST_SYNC); near(e.getSampleTime() / 1000, from / 1000, 50);
+                    MediaCodec c = MediaCodec.createDecoderByType("audio/mp4a-latm"); c.configure(f, null, null, 0); c.start(); ByteArrayOutputStream o = new ByteArrayOutputStream(); MediaCodec.BufferInfo b = new MediaCodec.BufferInfo(); boolean in = true; String told = "";
+                    for (long end = System.nanoTime() + 5_000_000_000L; System.nanoTime() < end; ) {
+                        if (in) { int i = c.dequeueInputBuffer(10000); if (i >= 0) { int n = e.readSampleData(c.getInputBuffer(i), 0); in = n >= 0; c.queueInputBuffer(i, 0, Math.max(n, 0), in ? e.getSampleTime() : 0, in ? 0 : MediaCodec.BUFFER_FLAG_END_OF_STREAM); e.advance(); } }
+                        int i = c.dequeueOutputBuffer(b, 10000); if (i == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) { MediaFormat g = c.getOutputFormat(); told += g.getInteger(MediaFormat.KEY_SAMPLE_RATE) + " " + g.getInteger(MediaFormat.KEY_CHANNEL_COUNT) + "."; } if (i < 0) continue;
+                        byte[] x = new byte[b.size]; c.getOutputBuffer(i).get(x); o.write(x); c.releaseOutputBuffer(i, false); if ((b.flags & MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0) break;
+                    }
+                    c.release(); eq(told, "44100 2."); near(o.size() / 4 * 1000L / 44100, 1068 - from / 1000, 50);
+                    byte[] x = o.toByteArray(); near(loud(x, 0, 440, 44100), 10790, 300); near(loud(x, 1, 440, 44100), 3415, 100); near(loud(x, 0, 5263, 44100), 2100, 400); near(loud(x, 1, 5263, 44100), 660, 130);
+                }
+                e.release();
+                MediaPlayer p = new MediaPlayer(); try (AssetFileDescriptor a = s.getResources().openRawResourceFd(file)) { p.setDataSource(a.getFileDescriptor(), a.getStartOffset(), a.getLength()); } p.prepare(); near(p.getDuration(), 1068, 50);
+                CountDownLatch done = new CountDownLatch(1); p.setOnCompletionListener(x -> done.countDown()); p.seekTo(700); long t = System.nanoTime(); p.start(); eq(done.await(5, TimeUnit.SECONDS), true); near((System.nanoTime() - t) / 1000000, 430, 250); near(p.getCurrentPosition(), 1068, 60); p.release();
             }
         });
         s.test("extractor, MP4 and WebM", () -> {

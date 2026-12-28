@@ -56,6 +56,9 @@ public final class Player implements Runnable {
     /** Which decoder a video needs, 0: H.264, 1: H.265, 2: VP9; its parameter sets with start codes */
     static native int sort(long m, int track);
     static native byte[] sets(long m, int track);
+    /** Is it known what comes out? If not, a packet or two may tell; after `settle` that does not change any more. */
+    private static native boolean sure(long s);
+    private static native void settle(long s);
     private static native int rate(long s);
     private static native int channels(long s);
     private static native int decode(long s, byte[] b, int n, short[] out);
@@ -347,7 +350,11 @@ public final class Player implements Runnable {
         if (a != null && a[5] != 0) aac = sound(m, a[0]);
         if (v != null && v[5] != 0) { int k = sort(m, v[0]); seen = k == 2 ? MediaFormat.MIMETYPE_VIDEO_VP9 : k == 1 ? MediaFormat.MIMETYPE_VIDEO_HEVC : MediaFormat.MIMETYPE_VIDEO_AVC; dec = Codec.open(k); configure(dec, m, v[0]); }
         if (dec == 0 && aac == 0) throw new Unsupported("no decoder for these tracks");
-        if (aac != 0) { rate = rate(aac); ch = channels(aac); pcm = new short[2048 * ch]; }
+        if (aac != 0) {
+            pcm = new short[4096];
+            for (int k = 0; k < 4 && k < a[1] && !sure(aac); k++) { sample(m, a[0], k, q); if (!get()) break; decode(aac, buf, (int) q[1], pcm); }
+            settle(aac); rate = rate(aac); ch = channels(aac);
+        }
         dur = duration(m);
         if (v != null) { boolean turn = v[4] % 180 != 0; width = turn ? v[3] : v[2]; height = turn ? v[2] : v[3]; post(E_SIZE, width, height); } else post(E_SIZE, 0, 0);
         jump(0);
@@ -370,6 +377,7 @@ public final class Player implements Runnable {
                 voice = p; pcm = new short[8192];
                 // some decoders know only from a packet what comes out of them
                 for (int n = 0; n < 4 && p.time() >= 0 && hear() == 0; n++);
+                Tune.settle(ear);
                 rate = Tune.rate(ear); ch = Math.max(1, Tune.channels(ear));
             } else if (dec == 0) {
                 boolean ok = sort >= 0 && Codec.eight(p.format);
@@ -475,7 +483,7 @@ public final class Player implements Runnable {
         videoEnd = dec == 0; drained = false; fresh = true;
         soundEnd = sys = aac == 0 && tune == 0 && ear == 0; left = 0; frames = 0; base = us; wrapped = false;
         if (tune != 0) { base = Tune.seek(tune, us * rate / 1000000) * 1000000 / rate; if (out != null) { out.pause(); out.flush(); } sounding = false; }
-        if (aac != 0) { resetSound(aac); ai = us <= 0 ? 0 : find(m, a[0], us); if (out != null) { out.pause(); out.flush(); } sounding = false; }
+        if (aac != 0) { resetSound(aac); /* what makes high tones is told by the time before */ ai = us <= 300000 ? 0 : find(m, a[0], us - 300000); if (out != null) { out.pause(); out.flush(); } sounding = false; }
         // Opus needs 80 ms before it sounds as it should
         if (ear != 0) { Tune.restart(ear); voice.seek(Math.max(0, us - 80000), MediaExtractor.SEEK_TO_PREVIOUS_SYNC); if (out != null) { out.pause(); out.flush(); } sounding = false; }
         sysAt = System.nanoTime();

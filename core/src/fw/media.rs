@@ -1,11 +1,9 @@
-//! What a player needs apart from pictures: the tables of an MP4 file and AAC sound. The
+//! What a player needs apart from pictures: the tables of an MP4 file, and its sound (sound/lc.rs). The
 //! player itself is java/tinydroid/Player.java.
 use crate::{h264, h265};
 use crate::video::{start_codes, Decoder};
 use crate::vm::*;
-use symphonia_core::audio::{AudioBufferRef, Signal};
-use symphonia_core::codecs::{CodecParameters, Decoder as _, DecoderOptions, CODEC_TYPE_AAC};
-use symphonia_core::formats::Packet;
+pub use crate::sound::lc::Aac;
 
 // ---- MP4 ----
 struct Sample { at: u64, size: u32, late: i32, time: i64, key: bool }
@@ -67,6 +65,8 @@ fn track(d: &[u8], scale: u32) -> Option<Track> {
         let x = e.get(skip..)?;
         t.config = find(x, &[b"esds"]).or_else(|| find(x, &[b"wave", b"esds"])).and_then(esds).unwrap_or_default();
     }
+    // the box in front of that says what somebody else has made of it: 22050 or 44100 for the same file
+    if let Some(a) = Aac::new(&t.config) { (t.rate, t.ch) = a.plain(); }
     // where time starts
     let mut shift = 0;
     if let Some(l) = find(d, &[b"edts", b"elst"]) {
@@ -108,37 +108,6 @@ fn movie(d: &[u8]) -> Option<Movie> {
     let tracks: Vec<Track> = boxes(d).filter(|b| b.0 == b"trak").filter_map(|b| track(b.1, scale)).filter(|t| !t.s.is_empty()).collect();
     if tracks.is_empty() { return None; }
     Some(Movie { tracks, us: us(n, scale) })
-}
-
-// ---- AAC ----
-pub struct Aac { d: symphonia_codec_aac::AacDecoder, pub rate: u32, pub ch: u32 }
-const RATES: [u32; 13] = [96000, 88200, 64000, 48000, 44100, 32000, 24000, 22050, 16000, 12000, 11025, 8000, 7350];
-impl Aac {
-    /// `c`: AudioSpecificConfig. Of the high efficiency kinds only the base layer is decoded: the
-    /// same sound at half the rate, without the highest tones.
-    pub fn new(c: &[u8]) -> Option<Aac> {
-        let v = c.iter().chain([0u8; 8].iter()).take(8).fold(0u64, |a, b| a << 8 | *b as u64);
-        let mut at = 0;
-        let mut u = |n: u32| { at += n; (v >> (64 - at) & ((1 << n) - 1)) as u32 };
-        let kind = u(5);
-        let i = u(4);
-        let rate = if i == 15 { u(24) } else { *RATES.get(i as usize)? };
-        let ch = u(4);
-        if !matches!(kind, 2 | 5 | 29) || !(1..=7).contains(&ch) { return None; }
-        let i = RATES.iter().position(|r| *r == rate).unwrap_or(4) as u16;
-        let plain = (2u16 << 11 | i << 7 | (ch as u16) << 3).to_be_bytes();
-        let mut p = CodecParameters::new();
-        p.for_codec(CODEC_TYPE_AAC).with_sample_rate(rate).with_extra_data(plain.to_vec().into_boxed_slice());
-        Some(Aac { d: symphonia_codec_aac::AacDecoder::try_new(&p, &DecoderOptions::default()).ok()?, rate, ch: ch.min(2) })
-    }
-    pub fn reset(&mut self) { self.d.reset(); }
-    pub fn decode(&mut self, p: &[u8], out: &mut [i16]) -> usize {
-        let b = match self.d.decode(&Packet::new_from_slice(0, 0, 1024, p)) { Ok(AudioBufferRef::F32(b)) => b, _ => return 0 };
-        let n = b.frames().min(out.len() / self.ch as usize);
-        let k = b.spec().channels.count();
-        for c in 0..self.ch as usize { let s = b.chan(c.min(k - 1)); for i in 0..n { out[i * self.ch as usize + c] = (s[i] * 32768.).round().clamp(-32768., 32767.) as i16; } }
-        n * self.ch as usize
-    }
 }
 
 fn mv(h: i64) -> &'static Movie { unsafe { &*(h as usize as *const Movie) } }
@@ -193,16 +162,24 @@ pub fn register(n: &mut Nats) {
     n.n("sort", |_, a| { let t = &mv(a.j(0)).tracks[a.u(2) as usize]; Ok(if t.vp9() { 2 } else { t.hevc() as u64 }) });
     n.n("sets", |vm, a| { let c = mv(a.j(0)).tracks[a.u(2) as usize].sets().1; Ok(vm.arr_bytes(&c) as u64) });
     n.n("sound", |_, a| Ok(Aac::new(&mv(a.j(0)).tracks[a.u(2) as usize].config).map_or(0, crate::handle)));
+    n.n("sure", |_, a| Ok(aac(a.j(0)).sure() as u64));
+    n.n("settle", |_, a| { aac(a.j(0)).pin(); aac(a.j(0)).reset(); Ok(0) });
     n.n("rate", |_, a| Ok(aac(a.j(0)).rate as u64));
     n.n("channels", |_, a| Ok(aac(a.j(0)).ch as u64));
     n.n("closeSound", |_, a| { unsafe { drop(Box::from_raw(a.j(0) as usize as *mut Aac)) } Ok(0) });
-    n.n("resetSound", |_, a| { aac(a.j(0)).d.reset(); Ok(0) });
+    n.n("resetSound", |_, a| { aac(a.j(0)).reset(); Ok(0) });
     n.n("decode", |vm, a| {
         let p = bytes(vm, a.r(2), a.u(3) as usize);
         let o = vm.heap.bytes(a.r(4));
         let o = unsafe { std::slice::from_raw_parts_mut(o.as_mut_ptr() as *mut i16, o.len() / 2) };
         Ok(aac(a.j(0)).decode(p, o) as u64)
     });
+}
+
+/// For programs that test the decoders: the track with sound or pictures of an MP4 file, what it says about how to decode it, and its packets
+pub fn packets(d: &[u8], video: bool) -> Option<([u8; 4], Vec<u8>, Vec<&[u8]>)> {
+    let t = movie(find(d, &[b"moov"])?)?.tracks.into_iter().find(|t| t.video == video)?;
+    Some((t.codec, t.config, t.s.iter().filter_map(|s| d.get(s.at as usize..)?.get(..s.size as usize)).collect()))
 }
 
 #[cfg(test)]

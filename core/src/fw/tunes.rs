@@ -37,14 +37,7 @@ impl Tune {
         while out.is_empty() { if !self.d.next(&mut s, out) { return false; } }
         let ch = self.d.info().ch as usize;
         if ch > 2 {
-            // the middle on both sides, what is behind a little less, no bass of its own
-            for f in 0..out.len() / ch {
-                let x = |i: usize| if i < ch { out[f * ch + i] as i32 } else { 0 };
-                let (mid, (bl, br)) = if ch == 4 { (0, (x(2), x(3))) } else { (x(2), if ch == 5 { (x(3), x(4)) } else { (x(4), x(5)) }) };
-                let (l, r) = (x(0) + (mid + bl) * 7 / 10, x(1) + (mid + br) * 7 / 10);
-                out[f * 2] = (l * 6 / 10).clamp(-32768, 32767) as i16;
-                out[f * 2 + 1] = (r * 6 / 10).clamp(-32768, 32767) as i16;
-            }
+            for f in 0..out.len() / ch { let v = two(ch, |i| out[f * ch + i] as i32); out[f * 2..f * 2 + 2].copy_from_slice(&v); }
             out.truncate(out.len() / ch * 2);
         }
         true
@@ -73,7 +66,7 @@ impl Packets {
             "audio/vorbis" => Kind::Vorbis(vorbis::Vorbis::new(a, b)?),
             "audio/opus" => Kind::Opus(Box::new(if a.is_empty() { opus::Opus::plain(ch as usize) } else { opus::Opus::new(a)? })),
             "audio/flac" => Kind::Flac(flac::Flac::new(a)?),
-            "audio/mp4a-latm" => Kind::Aac(if a.is_empty() { None } else { Some(super::media::Aac::new(a)?) }),
+            "audio/mp4a-latm" => Kind::Aac(if a.is_empty() { None } else { Some(super::media::Aac::with(a, 8)?) }),
             _ => return None,
         };
         Some(Packets { d, out: vec![], rate, ch })
@@ -100,7 +93,7 @@ impl Packets {
                     let mut n = p.len();
                     if p[0] == 0xff && p[1] & 0xf6 == 0xf0 && p.len() > 9 {
                         n = ((p[3] as usize & 3) << 11 | (p[4] as usize) << 3 | p[5] as usize >> 5).clamp(7, p.len());
-                        if d.is_none() { let (o, i, c) = ((p[2] >> 6) + 1, p[2] >> 2 & 15, (p[2] & 1) << 2 | p[3] >> 6); *d = super::media::Aac::new(&[o << 3 | i >> 1, i << 7 | c << 3]); }
+                        if d.is_none() { *d = super::media::Aac::adts(p).and_then(|c| super::media::Aac::with(&c, 8)); }
                         let head = if p[1] & 1 == 0 { 9 } else { 7 };
                         if let Some(d) = d { aac(d, &p[head.min(n)..n], &mut self.out); }
                     } else if let Some(d) = d { aac(d, p, &mut self.out); }
@@ -112,7 +105,7 @@ impl Packets {
     }
     fn reset(&mut self) { self.out.clear(); match &mut self.d { Kind::Raw | Kind::Flac(_) => {} Kind::Opus(o) => o.reset(), Kind::Mp3(m) => { if let Some(m) = m { m.reset(); } } Kind::Vorbis(v) => v.reset(), Kind::Aac(d) => { if let Some(d) = d { d.reset(); } } } }
 }
-fn aac(d: &mut super::media::Aac, p: &[u8], out: &mut Vec<i16>) { let n = out.len(); out.resize(n + 4096, 0); let k = d.decode(p, &mut out[n..]); out.truncate(n + k); }
+fn aac(d: &mut super::media::Aac, p: &[u8], out: &mut Vec<i16>) { let n = out.len(); out.resize(n + 2048 * 8, 0); let k = d.decode(p, &mut out[n..]); out.truncate(n + k); }
 fn packets(h: i64) -> &'static mut Packets { unsafe { &mut *(h as usize as *mut Packets) } }
 fn tune(h: i64) -> &'static mut Tune { unsafe { &mut *(h as usize as *mut Tune) } }
 
@@ -157,7 +150,7 @@ pub fn register(n: &mut Nats) {
     n.class("Ltinydroid/Tune;");
     n.n("open", |vm, a| { let fd = fd_int(vm, a.r(0)); Ok(Tune::open(vm, fd, a.j(1) as u64, a.j(3) as u64).map_or(0, crate::handle)) });
     n.n("close", |vm, a| { let t = *unsafe { Box::from_raw(a.j(0) as usize as *mut Tune) }; t.close(vm); Ok(0) });
-    n.n("info", |vm, a| { let i = tune(a.j(0)).info(); Ok(vm.arr_longs(&[i.rate as i64, i.ch as i64, i.frames as i64, i.bits as i64]) as u64) });
+    n.n("info", |vm, a| { let t = tune(a.j(0)); let (i, n) = (t.info(), t.d.named()); Ok(vm.arr_longs(&[i.rate as i64, i.ch as i64, i.frames as i64, i.bits as i64, n.0 as i64, n.1 as i64]) as u64) });
     n.n("mime", |vm, a| { let m = tune(a.j(0)).info().mime; Ok(vm.str_new(m) as u64) });
     n.n("place", |_, a| Ok(tune(a.j(0)).d.place()));
     n.n("seek", |vm, a| Ok(tune(a.j(0)).seek(vm, a.j(2).max(0) as u64)));
@@ -208,6 +201,7 @@ pub fn register(n: &mut Nats) {
     n.n("take", |_, a| { let p = packets(a.j(0)); unsafe { std::ptr::copy_nonoverlapping(p.out.as_ptr() as *const u8, a.j(2) as usize as *mut u8, p.out.len() * 2); } Ok(0) });
     n.n("rate", |_, a| Ok(packets(a.j(0)).rate as u64));
     n.n("channels", |_, a| Ok(packets(a.j(0)).ch as u64));
+    n.n("settle", |_, a| { if let Kind::Aac(Some(d)) = &mut packets(a.j(0)).d { d.pin(); (packets(a.j(0)).rate, packets(a.j(0)).ch) = (d.rate, d.ch); } Ok(0) });
     n.n("restart", |_, a| { packets(a.j(0)).reset(); Ok(0) });
     n.n("stop", |_, a| { unsafe { drop(Box::from_raw(a.j(0) as usize as *mut Packets)) } Ok(0) });
 

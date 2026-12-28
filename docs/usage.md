@@ -253,7 +253,7 @@ To measure yourself, build Tinydroid and run `python3 tests/memori.py`, or `tool
 - No camera, location, sensors, Bluetooth or telephone.
 - The microphone is that of the browser which shows the page of `--serve`; without such a page there is none. Recordings are AAC-LC: an app that asks for AMR in an MP4 or 3GP file gets AAC, and AMR files or Opus do not work.
 - Video: H.264, H.265 and VP9 with 8 bits. AV1 and others only if the app brings a decoder.
-- Sound: AAC, MP3, Ogg Vorbis, Opus, FLAC and WAV. HE-AAC plays without its high frequencies.
+- Sound: AAC (LC, and HE-AAC in both versions), MP3, Ogg Vorbis, Opus, FLAC and WAV. Not AAC Main, LTP, LD, ELD and xHE-AAC.
 - Without a graphics card OpenGL ES 1.1 to 3.0 is drawn by the processor. That is fine for 2D games and too slow for heavy 3D games.
 - Chinese, Japanese, Arabic, Hindi and other scripts are drawn with the fonts of the computer. Where it has none for a script, boxes stand in for the letters.
 - No debugger.

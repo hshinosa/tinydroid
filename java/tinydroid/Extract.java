@@ -98,7 +98,7 @@ final class Extract {
             byte[][] c = Tune.setup(t);
             packets = c != null;
             rate = (int) i[0];
-            format.put(MediaFormat.KEY_MIME, packets ? Tune.mime(t) : MediaFormat.MIMETYPE_AUDIO_RAW); format.put(MediaFormat.KEY_SAMPLE_RATE, rate); format.put(MediaFormat.KEY_CHANNEL_COUNT, (int) i[1]); format.put(MediaFormat.KEY_DURATION, i[2] * 1000000 / rate); format.put(MediaFormat.KEY_MAX_INPUT_SIZE, 65536);
+            format.put(MediaFormat.KEY_MIME, packets ? Tune.mime(t) : MediaFormat.MIMETYPE_AUDIO_RAW); format.put(MediaFormat.KEY_SAMPLE_RATE, packets ? (int) i[4] : rate); format.put(MediaFormat.KEY_CHANNEL_COUNT, (int) (packets ? i[5] : i[1])); format.put(MediaFormat.KEY_DURATION, i[2] * 1000000 / rate); format.put(MediaFormat.KEY_MAX_INPUT_SIZE, 65536);
             if (packets) for (int k = 0; k < c.length; k++) format.put("csd-" + k, ByteBuffer.wrap(c[k])); else format.put(MediaFormat.KEY_PCM_ENCODING, 2);
             next();
         }
