@@ -131,7 +131,9 @@ def tables():
     head = be('IIIIHHQQhhhhHHhhh', 0x10000, 0x10000, 0, 0x5f0f3cf5, 3, 800, 0, 0, 0, 0, 801, 800, 0, 8, 2, 1, 0)
     hhea = lambda a, d: be('IhhhHhhhhhhhhhhhH', 0x10000, a, d, 0, 800, 0, 0, 801, 1, 0, 0, 0, 0, 0, 0, 0, len(GLYPHS))
     t = {b'cmap': be('HHHHI', 0, 1, 3, 10, 12) + f12, b'glyf': glyf, b'head': head, b'hhea': hhea(800, -250), b'hmtx': b''.join(be('Hh', w, 1) for w in wide), b'loca': b''.join(be('I', o) for o in loca), b'maxp': be('IH', 0x10000, len(GLYPHS)) + be('13H', 4, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0), b'morx': morx(), b'sbix': sbix()}
-    return [t, {**t, b'hhea': hhea(773, -169)}]
+    # (the first of a collection need not be the ordinary one)
+    os2 = lambda w: be('HhHH', 4, 800, w, 5) + bytes(54) + be('H', 64) + bytes(32)
+    return [{**t, b'OS/2': os2(900)}, {**t, b'hhea': hhea(773, -169), b'OS/2': os2(400)}]
 
 def file():
     fonts = tables(); at = 12 + 4 * len(fonts); heads = []

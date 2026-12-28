@@ -34,7 +34,8 @@ fn font(vm: &mut Vm, d: &'static [u8], ttc: usize, path: &str, w: Option<u16>, i
     let mut f = Font::open(d, ttc, path, vm.ext.fw.font_id)?;
     if let Some(w) = w { f.weight = w; }
     if let Some(i) = it { f.italic = i; }
-    if path == "emoji" && !f.emoji() { return None; }
+    // (the second is what Android calls it: the storage has the one of this computer under that name)
+    if matches!(path, "emoji" | "/system/fonts/NotoColorEmoji.ttf") && !f.emoji() { return None; }
     let f = Rc::new(f);
     vm.ext.fw.fonts.push((key, f.clone()));
     Some(f)

@@ -244,6 +244,7 @@ mod tests {
         assert_eq!((a.d.as_ptr(), a.flip, b.flip), (b.d.as_ptr(), false, true));
         assert_eq!(f.color(60, 40., 0).unwrap().d.as_ptr(), f.color(61, 40., 0).unwrap().d.as_ptr());
         assert_eq!((f.color(51, 40., 0).unwrap().ppem, f.color(51, 40., 1).unwrap().ppem), (40., 96.));
+        assert_eq!((regular(FILE), regular(&FILE[..50]), regular(&[])), (1, 0, 0));
         assert!(f.outline(51).p.is_empty() && !f.outline(3).p.is_empty());
         // as the font of the system it takes as much room as the one of Android
         assert_eq!(f.advance(51), 1.);

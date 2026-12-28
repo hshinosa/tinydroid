@@ -58,6 +58,7 @@ The [rule about automation](usage.md#what-tinydroid-does-not-do-and-why) holds f
 | `tests/avc.sh`, `tests/hevc.sh`, `tests/vp9.sh`, `tests/av1.sh` | H.264, H.265, VP9 and AV1 streams with many settings, bit for bit against ffmpeg |
 | `tests/aac.sh` | AAC and HE-AAC against ffmpeg and against what the makers of the files say, in dB; the files are fetched and kept outside of the source code |
 | `tests/avcenc.sh` | what the encoder for H.264 writes: ffmpeg and our decoder have to show exactly the picture that it has in mind, the bit rate has to be right, and the quality near that of x264 with its quickest settings |
+| `tests/letters.sh` | emoji of all kinds and a word in each script on one page, with the fonts of this computer: a picture, and what is missing. Then the emoji with a font that has the tables of Apple's (`tests/emoji.py` makes it) |
 | `python3 tests/lang.py` | the texts that people see: each has its translation, none is left over, and both have the same places for names and numbers; `-v` lists what is missing |
 | `cargo test --profile quick -p tinydroid-core jit` | the ARM64 translator against the interpreter |
 | `cargo test --profile quick -p tinydroid-core -p tinydroid` | unit tests; with `TINYDROID_SYS=$PWD/image` also those that need fonts and ICU data from the image |
