@@ -129,7 +129,7 @@ public abstract class Notes extends INotificationManager.Stub {
         }
         if (!all.isEmpty()) Sys.host("notes " + all.size());
         if (!desk()) return;
-        Senses.on("desk", v -> sync());
+        Senses.on("desk", v -> { if (v.equals("yes")) { sync(); return; } state = v; if (said != null) said.run(); });
         // what somebody has done on the desktop may be what this process was started for: it was said before anybody listened
         String was = Senses.last("note");
         if (was != null) h.post(() -> told(was));
@@ -396,6 +396,9 @@ public abstract class Notes extends INotificationManager.Stub {
     }
     /** Somebody shows the device from now on, or another process has it: what the desktop has and we have not goes there. */
     private static void sync() { StringBuilder s = new StringBuilder("note all"); if (Setelan.desktop()) synchronized (all) { for (String k : all.keySet()) s.append(' ').append(k); } Senses.ask(s.toString()); }
+    /** How the desktop takes them: "ok", "ask" (nobody was asked yet), "no", "sign", "never" (note.rs); and who wants to know when that changes */
+    static String state = "ask";
+    static Runnable said;
     /** The switch in the settings has another place now. */
     static void desktop() { if (desk()) sync(); }
     /** What somebody has done there: "tap <name>", "drop <name>", "do <name> <button> <text>" */

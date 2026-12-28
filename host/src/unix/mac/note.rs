@@ -3,7 +3,7 @@
 use super::objc::*;
 use super::window::{front, js, seen, tell};
 use std::ffi::CStr;
-use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::Relaxed};
 use std::sync::Mutex;
 use tinydroid_core::tr;
 
@@ -16,6 +16,44 @@ fn wanted(k: &str) -> usize { WANTED.lock().unwrap().iter().find(|x| x.0 == k).m
 /// What macOS says about something that went wrong
 unsafe fn why(e: Id) -> String { format!("{} {}, {}", string(send!(e, c"domain")), send!(e, c"code"; isize), string(send!(e, c"localizedDescription"))) }
 
+/// macOS takes them from this program for no reason that its user could change in the settings
+static SHUT: AtomicBool = AtomicBool::new(false);
+/// What the signature of this program says it is, and whether it holds for what runs here. macOS (usernotificationsd) only listens to a program whose signature has the name of its bundle, whoever has signed it.
+/// One that nobody has signed, or that only has what a linker writes, is refused with the same words as one that its user does not want.
+unsafe fn signed() -> (String, i32) {
+    const S: &CStr = c"/System/Library/Frameworks/Security.framework/Security";
+    let (me, about, check) = (far(S, c"SecCodeCopySelf"), far(S, c"SecCodeCopySigningInformation"), far(S, c"SecCodeCheckValidity"));
+    if me == 0 || about == 0 || check == 0 { return (String::new(), -1); }
+    let (mut c, mut d) = (NIL, NIL);
+    let r = std::mem::transmute::<usize, unsafe extern "C" fn(u32, *mut Id) -> i32>(me)(0, &mut c);
+    if r != 0 || c.is_null() { return (String::new(), r); }
+    std::mem::transmute::<usize, unsafe extern "C" fn(Id, u32, *mut Id) -> i32>(about)(c, 0, &mut d);
+    let n = if d.is_null() { String::new() } else { word(d, "identifier") };
+    let r = std::mem::transmute::<usize, unsafe extern "C" fn(Id, u32, Id) -> i32>(check)(c, 0, NIL);
+    send!(d, c"release"; ()); send!(c, c"release"; ());
+    (n, r)
+}
+unsafe fn name() -> String { string(send!(send!(class(c"NSBundle"), c"mainBundle"), c"bundleIdentifier")) }
+/// How things stand, on the main thread and without asking anybody: "ok", "ask" (nobody was asked yet), "no" (whoever uses this Mac does not want them), "sign" (the signature is not one for macOS), "never" (macOS
+/// refuses them and does not say why; then the settings of macOS do not know this program either)
+fn state(f: impl FnOnce(&'static str) + Send + 'static) {
+    unsafe {
+        send!(center(), c"getNotificationSettingsWithCompletionHandler:", once(move |s, _| {
+            let n = send!(s, c"authorizationStatus"; isize);
+            let r = match n { 1 => "no", 0 if signed().0 != name() => "sign", 0 if SHUT.load(Relaxed) => "never", 0 => "ask", _ => "ok" };
+            soon(move || f(r));
+        }) => Id; ());
+    }
+}
+/// What is left when macOS refuses them: how many there are, on the icon in the Dock, which jumps once for a new one. That needs no permission.
+unsafe fn dock(jump: bool) {
+    let n = if SHUT.load(Relaxed) { WANTED.lock().unwrap().len() } else { 0 };
+    let a = send!(class(c"NSApplication"), c"sharedApplication");
+    send!(send!(a, c"dockTile"), c"setBadgeLabel:", if n > 0 { text(&n.to_string()) } else { NIL } => Id; ());
+    // NSInformationalRequest
+    if jump && n > 0 { send!(a, c"requestUserAttention:", 10 => usize; isize); }
+}
+
 /// When the program starts: nobody is asked anything yet, but one of them may be what somebody has started it with.
 pub unsafe fn begin() {
     // (a program without a bundle has no notifications, and macOS ends it when it asks for them)
@@ -27,7 +65,7 @@ pub unsafe fn begin() {
     send!(c, c"setDelegate:", me => Id; ());
     CENTER.store(c as usize, Relaxed);
 }
-/// "post <JSON>", "gone <name>", "all <name> <name> ..", and "look", for whoever wants to know what macOS thinks of it (docs/building.md)
+/// "post <JSON>", "gone <name>", "all <name> <name> ..", "state" for the settings of the device, and "look", for whoever wants to know what macOS thinks of it (docs/building.md)
 pub fn ask(l: &str) {
     if center().is_null() { return; }
     let (k, v) = l.split_once(' ').unwrap_or((l, ""));
@@ -35,19 +73,25 @@ pub fn ask(l: &str) {
         "post" => post(v.into()),
         "gone" => unsafe { away(&[v.into()]) },
         // what is there from the last time may be over by now
-        "all" => { let l: Vec<String> = v.split(' ').map(String::from).collect(); there(move |mut n| { n.retain(|n| !l.contains(n)); if !n.is_empty() { unsafe { away(&n) } } }); }
+        "all" => { let l: Vec<String> = v.split(' ').map(String::from).collect(); WANTED.lock().unwrap().retain(|x| l.contains(&x.0)); unsafe { dock(false) } there(move |mut n| { n.retain(|n| !l.contains(n)); if !n.is_empty() { unsafe { away(&n) } } }); }
+        "state" => state(|r| tell(&format!("sense desk {r}"))),
         "look" => unsafe {
             send!(center(), c"getNotificationSettingsWithCompletionHandler:", once(|s, _| {
+                if s.is_null() { eprintln!("notifications: macOS says nothing about what holds for this program"); }
                 let f = |n: &'static CStr| { let f: unsafe extern "C" fn(Id, Id) -> isize = std::mem::transmute(calls().send); f(s, sel(n)) };
                 eprintln!("notifications: permission {} (0 nobody was asked, 1 no, 2 yes), banners {}, list {}, sound {} (1 no, 2 yes)", f(c"authorizationStatus"), f(c"alertSetting"), f(c"notificationCenterSetting"), f(c"soundSetting"));
             }) => Id; ());
+            about();
             there(|n| eprintln!("notifications: macOS shows {}: {}", n.len(), n.join(" ")));
         },
         _ => {}
     }
 }
+/// For the log: who macOS thinks this is, and where it is
+unsafe fn about() { let (n, r) = signed(); eprintln!("notifications: signed as \"{n}\" for {}, valid: {r} (0 yes), in {}", name(), super::window::bundle().unwrap_or_default().display()); }
 unsafe fn away(l: &[String]) {
     WANTED.lock().unwrap().retain(|x| !l.contains(&x.0));
+    dock(false);
     let a = array(&l.iter().map(|n| text(n)).collect::<Vec<_>>());
     send!(center(), c"removePendingNotificationRequestsWithIdentifiers:", a => Id; ());
     send!(center(), c"removeDeliveredNotificationsWithIdentifiers:", a => Id; ());
@@ -84,7 +128,15 @@ fn post(l: String) {
             let ok = ok as usize as u8 != 0;
             static LAST: AtomicUsize = AtomicUsize::new(9);
             if !e.is_null() { eprintln!("notifications: not allowed: {}", why(e)); LAST.store(0, Relaxed); } else if LAST.swap(ok as usize, Relaxed) != ok as usize { eprintln!("notifications: {}", if ok { "allowed" } else { "the user of this Mac does not want them" }); }
-            soon(move || if ok { put(&l, me) } else { js("tiny.unheard()") });
+            if ok { SHUT.store(false, Relaxed); return soon(move || { dock(false); put(&l, me) }); }
+            // (the same error for all reasons: the settings say whether it was the user)
+            SHUT.store(true, Relaxed);
+            state(move |r| {
+                static SAID: AtomicBool = AtomicBool::new(false);
+                if r == "no" || r == "ok" { SHUT.store(false, Relaxed); } else if !SAID.swap(true, Relaxed) { about(); }
+                js(&format!("tiny.unheard('{r}')")); tell(&format!("sense desk {r}"));
+                dock(send!(get(parsed(&l), "level"), c"intValue"; i32) == 2);
+            });
         }) => Id; ());
     }
 }

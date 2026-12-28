@@ -97,7 +97,9 @@ A banner "Tinydroid" with a red picture and the buttons Read and Reply comes at 
     notifications: permission 2 (0 nobody was asked, 1 no, 2 yes), banners 2, list 2, sound 2 (1 no, 2 yes)
     notifications: macOS shows 0: 
 
-On macOS 11 the second "is there" is missing. `not allowed: UNErrorDomain 1` means that macOS does not let this program have any: somebody has said no before, or the signature does not fit, or macOS does not know the app in this place. Then `codesign -v Tinydroid.app`, and System Settings, Notifications, Tinydroid.
+Before each "macOS shows" there is also a line with what the program is signed as: `signed as "id.tinydroid.Tinydroid" for id.tinydroid.Tinydroid, valid: 0 (0 yes)`. On macOS 11 the second "is there" is missing.
+
+`not allowed: UNErrorDomain 1` is what macOS says for every reason. The number behind "permission" tells them apart: 1 is somebody who has said no, which System Settings, Notifications, can change. With 0 macOS has asked nobody. Then the signature has another name than the bundle or there is none (an ad hoc one does, if it is for the whole of Tinydroid.app and not only what a linker has written), or macOS has no Notification Center at all: the computers of GitHub have it turned off. `tests/macnote.sh Tinydroid.app` shows which of them it is.
 
 It has run on Intel Macs with macOS 15.7 and 26, its window only on the first. `tests/macos.sh` has these tests; it wants a folder with what the workflow `macos.yml` builds. If it does not get to the home screen, please send what it prints, and what `--no-jit` changes. What it lacks compared with Linux: unused memory is not packed, web pages of apps that come back from your browser by a name of their own. What is different is in `host/src/unix/mac/` and in `mod macos` of `host/src/unix/code.rs`.
 
