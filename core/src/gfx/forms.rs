@@ -184,14 +184,15 @@ impl Plan {
     fn of(&self, t: &Tag) -> Vec<Look> { let b = self.bit(t); if b == 0 { return vec![]; } self.stages.iter().flat_map(|s| s.looks.iter()).filter(|l| l.mask & b != 0).copied().collect() }
 }
 
+fn plan(f: &Font, s: &Script, lang: u8, back: bool, user: &Option<Rc<Vec<(Tag, u32)>>>) -> Rc<Plan> {
+    let mut p = f.plans.borrow_mut();
+    match p.iter().find(|p| p.key.0 == *s && p.key.1 == lang && p.key.2 == back && p.key.3 == *user) { Some(x) => x.clone(), None => { let x = Rc::new(Plan::new(f, s, lang, back, user.clone())); if p.len() > 15 { p.remove(0); } p.push(x.clone()); x } }
+}
 /// The text as letters of one script and one font. `c`: characters with their numbers; `back`: it runs from right to left; `near`: the letters before and behind it, which may join it (0: none).
 /// The glyphs come as they are seen, from left to right.
 pub fn shape(f: &Font, c: &[(u32, u32)], s: &Script, lang: u8, back: bool, user: &Option<Rc<Vec<(Tag, u32)>>>, near: (u32, u32)) -> Vec<Shaped> {
     if c.is_empty() { return vec![]; }
-    let plan = {
-        let mut p = f.plans.borrow_mut();
-        match p.iter().find(|p| p.key.0 == *s && p.key.1 == lang && p.key.2 == back && p.key.3 == *user) { Some(x) => x.clone(), None => { let x = Rc::new(Plan::new(f, s, lang, back, user.clone())); if p.len() > 15 { p.remove(0); } p.push(x.clone()); x } }
-    };
+    let plan = plan(f, s, lang, back, user);
     let mut v: Vec<Glyph> = c.iter().map(|(c, cl)| glyph(*c, *cl)).collect();
     clusters(&mut v);
     // a script's features work in its own direction. Numbers have the other one.
@@ -217,15 +218,21 @@ pub fn shape(f: &Font, c: &[(u32, u32)], s: &Script, lang: u8, back: bool, user:
         match st.then { Then::Nothing => {} Then::Clear => for g in &mut w.v { g.syl = 0; }, t => after(&plan, &mut w, t) }
     }
     if f.morx != 0 { super::apple::run(f, &mut w.v, back_now); }
-    // widths, and then positions
-    w.p = w.v.iter().map(|g| { let a = (f.advance(g.g) * f.upem).round() as i32; Place { adv: a, base: a, ..Default::default() } }).collect();
+    set(f, &plan, w)
+}
+/// Glyphs of a font of Apple's that are settled already, but not where they stand
+pub fn settled(f: &Font, mut v: Vec<Glyph>) -> Vec<Shaped> { for g in &mut v { g.mask = ALL; } let p = plan(f, b"Zyyy", 0, false, &None); let mut w = Work::new(f, p.t, v, false); w.classify(); set(f, &p, w) }
+/// Widths, and then positions
+fn set(f: &Font, plan: &Plan, mut w: Work) -> Vec<Shaped> {
+    let back_now = w.back;
+    w.p = w.v.iter().map(|g| { let a = (f.width(g.g) * f.upem).round() as i32; Place { adv: a, base: a, ..Default::default() } }).collect();
     let early = matches!(plan.kind, Kind::Burmese | Kind::All);
     let late = matches!(plan.kind, Kind::Plain | Kind::Arabic | Kind::Hebrew | Kind::Thai);
     let shift = plan.place.is_empty() && !back_now && f.morx == 0;
     let flat = |w: &mut Work| for i in 0..w.v.len() { if w.v[i].is(MARK) { let q = &mut w.p[i]; if shift { q.x -= q.adv; } q.adv = 0; q.base = 0; } };
     if early { flat(&mut w); }
     for l in &plan.place { w.run(*l, true); }
-    if plan.place.is_empty() && matches!(plan.kind, Kind::Plain | Kind::Arabic | Kind::Hebrew) { kern(f, &plan, &mut w); }
+    if plan.place.is_empty() && matches!(plan.kind, Kind::Plain | Kind::Arabic | Kind::Hebrew) { kern(f, plan, &mut w); }
     if late { flat(&mut w); }
     for (g, q) in w.v.iter().zip(&mut w.p) { if g.unseen() { (q.adv, q.base, q.x, q.y) = (0, 0, 0, 0); } }
     w.settle();
