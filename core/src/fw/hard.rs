@@ -15,8 +15,10 @@ const RGBX: i32 = 2;
 const RGB: i32 = 3;
 const RGB565: i32 = 4;
 const BLOB: i32 = 0x21;
-const PRIVATE: i32 = 0x22;
+pub const PRIVATE: i32 = 0x22;
 pub const YUV: i32 = 0x23;
+/// Only of ImageFormat: the bytes of a file, as many as there are
+const JPEG: i32 = 0x100;
 
 /// Native code holds one by its address and counts who does (`acquire` and `release` of AHardwareBuffer are those of Rc).
 pub struct Hard { pub b: Rc<Bmp>, pub fmt: i32, pub usage: u64, copy: RefCell<Vec<u8>> }
@@ -57,7 +59,7 @@ fn java(vm: &mut Vm, h: Rc<Hard>) -> NRes { let c = vm.boot("Landroid/hardware/H
 
 /// What waits for an ImageReader, or for an encoder. `out`: how many the app has; `weak`: the reader for its events; `waits`: the thread of the encoder if it has nothing to do; `seen`: when
 /// one of them was here last
-pub struct Line { fmt: i32, max: u32, usage: u64, out: u32, q: VecDeque<(Rc<Bmp>, i64)>, pub weak: u32, pub waits: u32, /* the encoder has to look at something else */ stir: bool, seen: u64 }
+pub struct Line { pub fmt: i32, max: u32, usage: u64, out: u32, q: VecDeque<(Rc<Bmp>, i64)>, pub weak: u32, pub waits: u32, /* the encoder has to look at something else */ stir: bool, seen: u64 }
 impl Line {
     pub fn to_encoder(now: u64) -> Line { Line { fmt: PRIVATE, max: 2, usage: 0, out: 0, q: VecDeque::new(), weak: 0, waits: 0, stir: false, seen: now } }
     pub fn next(&mut self, now: u64) -> Option<(Rc<Bmp>, i64)> { self.seen = now; self.waits = 0; self.q.pop_front() }
@@ -81,8 +83,17 @@ fn img(vm: &Vm, o: Ref) -> Result<&'static mut Img, Trap> { let h = vm.get_field
 fn reader(vm: &Vm, o: Ref) -> Option<&'static SurfRc> { let h = vm.get_field(o, "mNativeContext"); if h == 0 { None } else { Some(unsafe { &*(h as usize as *const SurfRc) }) } }
 /// Where the parts of a picture are: address, bytes, from line to line, from pixel to pixel
 fn planes(i: &mut Img) -> Vec<(u64, usize, usize, usize)> {
+    if i.fmt == JPEG { let p = i.b.px.borrow(); return vec![(p.as_ptr() as u64, p.len(), 0, 0)]; }
     if let (Some(f), YUV) = (&i.b.yuv, i.fmt) {
-        let [l, t, _, h] = f.crop;
+        let [l, t, w, h] = f.crop;
+        // from a camera: V and U in turns, as nearly all phones have it, so that apps that copy these planes as NV21 get their colours
+        if f.vu {
+            let ((u, st), (v, _), n) = (f.plane(1), f.plane(2), w + 1 & !1);
+            let rows = h.div_ceil(2);
+            if i.copy.is_empty() { i.copy.reserve(n * rows); for y in 0..rows { let k = (t / 2 + y) * st + l / 2; for (v, u) in f.px[v + k..][..n / 2].iter().zip(&f.px[u + k..][..n / 2]) { i.copy.extend([*v, *u]); } } }
+            let (p, c) = (f.px.as_ptr() as u64 + (t * f.w + l) as u64, i.copy.as_ptr() as u64);
+            return vec![(p, f.w * (h - 1) + w, f.w, 1), (c + 1, n * rows - 1, n, 2), (c, n * rows - 1, n, 2)];
+        }
         return (0..3).map(|k| {
             let s = (k > 0) as usize;
             let (at, st) = f.plane(k);
@@ -129,6 +140,7 @@ pub fn register(n: &mut Nats) {
         if l.out >= l.max { return Ok(2); }
         let Some((b, at)) = l.q.pop_front() else { return Ok(1) };
         if l.fmt == YUV && b.yuv.is_none() { let m = format!("The producer output buffer format 0x{:x} doesn't match the ImageReader's configured buffer format 0x23.", if b.fmt == Fmt::Rgb565 { RGB565 } else { RGBA }); return Err(Trap::New("Ljava/lang/UnsupportedOperationException;", m)); }
+        if l.fmt == JPEG && b.fmt != Fmt::A8 { return Err(Trap::New("Ljava/lang/UnsupportedOperationException;", "The producer output buffer format 0x1 doesn't match the ImageReader's configured buffer format 0x100.".into())); }
         l.out += 1;
         let h = crate::handle(Img { b, fmt: l.fmt, usage: l.usage, copy: vec![] });
         for (k, v) in [("mNativeBuffer", h), ("mTimestamp", at as u64), ("mTransform", 0), ("mScalingMode", 0)] { vm.set_field(a.r(1), k, v); }

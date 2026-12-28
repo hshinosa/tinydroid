@@ -9,6 +9,8 @@ fn ask(p: &str, a: &[&str]) -> Option<String> { let o = std::process::Command::n
 fn known() { if let Some(d) = folder() { ask("update-desktop-database", &[&d]); } }
 /// Be the one for these names, all but those that somebody has already. Returns which.
 pub fn claim(names: &[String], start: &[String]) -> Vec<String> {
+    // (macOS only knows such names of programs that are installed as a folder with a list of them)
+    if cfg!(target_os = "macos") { return vec![]; }
     let Some(d) = folder() else { return vec![] };
     let l: Vec<String> = names.iter().filter(|n| ask("xdg-mime", &["query", "default", &format!("x-scheme-handler/{n}")]).map_or(true, |x| x.is_empty() || x == NAME)).cloned().collect();
     if l.is_empty() { return l; }

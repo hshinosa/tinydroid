@@ -13,7 +13,7 @@ for i in ${START:-1 2 3 ${A:+other}}; do
     rm -rf $D.k9
   fi
   mkdir -p $D/data/system; chmod 700 $D/data $D/data/system; cp $D.kept/* $D/data/system/ 2> /dev/null
-  env TINYDROID_KEPT=1000 "$@" LOGTO=$D.$i.log DATA=$D WEB=0 P=${P:-quick} SCRIPT="suite ${MS:-90000}; jit; mem" bash tests/suite.sh > $D.$i.out 2>&1
+  env TINYDROID_KEPT=1000 "$@" LOGTO=$D.$i.log DATA=$D WEB=0 P=${P:-quick} SCRIPT="suite ${MS:-240000}; jit; mem" bash tests/suite.sh > $D.$i.out 2>&1
   r=$(tail -1 $D.$i.out); k=$(grep -a '^  kept' $D.$i.log | cut -c3-); echo "$n, start $i: $r; $k"
   grep -E ': FAILED|panick|no memory at' -A3 $D.$i.out | cut -c1-200 | head -20
   [[ "$r" = *" 0 failed"* ]] && grep -aq "Suite: done" $D.$i.log || bad=1

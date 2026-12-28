@@ -209,8 +209,6 @@ class Kodek {
             // half as many pictures a second as they are shown: it is over in half of the time
             File f = new File(s.getFilesDir(), "cepat.mp4"); MediaRecorder r = new MediaRecorder(); r.setVideoSource(MediaRecorder.VideoSource.SURFACE); r.setOutputFormat(MediaRecorder.OutputFormat.MPEG_4); r.setOutputFile(f); r.setVideoFrameRate(20); r.setCaptureRate(10); r.setVideoSize(W, H); r.setVideoEncoder(MediaRecorder.VideoEncoder.DEFAULT); r.prepare(); Surface p = r.getSurface(); r.start(); for (int n = 0; n < 16; n++) { draw(p, n); Thread.sleep(50); } r.stop(); r.release();
             MediaExtractor e = new MediaExtractor(); e.setDataSource(f.getPath()); e.selectTrack(0); int n = 0; long last = 0; do { n++; last = e.getSampleTime(); } while (e.advance()); e.release(); f.delete(); if (n < 5 || n > 9 || last < 250000 || last > 600000) throw new AssertionError(n + " pictures until " + last);
-            // without a camera there is nothing to record
-            MediaRecorder o = new MediaRecorder(); o.setVideoSource(MediaRecorder.VideoSource.CAMERA); o.setOutputFormat(MediaRecorder.OutputFormat.MPEG_4); o.setOutputFile(new File(s.getFilesDir(), "x")); o.setVideoEncoder(MediaRecorder.VideoEncoder.H264); fails(IOException.class, () -> o.prepare()); o.release();
         });
     }
     /** What MediaPlayer shows of it */

@@ -19,8 +19,10 @@ class Rekam {
     static byte[] bytes(short[] v, int n) { ByteBuffer b = ByteBuffer.allocate(n * 2).order(ByteOrder.LITTLE_ENDIAN); b.asShortBuffer().put(v, 0, n); return b.array(); }
     static int most(short[] v) { int m = 0; for (short x : v) m = Math.max(m, Math.abs(x)); return m; }
     /** All samples of the first track, and how long the file says that it is */
-    static byte[] decode(File f, int[] about) throws Exception {
-        MediaExtractor e = new MediaExtractor(); e.setDataSource(f.getPath()); eq(e.getTrackCount(), 1); MediaFormat m = e.getTrackFormat(0); e.selectTrack(0);
+    static byte[] decode(File f, int[] about) throws Exception { return decode(f, 1, about); }
+    /** That of the sound, if there are pictures as well */
+    static byte[] decode(File f, int tracks, int[] about) throws Exception {
+        MediaExtractor e = new MediaExtractor(); e.setDataSource(f.getPath()); eq(e.getTrackCount(), tracks); int t = 0; while (!e.getTrackFormat(t).getString(MediaFormat.KEY_MIME).startsWith("audio/")) t++; MediaFormat m = e.getTrackFormat(t); e.selectTrack(t);
         MediaCodec c = MediaCodec.createDecoderByType(m.getString(MediaFormat.KEY_MIME)); c.configure(m, null, null, 0); c.start(); ByteArrayOutputStream o = new ByteArrayOutputStream(); MediaCodec.BufferInfo b = new MediaCodec.BufferInfo(); boolean in = true; long last = 0;
         for (long end = System.nanoTime() + 5_000_000_000L; System.nanoTime() < end; ) {
             if (in) { int i = c.dequeueInputBuffer(10000); if (i >= 0) { int n = e.readSampleData(c.getInputBuffer(i), 0); if (n >= 0) { eq(e.getSampleTime() >= last, true); last = e.getSampleTime(); c.queueInputBuffer(i, 0, n, last, 0); e.advance(); } else { c.queueInputBuffer(i, 0, 0, 0, MediaCodec.BUFFER_FLAG_END_OF_STREAM); in = false; } } }

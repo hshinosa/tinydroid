@@ -2,6 +2,7 @@
 
 - [Windows](#windows)
 - [Linux](#linux)
+- [macOS](#macos)
 - [Browser](#browser)
 - [Installing apps](#installing-apps)
 - [Developing with adb](#developing-with-adb)
@@ -46,9 +47,44 @@ Files that you drop on the page go to the Download folder of the device, APKs ar
 
 Apps have no network unless you say `--net`.
 
+## macOS
+
+There is no tried program for macOS itself yet ([an untried one](building.md#macos) can be built). `tools/mac.sh` sets up a small Linux machine, builds Tinydroid in there, and opens its screen in the browser of the Mac. In the folder with the source code, in Terminal:
+
+    tools/mac.sh                 # the first time it sets everything up, later it only starts it
+    tools/mac.sh stop            # ends it, and gives the memory of the machine back
+    tools/mac.sh update          # after git pull; apps and data stay
+
+It needs macOS 13 or newer, an Intel processor or Apple silicon, 8 GB of RAM and 10 GB on the disk. An administrator is not needed. Before it fetches anything it says what, and asks. Google asks by itself about the licence for the build tools and Android's system image; read it, and answer that yourself. With `--package FILE` it takes a finished package for Linux and builds nothing.
+
+**It has not been tried on a real Mac so far.** The script and the same version of Lima have run on Linux, with a real machine that was emulated: from nothing to the home screen in the browser, an app dropped onto the page, `adb`, stopping and starting again. Building was tried in Debian 13, too. Not tried are the parts that only a Mac has: Apple's virtualization, the shared folder, and Rosetta. If it fails, please send what it prints.
+
+- **Install an app**: drop the APK onto the page. Or start it with `tools/mac.sh -- --adb`, and on the Mac `adb connect localhost:5555`.
+- **Files**: what lies in the folder `Tinydroid` in your home folder is `/sdcard/Computer` for apps, in both directions. Files that you drop on the page go to the Download folder of the device. Nothing else of the Mac can be seen from the machine.
+- **Apps and their data** are on the disk of the machine and not in a folder of the Mac, because databases want a file system that is their own, and a shared one is slower. `tools/mac.sh remove` deletes them.
+- **Camera, microphone and place** come from the browser, which gives them only to `https` and to `localhost`, so open the page under exactly that name. Tests run in Chromium, so Chrome is the safest choice. Safari and Firefox have not been tried.
+- **Web pages inside apps** and the letters of other scripts: `tools/mac.sh extras` installs Chromium and fonts in the machine.
+- **If apps crash**, try `tools/mac.sh stop`, then `tools/mac.sh -- --no-jit`. That interprets everything, which is slow, and shows whether translated code is to blame.
+- `tools/mac.sh log` shows what Tinydroid prints, `tools/mac.sh --help` the rest.
+
+On an Intel Mac the machine runs on the processor itself, and nothing translates the program. On Apple silicon the machine is one for ARM64, and Apple's Rosetta translates the program in it. Tinydroid finds out at the start whether code that it writes at one address and runs at another one is noticed there, and does without the second address, or without translated code, if not. Whether Rosetta gets along with everything else is not known.
+
+The machine is made with [Lima](https://lima-vm.io), because it is free software (Apache 2.0), needs only what macOS has, and is still built for Intel Macs. As of December 2026:
+
+| | Intel Macs | macOS | Terms |
+|---|---|---|---|
+| Lima 2.3 | a package with each version | 13 or newer | free |
+| Homebrew | makes no new packages for Intel any more, and will stop running there from September 2027 on, so the script takes Lima from its authors | 11 to 26 | free |
+| OrbStack 2.3 | 2.3.1, one version behind the one for Apple silicon | 15 or newer | paid for work |
+| Docker Desktop | yes | the newest and two before; Intel Macs end with macOS 26 | paid for large companies |
+
+In Docker Desktop, turn on host networking in its settings and use `docker run --network host -v /dev/full:/dev/full ...`: Tinydroid listens at 127.0.0.1 only, and has to see that it is the only one on the computer ([below](#one-device-per-computer)). That way, and OrbStack, are not tried.
+
+On macOS 12 or older Lima does not run. There the [version for browsers](#browser) is left, which needs no machine.
+
 ## Browser
 
-The same runtime also exists as WebAssembly. It interprets all code, so it is much slower, and it has no network. [building.md](building.md#webassembly) says how to put the page together.
+The same runtime also exists as WebAssembly. It interprets all code, so it is much slower, and it has no network. It also has no `adb`, no web pages inside apps, no shared folder, and no camera, microphone or place. For that it runs on every computer with a current browser, a Mac of any age included, and nothing has to be installed. [building.md](building.md#webassembly) says how to put the page together.
 
 ## Installing apps
 
@@ -173,6 +209,20 @@ Caches of apps stay in memory and are not written to the disk. Everything else i
 
 An app that needs more than its budget of memory gets it. It is only asked to give back caches, as on a phone that is short of memory.
 
+## microG
+
+[microG](https://microg.org) is an open replacement for a part of Google's Play services. It is not included, and nothing of Google's is. This fork only recognises it if you install it yourself:
+
+1. Get `com.google.android.gms` and `com.android.vending` from [microG's releases](https://github.com/microg/GmsCore/releases) (the files without `-hw` or `-user` in their names) and install both like any other app.
+2. Open the settings of Tinydroid, and turn on "Stand in for Google Play services" under microG. It is off at first. The line is there only if microG is installed and signed with microG's own key.
+3. Open microG's own settings. "Self-Check" says what works. Let it have the location there if apps shall get theirs through it. Device registration and Cloud Messaging are off until you turn them on, and only then microG speaks to Google's servers for them.
+
+From then on microG may show other apps the signature that it asks for, as its [documentation](https://github.com/microg/GmsCore/wiki/Signature-Spoofing) wants it from a system. Every byte of its files is checked against microG's key first. No other app can do this, whatever it is called.
+
+What works: apps find Google Play services in the right version, maps are drawn (by MapLibre, with maps of microG's providers), and the page to sign in opens. Questions for the location go to microG, which takes it from this device, as far as that has one. What does not: messages could arrive only while the app that wants them is open, checks like Play Integrity and SafetyNet are not passed, and there is no store, no purchase and no licence.
+
+microG runs in the process of the app that needs it, so it adds to its memory, and native code of that app could read what microG has in memory. If that worries you, do not sign in with an account that matters to you.
+
 ## One device per computer
 
 A computer runs one Tinydroid at a time, whichever user starts it, from whichever folder, and whatever the program is called.
@@ -190,7 +240,7 @@ To run the tests of an app on many devices at the same time, use the official em
 
 These limits are part of the source code as well. [CONTRIBUTING.md](../CONTRIBUTING.md#what-is-not-accepted) says what that means for changes.
 
-**No Google services.** Google Play Services and the Play Store belong to Google and are not included. Nothing pretends to be them either: an app that asks hears that the package is not there, as on every phone without Google. Many apps get along with that. Those that need Google to sign in, to receive push messages, for maps or for purchases do not, or only partly. A link to the Play Store shows a page that says so and offers F-Droid or your browser.
+**No Google services.** Google Play Services and the Play Store belong to Google and are not included. Nothing of Tinydroid pretends to be them either: an app that asks hears that the package is not there, as on every phone without Google. You can install [microG](#microg) yourself, which stands in for some of them. Many apps get along with that. Without microG, those that need Google to sign in, to receive push messages, for maps or for purchases do not, or only partly. A link to the Play Store shows a page that says so and offers F-Droid or your browser.
 
 **No automation of released apps.** A person at the window can do anything. A program can tap, type, and read the views of an app only while the app is debuggable, which is what Android Studio builds while you work on it, and what released apps are not. Our own home screen and settings are open to it as well. This holds for `adb`, for scripts, and for other apps. Pictures of the screen are not covered: `screencap` takes one of any app, as the button of your keyboard does. And what comes in through the window, or through the page of `--serve`, counts as a person; a program that moves the mouse cannot be told from one. Automating the apps of others is what bots do, and Tinydroid shall not be a tool for that. If you test your own app, use its debug build.
 
@@ -234,8 +284,10 @@ To measure yourself, build Tinydroid and run `python3 tests/memori.py`, or `tool
 
 - One app at a time. Nothing goes on in the background: jobs and alarms run while their app is open. So does what it notifies about: a dot beside the clock says that there is something, and pulling at the status bar shows it.
 - An app has one process. A service that its manifest puts into a second one is not started; if the app binds to it, it runs in the same process.
+- An app can use services, providers and receivers of another installed one that are meant for others. That one is loaded beside it then, and goes away with it. If it fails, it is gone until the app is opened again. It cannot ask for permissions there: open it itself and allow them.
 - Native code only for arm64-v8a.
-- No camera, location, sensors, Bluetooth or telephone.
+- No location, sensors, Bluetooth or telephone.
+- The camera is one of the browser which shows the page of `--serve`; without such a page there is none. An app sees two, one at the back and one in front. Both are whatever camera the browser hands out: a computer with one has the same picture in both, and the browser may ask you first. It has no flash and a fixed focus. The camera for native code (`ACameraManager`) is not there; an app hears that there is none.
 - The microphone is that of the browser which shows the page of `--serve`; without such a page there is none. Recordings are AAC-LC: an app that asks for AMR in an MP4 or 3GP file gets AAC, and AMR files or Opus do not work.
 - Video: H.264, H.265 and VP9 with 8 bits. AV1 and others only if the app brings a decoder. Recordings are H.264 without B pictures (Constrained Baseline) with up to 1920 x 1080 pixels at 30 pictures a second: an app that asks for H.265 finds no encoder, and one that asks MediaRecorder for H.263 or MPEG-4 gets H.264.
 - Apps can record the screen, but not the sound that the device plays.

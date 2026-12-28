@@ -205,8 +205,11 @@ fn look(vm: &mut Vm, vis: &[Vis], full: &IRect) -> (Vec<Item>, Vec<IRect>, bool)
             let mut p = Place::ZERO;
             p.concat(&Matrix::translate(v.x, v.y));
             p.concat(&Matrix::scale(v.sx, v.sy));
+            let at = w.places.len();
             n.all = w.node(t, &p, v.clip, if same { None } else { Some(none) });
             v.page.set(std::mem::take(&mut w.page) && v.a >= 1.);
+            // in its window
+            for (_, r) in &mut w.places[at..] { *r = r.by(-v.x.round() as i32, -v.y.round() as i32); }
             // it is black where it paints nothing
             if !same { w.say(or.union(&o.map_or(none, |o| o.all)), v.r.union(&n.all), (0, 0), OTHER); } else if s.opaque() { w.say(or, v.r, (0, 0), PLAIN); }
         } else {
@@ -217,6 +220,14 @@ fn look(vm: &mut Vm, vis: &[Vis], full: &IRect) -> (Vec<Item>, Vec<IRect>, bool)
         }
     }
     w.end();
+    for (weak, r) in std::mem::take(&mut w.places) {
+        let g = vm.globals[weak as usize];
+        let o = if g == 0 { 0 } else { vm.heap.r32(g, vm.heap.referent_off) };
+        if o == 0 { continue; }
+        let (g, l) = (vm.global(o), vm.ext.fw.main_looper);
+        vm.ext.fw.loopers[l as usize].cbs.push_back(Cb::Call(g, "Landroid/graphics/RenderNode$PositionUpdateListener;", "positionChanged(JIIII)V", vec![0, 0, r.l as u32, r.t as u32, r.r as u32, r.b as u32]));
+        wake_looper(vm, l);
+    }
     super::graphics::near(vm, std::mem::take(&mut w.near), std::mem::take(&mut w.under));
     for r in super::sysui::places(vm) { w.say(r, r, (0, 0), SOME); }
     vm.ext.fw.stack = now;

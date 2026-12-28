@@ -50,10 +50,10 @@ public abstract class Accounts extends IAccountManager.Stub {
         boolean hit = false;
         try { while (true) try { return t.get(); } catch (InterruptedException e) { hit = true; } catch (ExecutionException e) { Log.w("tinydroid", "accounts: " + e.getCause().getClass().getSimpleName()); return null; } } finally { if (hit) Thread.currentThread().interrupt(); }
     }
-    private static String me() { return Pm.get().app.packageName; }
+    private static String me() { return Pm.me(); }
     /** Who has signed this app: the SHA-1 of the certificate, which is written down with the accounts */
     private static String cert() {
-        Signature[] c = Pm.get().app.mSigningDetails.signatures;
+        Signature[] c = Pm.get().load(me()).mSigningDetails.signatures;
         if (c == null || c.length == 0) return "";
         try { StringBuilder s = new StringBuilder(); for (byte b : java.security.MessageDigest.getInstance("SHA-1").digest(c[0].toByteArray())) s.append(String.format("%02x", b)); return s.toString(); } catch (java.security.GeneralSecurityException e) { throw new RuntimeException(e); }
     }
@@ -83,10 +83,14 @@ public abstract class Accounts extends IAccountManager.Stub {
         }
         return k;
     }
-    private TreeMap<String, Kind> all;
+    /** Each one who asks has what he may see: the app, and the guests beside it */
+    private HashMap<String, TreeMap<String, Kind>> all;
     private synchronized TreeMap<String, Kind> all() {
-        if (all != null) return all;
-        String pkg = me(), cert = cert();
+        String pkg = me(), cert;
+        if (all == null) all = new HashMap<>();
+        TreeMap<String, Kind> had = all.get(pkg);
+        if (had != null) return had;
+        cert = cert();
         TreeMap<String, Kind> m = alone(() -> {
             TreeMap<String, Kind> r = new TreeMap<>();
             JSONObject o = load();
@@ -94,7 +98,9 @@ public abstract class Accounts extends IAccountManager.Stub {
             return r;
         });
         // it could not be read: the next one who asks tries again
-        return m == null ? new TreeMap<>() : (all = m);
+        if (m == null) return new TreeMap<>();
+        all.put(pkg, m);
+        return m;
     }
     private void keep(Kind k) { alone(() -> { JSONObject o = load(); if (k.l.isEmpty()) o.remove(k.type); else o.put(k.type, json(k)); save(o); return true; }); }
     /** An app is gone, and with it everything that it knew about whom. */
@@ -102,11 +108,12 @@ public abstract class Accounts extends IAccountManager.Stub {
 
     // ---- who looks after them ----
     static final class Auth { ServiceInfo s; AuthenticatorDescription d; }
-    private TreeMap<String, Auth> auths;
+    private final HashMap<String, TreeMap<String, Auth>> auths = new HashMap<>();
     /** Types of accounts that the app has a service for */
     private synchronized TreeMap<String, Auth> auths() {
-        if (auths != null && !auths.isEmpty()) return auths;
-        TreeMap<String, Auth> m = new TreeMap<>();
+        TreeMap<String, Auth> m = auths.get(me());
+        if (m != null && !m.isEmpty()) return m;
+        m = new TreeMap<>();
         PackageManager pm = ((Context) Boot.thread.getSystemContext()).getPackageManager();
         for (ResolveInfo r : Pm.get().services(new Intent(AccountManager.ACTION_AUTHENTICATOR_INTENT), null, PackageManager.GET_META_DATA)) {
             ServiceInfo s = r.serviceInfo;
@@ -126,11 +133,12 @@ public abstract class Accounts extends IAccountManager.Stub {
                 m.put(type, x);
             } catch (Exception e) { Log.w("tinydroid", "accounts of " + s.name + ": " + e); }
         }
-        return auths = m;
+        auths.put(me(), m);
+        return m;
     }
     /** Everything about this kind of account is this app's business: it has the service for it, or the same signature as whoever has. */
     private boolean mine(String type) { if (auths().containsKey(type)) return true; Kind k = all().get(type); return k != null && k.mine; }
-    private void owner(Account a, String what) { if (a == null) throw new IllegalArgumentException("account is null"); if (!mine(a.type)) throw new SecurityException("uid " + Pm.UID + " cannot " + what + " accounts of type: " + a.type); }
+    private void owner(Account a, String what) { if (a == null) throw new IllegalArgumentException("account is null"); if (!mine(a.type)) throw new SecurityException("uid " + Sys.who() + " cannot " + what + " accounts of type: " + a.type); }
     private One find(Account a) { Kind k = a == null ? null : all().get(a.type); if (k != null) for (One o : k.l) if (o.name.equals(a.name)) return o; return null; }
     /** One of those that this app has everything about, or null */
     private synchronized One own(Account a) { owner(a, "get secrets for"); return find(a); }
@@ -251,7 +259,7 @@ public abstract class Accounts extends IAccountManager.Stub {
         Talk(IAccountManagerResponse to, String type, boolean page, Ask ask, Seen seen) {
             this.to = to; this.page = page; this.ask = ask; this.seen = seen;
             Auth a = auths().get(type);
-            if (a == null || Am.get().bindIsolatedService(Am.get().app, null, new Intent(AccountManager.ACTION_AUTHENTICATOR_INTENT).setComponent(new ComponentName(a.s.packageName, a.s.name)), null, this, Context.BIND_AUTO_CREATE, null, me(), 0) == 0)
+            if (a == null || Am.get().bind(new ComponentName(a.s.packageName, a.s.name), AccountManager.ACTION_AUTHENTICATOR_INTENT, this, Context.BIND_AUTO_CREATE) == 0)
                 bad(AccountManager.ERROR_CODE_REMOTE_EXCEPTION, "bind failure");
         }
         void end() { if (over) return; over = true; Am.get().unbindService(this); }
@@ -264,7 +272,7 @@ public abstract class Accounts extends IAccountManager.Stub {
             new Thread(() -> { Sys.caller(1000); try { ask.to(IAccountAuthenticator.Stub.asInterface(b), back); } catch (RemoteException e) { bad(AccountManager.ERROR_CODE_REMOTE_EXCEPTION, "remote exception"); } finally { Sys.caller(0); } }, "Binder:akun").start();
         }
     }
-    private static Bundle caller(Bundle o) { Bundle b = o == null ? new Bundle() : o; b.putInt(AccountManager.KEY_CALLER_UID, Pm.UID); b.putInt(AccountManager.KEY_CALLER_PID, android.os.Process.myPid()); return b; }
+    private static Bundle caller(Bundle o) { Bundle b = o == null ? new Bundle() : o; b.putInt(AccountManager.KEY_CALLER_UID, Sys.who()); b.putInt(AccountManager.KEY_CALLER_PID, android.os.Process.myPid()); return b; }
 
     public void getAuthToken(IAccountManagerResponse r, Account a, String kind, boolean tell, boolean page, Bundle o) throws RemoteException {
         if (a == null || kind == null) { r.onError(AccountManager.ERROR_CODE_BAD_ARGUMENTS, a == null ? "account is null" : "authTokenType is null"); return; }

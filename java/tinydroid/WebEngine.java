@@ -26,14 +26,19 @@ final class WebEngine {
     private static final SparseArray<Done> waits = new SparseArray<>();
     static final SparseArray<WebPage> pages = new SparseArray<>();
     static final Handler main = new Handler(Looper.getMainLooper());
-    private static File folder;
-    static File folder() {
-        if (folder != null) return folder;
-        File d = new File(Pm.get().app.applicationInfo.dataDir, "app_webview");
+    /** Whose pages it shows now. Another package gets an engine of its own, with its own cookies and storage, and there is one at a time: that of the page that came last. */
+    private static String of;
+    /** Can those who ask now speak to it? */
+    static boolean mine() { return up(Pm.me()); }
+    static boolean up(String pkg) { return up && pkg.equals(of); }
+    private static final java.util.HashSet<String> known = new java.util.HashSet<>();
+    static File folder(String pkg) {
+        File d = new File("/data/user/0/" + pkg, "app_webview");
+        synchronized (known) { if (!known.add(pkg)) return d; }
         // older versions had other names in it
         String[] n = "mesin engine kue cookies kirim send".split(" ");
         for (int i = 0; i < n.length; i += 2) new File(d, n[i]).renameTo(new File(d, n[i + 1]));
-        return folder = d;
+        return d;
     }
 
     // ---- when it runs ----
@@ -44,11 +49,14 @@ final class WebEngine {
     /** It did not work: say so once and do without until the next app. */
     static void never() { there = 2; }
     private static final Runnable end = WebEngine::quit;
-    static boolean open() {
+    static boolean open(String pkg) {
         main.removeCallbacks(end);
-        if (up) return true;
+        if (up && pkg.equals(of)) return true;
+        // the pages of the other one begin again when somebody sees them
+        if (up) { for (int i = 0; i < pages.size(); i++) pages.valueAt(i).seen = false; quit(); }
         if (!able()) return false;
-        File d = new File(folder(), "engine");
+        of = pkg;
+        File d = new File(folder(pkg), "engine");
         d.mkdirs();
         if (!tell("open " + Sys.display()[2] / 160f + " " + d)) { never(); return false; }
         up = true;
@@ -68,7 +76,7 @@ final class WebEngine {
         for (int i = 0; i < pages.size(); i++) if (pages.valueAt(i).seen) return;
         main.postDelayed(end, 10000);
     }
-    static void quit() { if (!up) return; WebCookies.get().keep(); tell("quit"); gone(false); }
+    static void quit() { if (!up) return; WebCookies.of(of).keep(); tell("quit"); gone(false); }
     /** How often it has ended before it showed a page */
     private static int early;
     /** It has ended, because we wanted it to or by itself. {again}: whoever waits for a page starts it once more */

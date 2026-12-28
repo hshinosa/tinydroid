@@ -23,10 +23,14 @@ final class Mirror {
     /** The yes. It is worth something from `start` to `stop`, and there is only one at a time. */
     static final class Leave extends IMediaProjection.Stub {
         private static Leave now;
+        /** Whom somebody has said yes to: nobody else can do anything with it. */
+        private final String pkg;
+        Leave(String pkg) { this.pkg = pkg; }
         private final List<IMediaProjectionCallback> ears = new ArrayList<>();
         /** What MediaProjection itself has given to `start` */
         private IMediaProjectionCallback own;
         static synchronized boolean valid(IMediaProjection p) { return p != null && now == p; }
+        static boolean mine(IMediaProjection p) { return valid(p) && ((Leave) p).pkg.equals(Pm.me()); }
         public boolean canProjectAudio() { return true; }
         public boolean canProjectVideo() { return true; }
         public boolean canProjectSecureVideo() { return false; }
@@ -35,8 +39,9 @@ final class Mirror {
         public void unregisterCallback(IMediaProjectionCallback c) { if (c == null) throw new IllegalArgumentException("callback must not be null"); synchronized (ears) { ears.remove(c); } }
         public void start(IMediaProjectionCallback c) {
             if (c == null) throw new IllegalArgumentException("callback must not be null");
-            if (valid(this)) { android.util.Log.w("MediaProjectionManagerService", "UID " + Pm.UID + " attempted to start already started MediaProjection"); return; }
-            if (Pm.get().app.applicationInfo.targetSdkVersion >= 29 && !Am.get().front(ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION)) throw new SecurityException("Media projections require a foreground service of type ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION");
+            if (!pkg.equals(Pm.me())) throw new SecurityException("The screen was not given to " + Pm.me());
+            if (valid(this)) { android.util.Log.w("MediaProjectionManagerService", pkg + " attempted to start already started MediaProjection"); return; }
+            if (Pm.get().pkg(pkg).applicationInfo.targetSdkVersion >= 29 && !Am.get().front(pkg, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION)) throw new SecurityException("Media projections require a foreground service of type ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION");
             Leave old; synchronized (Leave.class) { old = now; }
             if (old != null) old.stop();
             synchronized (ears) { ears.add(own = c); }
@@ -50,7 +55,7 @@ final class Mirror {
         }
     }
     abstract static class Manager extends IMediaProjectionManager.Stub {
-        public boolean isValidMediaProjection(IMediaProjection p) { return Leave.valid(p); }
+        public boolean isValidMediaProjection(IMediaProjection p) { return Leave.mine(p); }
         public boolean hasProjectionPermission(int uid, String pkg) { return false; }
     }
 
@@ -78,7 +83,7 @@ final class Mirror {
         int may = f.getFlags();
         if ((may & DisplayManager.VIRTUAL_DISPLAY_FLAG_PUBLIC) != 0) may |= DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR;
         if ((may & DisplayManager.VIRTUAL_DISPLAY_FLAG_OWN_CONTENT_ONLY) != 0) may &= ~DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR;
-        if (by != null) { if (!Leave.valid(by)) throw new SecurityException("Invalid media projection"); }
+        if (by != null) { if (!Leave.mine(by)) throw new SecurityException("Invalid media projection"); }
         else if ((may & DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR) != 0) throw new SecurityException("Requires CAPTURE_VIDEO_OUTPUT or CAPTURE_SECURE_VIDEO_OUTPUT permission, or an appropriate MediaProjection token in order to create a screen sharing virtual display.");
         else return 0;
         if (f.getSurface() != null && !f.getSurface().isValid()) throw new IllegalArgumentException("the surface is released");
@@ -90,13 +95,14 @@ final class Mirror {
     static void aim(IVirtualDisplayCallback c, Surface s) { Pane p; boolean turned; synchronized (Pane.all) { p = Pane.of(c); if (p == null) return; point(p.glass, s); turned = p.lit != (s != null); p.lit = s != null; } if (turned) { Misc.Display.event(p.id, DisplayManagerGlobal.EVENT_DISPLAY_CHANGED); p.lit(); } }
     static void size(IVirtualDisplayCallback c, int w, int h, int dpi) { Pane p; synchronized (Pane.all) { p = Pane.of(c); if (p == null) return; p.w = w; p.h = h; p.dpi = dpi; measure(p.glass, w, h); } Misc.Display.event(p.id, DisplayManagerGlobal.EVENT_DISPLAY_CHANGED); }
     static void release(IVirtualDisplayCallback c) { Pane p; synchronized (Pane.all) { p = Pane.of(c); } if (p != null) p.end(); }
-    static int[] ids() { synchronized (Pane.all) { int[] l = new int[Pane.all.size() + 1]; for (int i = 1; i < l.length; i++) l[i] = Pane.all.get(i - 1).id; return l; } }
+    /** (nobody sees those of somebody else) */
+    static int[] ids() { String me = Pm.me(); synchronized (Pane.all) { return java.util.stream.IntStream.concat(java.util.stream.IntStream.of(0), Pane.all.stream().filter(p -> p.by.pkg.equals(me)).mapToInt(p -> p.id)).toArray(); } }
     static DisplayInfo info(int id) {
         Pane p; synchronized (Pane.all) { p = Pane.of(id); }
-        if (p == null) return null;
+        if (p == null || !p.by.pkg.equals(Pm.me())) return null;
         DisplayInfo i = new DisplayInfo();
         // (it is not one for a Presentation: windows are only on the screen itself)
-        i.displayId = i.layerStack = id; i.type = Display.TYPE_VIRTUAL; i.name = p.name; i.uniqueId = "virtual:" + Pm.get().app.packageName + "," + Pm.UID + "," + p.name + "," + id; i.flags = Display.FLAG_PRIVATE; i.ownerUid = Pm.UID; i.ownerPackageName = Pm.get().app.packageName;
+        i.displayId = i.layerStack = id; i.type = Display.TYPE_VIRTUAL; i.name = p.name; i.ownerPackageName = p.by.pkg; i.ownerUid = Ops.uid(p.by.pkg); i.uniqueId = "virtual:" + p.by.pkg + "," + i.ownerUid + "," + p.name + "," + id; i.flags = Display.FLAG_PRIVATE;
         i.logicalWidth = i.appWidth = p.w; i.logicalHeight = i.appHeight = p.h; i.smallestNominalAppWidth = i.smallestNominalAppHeight = Math.min(p.w, p.h); i.largestNominalAppWidth = i.largestNominalAppHeight = Math.max(p.w, p.h);
         i.logicalDensityDpi = p.dpi; i.physicalXDpi = i.physicalYDpi = p.dpi; i.state = p.lit ? Display.STATE_ON : Display.STATE_OFF;
         i.modeId = i.defaultModeId = 1; i.supportedModes = new Display.Mode[] { new Display.Mode(1, p.w, p.h, 30) }; i.supportedColorModes = new int[] { 0 };

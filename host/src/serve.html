@@ -47,15 +47,21 @@ const why = e => (e && e.name || 'none') + '';
 let looked, eye = 0;   // the number of the wish that counts: whoever comes back with an older one has nothing to do any more
 S.eye = async ([id, w, h, fps, turn]) => {
   const me = ++eye;
-  if (lent.eye) { for (const t of lent.eye.getTracks()) t.stop(); lent.eye = null; }
+  let f = lent.eye;
+  // another size, or the device is held another way: the same camera goes on, and its light does not go out in between
+  if (f && !(f.id_ === id && f.active)) { for (const t of f.getTracks()) t.stop(); f = lent.eye = null; }
   if (id === 'off') return;
   [w, h, fps, turn] = [w, h, fps, turn].map(Number);
-  let f;
   // the longer side of a camera of a computer is the one across
-  try { f = await navigator.mediaDevices.getUserMedia({ video: { facingMode: id === '1' ? 'user' : 'environment', width: { ideal: Math.max(w, h) }, height: { ideal: Math.min(w, h) }, frameRate: { ideal: fps } } }); } catch (e) { if (me === eye) tell('eye no ' + why(e)); return; }
-  if (me !== eye) { for (const t of f.getTracks()) t.stop(); return; }
-  lent.eye = f;
-  for (const t of f.getTracks()) t.onended = () => { if (me === eye) tell('eye no ended'); };
+  const want = { width: { ideal: Math.max(w, h) }, height: { ideal: Math.min(w, h) }, frameRate: { ideal: fps } };
+  if (f) { try { await f.getVideoTracks()[0].applyConstraints(want); } catch (e) { /* it stays as it is */ } }
+  else {
+    try { f = await navigator.mediaDevices.getUserMedia({ video: { facingMode: id === '1' ? 'user' : 'environment', ...want } }); } catch (e) { if (me === eye) tell('eye no ' + why(e)); return; }
+    if (me !== eye) { for (const t of f.getTracks()) t.stop(); return; }
+    lent.eye = f; f.id_ = id;
+    for (const t of f.getTracks()) t.onended = () => { if (lent.eye === f) tell('eye no ended'); };
+  }
+  if (me !== eye) return;
   const v = document.createElement('video'); v.muted = v.playsInline = true; v.srcObject = f;
   try { await v.play(); } catch (e) { if (me === eye) tell('eye no ' + why(e)); return; }
   if (me !== eye) return;
@@ -79,6 +85,7 @@ S.eye = async ([id, w, h, fps, turn]) => {
     }
     await new Promise(r => setTimeout(r, Math.max(1, 1000 / fps - (performance.now() - t) - 1)));
   }
+  v.srcObject = null;
 };
 let ear = 0, mc;
 S.ear = async ([on]) => {

@@ -18,9 +18,11 @@ Nothing here has a date.
 | Notifications outside of the window of their app: on the home screen, or on the desktop of the computer | `java/tinydroid/Notes.java`, `Shade.java` |
 | Alarms and jobs run only while their app is open, because one app is alive at a time | `java/tinydroid/Misc.java`, `Jobs.java` |
 | Services that a manifest puts into a second process are not started | `java/tinydroid/Am.java` |
+| Another app beside the one that is open cannot ask for permissions, has services and receivers that an intent without a package does not find, and takes the whole process with it if its native code fails | `java/tinydroid/Guest.java`, `Atm.java`, `Pm.java` |
 | `<queries>` in a manifest is not looked at: an app for Android 11 without `QUERY_ALL_PACKAGES` does not see the others | `sees` in `java/tinydroid/Pm.java` |
 | Debugger (JDWP) | `core/src/adb/`, `core/src/interp.rs` |
-| Camera, location, sensors | `java/tinydroid/Services.java`, `core/src/fw/bits.rs` |
+| Location, sensors | `java/tinydroid/Services.java`, `core/src/fw/bits.rs` |
+| The camera for native code (`ACameraManager`) | `core/src/a64/parts.rs`, `java/tinydroid/Lens.java` |
 | A decoder for AV1, and one for VP9 with more than 8 bits; now only apps that bring their own can play these | `core/src/vp9/` shows how one is built in |
 | HE-AAC with its high frequencies | `core/src/sound/` |
 | Encoders for AMR and Opus: recordings are AAC | `core/src/sound/aac.rs` shows how one is built in, `java/tinydroid/Encoder.java` how it gets to the apps |
@@ -35,6 +37,8 @@ Nothing here has a date.
 | "Always" in the question which app opens something | `java/tinydroid/Atm.java` |
 | `window.opener` in a WebView, and input inside frames from other sites | `java/tinydroid/WebPage.java`, `host/src/web.rs` |
 | A window on Linux, instead of a page in the browser | `host/src/unix/` |
+| macOS without a Linux machine. The program for Intel Macs compiles and links ([how](building.md#macos)); it has never run. To be found out: whether signals bring the registers as `code.rs` expects them, code at two addresses (`mach_vm_remap`), sockets through `kqueue`, files as executable code (`shelf`), and the claim of the device by a lock on a file of the system. Missing: packed memory, which needs a way to locked pages (Mach exceptions, or a second address for the heaps), OpenGL by the graphics card, a window | `host/src/unix/mac/`, `host/src/unix/code.rs` |
+| macOS on real computers in the tests: GitHub has some, and nothing here has been tried on one, `tools/mac.sh` included | `.github/workflows/` |
 | Computers with an ARM64 processor. The program has not been tried there, and it would interpret everything, although the code of apps could run as it is | `core/src/a64/` |
 | A system image that is built from the sources of AOSP ([why](building.md#licences)) | `tools/mkimage.py` |
 
@@ -60,7 +64,7 @@ In 25 modules of the CTS that need no hardware, 9,081 of about 9,735 tests passe
 
 ## What will not come
 
-Google's services or something in their place, several devices on one computer, automation of released apps, root, and disguises. [usage.md](usage.md#what-tinydroid-does-not-do-and-why) says why.
+Google's services or anything of ours in their place (microG is for users to install, see [usage.md](usage.md#microg)), several devices on one computer, automation of released apps, root, and disguises. [usage.md](usage.md#what-tinydroid-does-not-do-and-why) says why.
 
 ## Reading
 

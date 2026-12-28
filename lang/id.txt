@@ -809,6 +809,36 @@ Tidak ada telepon di sini
 This device has no camera
 Tidak ada kamera di sini
 
+The browser doesn't lend its camera to Tinydroid
+Browser tidak meminjamkan kameranya ke Tinydroid
+
+The camera can't be opened
+Kamera tidak bisa dibuka
+
+Take a photo
+Ambil foto
+
+Switch camera
+Ganti kamera
+
+Try again
+Ulangi
+
+Use this photo
+Pakai foto ini
+
+Record a video
+Rekam video
+
+Use this video
+Pakai video ini
+
+The video can't be saved
+Video tidak bisa disimpan
+
+Saved: {0}
+Tersimpan: {0}
+
 There is no SMS app yet
 Belum ada aplikasi untuk SMS
 
@@ -829,6 +859,12 @@ Aplikasi ini hanya mau layar mendatar
 
 Web pages are turned off in the settings
 Halaman web dimatikan di Setelan
+
+Stand in for Google Play services
+Gantikan layanan Google Play
+
+Apps that look for Google Play services find microG, with the signature that it asks for. Only the real microG can do this. Applies from the next app you open.
+Aplikasi yang mencari layanan Google Play menemukan microG, dengan tanda tangan yang dimintanya. Hanya microG asli yang bisa begini. Berlaku mulai aplikasi berikutnya yang dibuka.
 
 Web pages can't be shown here
 Halaman web tidak bisa ditampilkan di sini

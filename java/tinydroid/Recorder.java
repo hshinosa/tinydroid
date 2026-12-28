@@ -68,7 +68,7 @@ final class Recorder {
     /** As it was in the beginning */
     private void forget() {
         for (Side s : sides()) s.close();
-        sound = pictures = null; mic = null; given = null; camera = null; source = encoder = format = eye = film = -1; width = height = fps = 0; set.clear();
+        sound = pictures = null; mic = null; given = null; if (lent) camera.release(); camera = null; lent = false; seen = null; source = encoder = format = eye = film = -1; width = height = fps = 0; set.clear();
         if (file != null) try { file.close(); } catch (IOException e) { }
         if (next != null) try { next.close(); } catch (IOException e) { }
         file = next = null; mux = 0; plain = null; waiting.clear(); begun = 0; stood = 0; still = 0; over = near = false; most = -1; bytes = 0; packets = 0;
@@ -89,7 +89,9 @@ final class Recorder {
     }
     static void setVideoSource(MediaRecorder r, int s) {
         if (s < 0 || s > MediaRecorder.VideoSource.SURFACE) throw new IllegalArgumentException("Invalid video source");
-        Recorder x = of(r); synchronized (x) { x.at(IDLE, SOURCES); if (x.eye >= 0) throw new IllegalStateException(); x.state = SOURCES; x.eye = s; }
+        Recorder x = of(r); synchronized (x) { x.at(IDLE, SOURCES); if (x.eye >= 0) throw new IllegalStateException(); x.state = SOURCES;
+            if (s != MediaRecorder.VideoSource.SURFACE && Eye.may() != 0) { android.util.Log.e("MediaRecorder", "Request requires android.permission.CAMERA"); throw x.bad("setVideoSource"); }
+            x.eye = s; }
     }
     static void setOutputFormat(MediaRecorder r, int f) {
         if (f < 0 || f > MediaRecorder.OutputFormat.OGG) throw new IllegalArgumentException("Invalid output format");
@@ -132,7 +134,7 @@ final class Recorder {
     static void _prepare(MediaRecorder r) throws IOException {
         Recorder x = of(r);
         synchronized (x) {
-            x.at(FORMAT);
+            x.at(FORMAT); x.seen = preview(r);
             if (x.source >= 0 != x.encoder >= 0 || x.eye >= 0 != x.film >= 0 || x.file == null) throw new IllegalStateException();
             boolean ok = false;
             try {
@@ -140,7 +142,7 @@ final class Recorder {
                 if (no != null) android.util.Log.e("MediaRecorder", no);
                 else { if (x.source >= 0) x.sound = x.listen(); if (x.eye >= 0) x.pictures = x.look(); ok = (x.source < 0 || x.sound != null) && (x.eye < 0 || x.pictures != null); }
             } catch (RuntimeException e) { android.util.Log.e("MediaRecorder", "prepare", e); }
-            if (!ok) { x.state = ERROR; for (Side s : x.sides()) s.close(); x.sound = x.pictures = null; throw new IOException("prepare failed."); }
+            if (!ok) { x.state = ERROR; for (Side s : x.sides()) s.close(); x.sound = x.pictures = null; if (x.lent) x.camera.release(); if (x.lent) x.camera = null; x.lent = false; throw new IOException("prepare failed."); }
             x.state = PREPARED;
         }
     }
@@ -168,7 +170,8 @@ final class Recorder {
             if (film != MediaRecorder.VideoEncoder.H263 && film != MediaRecorder.VideoEncoder.MPEG_4_SP) { android.util.Log.e("MediaRecorder", "Unsupported video encoder: " + film); return null; }
             android.util.Log.w("MediaRecorder", "there is no encoder for " + (film == MediaRecorder.VideoEncoder.H263 ? "H.263" : "MPEG-4") + ": the pictures are recorded as H.264");
         }
-        if (eye != MediaRecorder.VideoSource.SURFACE && (camera == null || eyes == null)) { android.util.Log.e("MediaRecorder", "no camera was set"); return null; }
+        // whoever names no camera gets the one at the back
+        if (eye != MediaRecorder.VideoSource.SURFACE && camera == null) { camera = android.hardware.Camera.open(0); lent = true; }
         Map<String, Object> f = new HashMap<>();
         f.put(MediaFormat.KEY_MIME, MediaFormat.MIMETYPE_VIDEO_AVC); f.put(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface);
         f.put(MediaFormat.KEY_WIDTH, width == 0 ? 176 : width); f.put(MediaFormat.KEY_HEIGHT, height == 0 ? 144 : height); f.put(MediaFormat.KEY_FRAME_RATE, fps == 0 ? 30 : fps);
@@ -182,11 +185,12 @@ final class Recorder {
         Recorder x = of(r);
         synchronized (x) { x.at(PREPARED, RECORDING); if (x.eye != MediaRecorder.VideoSource.SURFACE || x.given != null || !(x.pictures instanceof Film)) throw new IllegalStateException("failed to get surface"); return Avc.surface(((Film) x.pictures).window); }
     }
-    /** Who shows the pictures of an android.hardware.Camera in a Surface for as long as it is recorded: set by the camera, for VideoSource.CAMERA */
-    interface Eyes { void show(Object camera, Surface to, int w, int h, int fps); void leave(Object camera, Surface to); }
-    static Eyes eyes;
-    private Object camera;
-    static void setCamera(MediaRecorder r, android.hardware.Camera c) { Recorder x = of(r); synchronized (x) { x.camera = c; } }
+    /** For VideoSource.CAMERA. `lent`: it was opened for this recording, and nobody else knows it. */
+    private android.hardware.Camera camera; private boolean lent;
+    static void setCamera(MediaRecorder r, android.hardware.Camera c) { Recorder x = of(r); if (c == null) throw new IllegalArgumentException("camera object is null"); synchronized (x) { x.at(IDLE); x.camera = c; } }
+    /** What setPreviewDisplay has been given */
+    private Surface seen;
+    private static Surface preview(MediaRecorder r) { try { java.lang.reflect.Field f = MediaRecorder.class.getDeclaredField("mSurface"); f.setAccessible(true); return (Surface) f.get(r); } catch (ReflectiveOperationException e) { return null; } }
 
     static void start(MediaRecorder r) {
         Recorder x = of(r);
@@ -373,13 +377,16 @@ final class Recorder {
             if (e == 0) return false;
             on = true;
             t = new Thread(null, this, "recorder", 256 << 10); t.setDaemon(true); t.start();
-            if (of.eye != MediaRecorder.VideoSource.SURFACE) eyes.show(of.camera, shown = Avc.surface(window), w, h, fps);
+            if (of.eye != MediaRecorder.VideoSource.SURFACE) try {
+                if (of.seen != null) Shutter.setPreviewSurface(of.camera, of.seen);
+                Shutter.show(of.camera, shown = Avc.surface(window), w, h, fps);
+            } catch (RuntimeException x) { android.util.Log.e("MediaRecorder", "the camera", x); return false; }
             return true;
         }
         void pause() { on = false; }
         void resume() { on = true; }
         void end() {
-            if (shown != null) { eyes.leave(of.camera, shown); shown.release(); shown = null; }
+            if (shown != null) { Shutter.leave(of.camera, shown); shown.release(); shown = null; }
             last = true; Avc.stir(window);
             boolean hit = false;
             while (t != null && t.isAlive()) try { t.join(); } catch (InterruptedException x) { hit = true; }
