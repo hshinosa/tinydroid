@@ -77,7 +77,7 @@
   // (note.rs: `state`. Only what the user has decided stands in the settings of macOS)
   tiny.unheard = why => refuse('note ' + why, why === 'no' ? `[[macOS does not let Tinydroid show the notifications of apps. That can be changed in System Settings, Notifications.]]`
     : why === 'sign' ? `[[macOS refuses the notifications of apps, because Tinydroid.app is not signed as a whole. This command in Terminal does that: codesign --force -s - Tinydroid.app. Until then the icon in the Dock counts them.]]`
-    : `[[macOS refuses the notifications of apps and does not say why. The icon in the Dock counts them instead.]]`, why === 'no' && 'note');
+    : `[[macOS refuses the notifications of apps and does not say why. It does so while Tinydroid.app is in a folder for temporary files: move it to Applications. The icon in the Dock counts them instead.]]`, why === 'no' && 'note');
   tiny.lost = code => { for (const w of [...seen.values()]) if (w.no) w.no({ code, message: '' }); };
   Object.defineProperty(Navigator.prototype, 'geolocation', { get: () => place, configurable: true });
   // ---- Bluetooth: `navigator.bluetooth` as the page knows it from Chrome, made of what CoreBluetooth says (blue.rs). The list to choose from is our own, and every service can be used ----

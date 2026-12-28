@@ -62,6 +62,26 @@ final class Gambar {
                 if (how == 4) { Path x = new Path(); x.addCircle(24, 24, 15, Path.Direction.CW); c.clipPath(x); } c.drawBitmap(b, null, new Rect(8, 8, 40, 40), p); int g = d.getPixel(24, 24); if (want == null) want = g; eq(how + " " + Integer.toHexString(g), how + " " + Integer.toHexString(want)); eq(d.getPixel(2, 2), 0xffff0000);
             }
         });
+        s.test("the pages of a PDF file", () -> {
+            // one that this device has written, then one by hand: with a box, a word in a font that it does not bring, and a turned page
+            File f = new File(s.getCacheDir(), "x.pdf"); android.graphics.pdf.PdfDocument d = new android.graphics.pdf.PdfDocument(); android.graphics.pdf.PdfDocument.Page g = d.startPage(new android.graphics.pdf.PdfDocument.PageInfo.Builder(200, 300, 1).create()); Paint p = new Paint(); p.setColor(R); g.getCanvas().drawRect(0, 0, 100, 150, p); d.finishPage(g); g = d.startPage(new android.graphics.pdf.PdfDocument.PageInfo.Builder(100, 100, 2).create()); d.finishPage(g); try (FileOutputStream o = new FileOutputStream(f)) { d.writeTo(o); } d.close();
+            try (android.graphics.pdf.PdfRenderer r = new android.graphics.pdf.PdfRenderer(android.os.ParcelFileDescriptor.open(f, android.os.ParcelFileDescriptor.MODE_READ_ONLY))) {
+                eq(r.getPageCount() + " " + r.shouldScaleForPrinting(), "2 true"); Bitmap b = Bitmap.createBitmap(400, 600, Bitmap.Config.ARGB_8888);
+                try (android.graphics.pdf.PdfRenderer.Page x = r.openPage(0)) { eq(x.getWidth() + "x" + x.getHeight() + " " + x.getIndex(), "200x300 0"); x.render(b, null, null, android.graphics.pdf.PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY); eq(b.getPixel(10, 10), R); eq(b.getPixel(195, 295), R); eq(b.getPixel(205, 10), 0xffffffff);
+                    // a clip, and a matrix that makes it smaller and moves it
+                    b.eraseColor(0); Matrix m = new Matrix(); m.setScale(.5f, .5f); m.postTranslate(100, 100); x.render(b, new Rect(120, 0, 400, 400), m, android.graphics.pdf.PdfRenderer.Page.RENDER_MODE_FOR_PRINT); eq(b.getPixel(110, 110), 0); eq(b.getPixel(130, 110), R); eq(b.getPixel(160, 110), 0xffffffff); eq(b.getPixel(210, 110), 0);
+                    try { x.render(Bitmap.createBitmap(9, 9, Bitmap.Config.RGB_565), null, null, 1); eq("drawn", "not"); } catch (IllegalArgumentException e) {} try { r.openPage(1); eq("two pages at once", "not"); } catch (IllegalStateException e) {} }
+                try (android.graphics.pdf.PdfRenderer.Page x = r.openPage(1)) { eq(x.getWidth(), 100); }
+            }
+            String c = "0 0 1 rg 20 20 30 10 re f 0 g BT /F 40 Tf 20 100 Td (Halo) Tj ET", t = "%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj 2 0 obj<</Type/Pages/Count 1/Kids[3 0 R]>>endobj 3 0 obj<</Type/Page/Parent 2 0 R/Rotate 90/MediaBox[0 0 150 200]/Contents 4 0 R/Resources<</Font<</F<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>>>>>>>endobj 4 0 obj<</Length " + c.length() + ">>stream\n" + c + "\nendstream endobj trailer<</Root 1 0 R>>";
+            try (FileOutputStream o = new FileOutputStream(f)) { o.write(t.getBytes("ISO-8859-1")); }
+            try (android.graphics.pdf.PdfRenderer r = new android.graphics.pdf.PdfRenderer(android.os.ParcelFileDescriptor.open(f, android.os.ParcelFileDescriptor.MODE_READ_ONLY)); android.graphics.pdf.PdfRenderer.Page x = r.openPage(0)) {
+                eq(x.getWidth() + "x" + x.getHeight(), "200x150"); Bitmap b = Bitmap.createBitmap(200, 150, Bitmap.Config.ARGB_8888); b.eraseColor(-1); x.render(b, null, null, 1); eq(b.getPixel(25, 30), 0xff0000ff); eq(b.getPixel(25, 60), -1);
+                // the word goes down on the turned page: H is where it has to be, and its width is that of Helvetica (0.722 ems)
+                int dark = 0, last = 0; for (int y = 0; y < 150; y++) for (int i = 95; i < 140; i++) if (Color.green(b.getPixel(i, y)) < 100) { dark++; last = y; } eq(dark > 200 && dark < 1200 && last > 90 && last < 110, true); eq(Color.green(b.getPixel(110, 24)) < 100, true);
+            }
+            try (FileOutputStream o = new FileOutputStream(f)) { o.write(new byte[500]); } try { new android.graphics.pdf.PdfRenderer(android.os.ParcelFileDescriptor.open(f, android.os.ParcelFileDescriptor.MODE_READ_ONLY)); eq("opened", "not"); } catch (IOException e) {} f.delete();
+        });
         s.test("a document to print", () -> {
             android.graphics.pdf.PdfDocument d = new android.graphics.pdf.PdfDocument(); Paint p = new Paint(); p.setColor(R); p.setTextSize(20);
             android.graphics.pdf.PdfDocument.Page g = d.startPage(new android.graphics.pdf.PdfDocument.PageInfo.Builder(200, 300, 1).setContentRect(new Rect(10, 20, 190, 280)).create()); eq(g.getCanvas().getWidth(), 180); g.getCanvas().drawRect(-5, 0, 50, 60, p); g.getCanvas().drawText("Halo", 60, 40, p); d.finishPage(g);

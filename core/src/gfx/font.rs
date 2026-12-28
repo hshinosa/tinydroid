@@ -744,6 +744,8 @@ impl Shaper {
         }
         None
     }
+    /// For a character by itself, whatever font its text has
+    pub fn other_font(&mut self, c: u32) -> Option<Rc<Font>> { self.fall(c, 0, true) }
     /// The font and the glyph for a character: number of the font in `r`. `next`: what is behind it, as that can ask for a picture or for a letter
     fn find(&mut self, r: &mut Run, face: &Face, want: u16, lang: u8, c: u32, next: u32) -> Option<(usize, u16)> {
         if matches!(next, 0xfe0f | 0x20e3 | 0x1f3fb..=0x1f3ff) { if let Some(x) = self.emoji(r, face, want, c) { return Some(x); } }

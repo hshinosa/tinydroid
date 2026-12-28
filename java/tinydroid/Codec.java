@@ -60,6 +60,38 @@ public final class Codec implements Runnable {
     static native void flush(long d);
     static native long next(long d);
     static native long time(long f);
+    /** What the file or the app says about the colours: KEY_COLOR_STANDARD, KEY_COLOR_TRANSFER, KEY_COLOR_RANGE (0: nothing), KEY_HDR_STATIC_INFO or null. Before the first packet */
+    private static native void say(long d, int standard, int transfer, int range, byte[] info);
+    static void say(long d, Map<String, Object> f) {
+        Object i = f.get(MediaFormat.KEY_HDR_STATIC_INFO); byte[] b = null;
+        if (i instanceof ByteBuffer) { b = new byte[((ByteBuffer) i).remaining()]; ((ByteBuffer) i).duplicate().get(b); }
+        int[] v = new int[3]; for (int k = 0; k < 3; k++) { Object o = f.get(COLOURS[k]); if (o instanceof Number) v[k] = ((Number) o).intValue(); }
+        say(d, v[0], v[1], v[2], b);
+    }
+    private static final String[] COLOURS = { MediaFormat.KEY_COLOR_STANDARD, MediaFormat.KEY_COLOR_TRANSFER, MediaFormat.KEY_COLOR_RANGE };
+    /** The three of a picture: `own`: of the samples in the stream; or of what is shown, for which films with more brightness and colours than a normal screen has become normal ones */
+    private static native int[] colours(long f, boolean own);
+    /** The three of a film, from what its file says (primaries, transfer, matrix as H.273 numbers them, 2 for nothing; full range or -1) or else its parameter sets */
+    private static native int[] colours(int kind, byte[] csd, int[] says);
+    /** Puts what a file says about its colours into the format of the track. `on`: the screen on which it was made, x and y of red, green, blue and white, its brightest and
+     *  darkest in candela per square metre, then the brightest of the film and of its brightest picture; or null */
+    static void paint(Map<String, Object> f, int[] says, double[] on) {
+        int kind = film((String) f.get(MediaFormat.KEY_MIME)); Object c = f.get("csd-0");
+        int[] v = colours(kind, c instanceof ByteBuffer ? ((ByteBuffer) c).array() : null, says);
+        for (int i = 0; i < 3; i++) if (v[i] != 0) f.put(COLOURS[i], v[i]);
+        if (v[1] != MediaFormat.COLOR_TRANSFER_ST2084) return;
+        if (on != null) {
+            // as CTA-861.3 has it
+            ByteBuffer b = ByteBuffer.allocate(25).order(ByteOrder.LITTLE_ENDIAN);
+            b.put((byte) 0);
+            for (int i = 0; i < 12; i++) b.putShort((short) Math.max(0, Math.min(65535, Math.round(i < 8 ? on[i] * 50000 : i == 9 ? on[i] * 10000 : on[i]))));
+            b.clear();
+            f.put(MediaFormat.KEY_HDR_STATIC_INFO, b);
+        }
+        Object p = f.get(MediaFormat.KEY_PROFILE);
+        if (kind == VP9 && p instanceof Integer && (Integer) p >= 4) f.put(MediaFormat.KEY_PROFILE, (Integer) p << 10);
+        if (kind == AV1 && p instanceof Integer && (Integer) p == 2) f.put(MediaFormat.KEY_PROFILE, MediaCodecInfo.CodecProfileLevel.AV1ProfileMain10HDR10);
+    }
     /** {stride, rows, left, top, width, height} */
     static native int[] size(long f);
     /** ns: the time that belongs to it, for whoever takes it from the surface; turn: degrees clockwise until it stands upright */
@@ -158,9 +190,10 @@ public final class Codec implements Runnable {
         else if (dec == 0) {
             if (kind >= VP9 && !known(format)) throw new IllegalStateException("start failed: " + MIMES[kind] + " of a kind that this decoder does not know");
             dec = open(kind);
+            say(dec, format);
             for (int i = 0; i < 3 && kind != VP9; i++) { Object o = format.get("csd-" + i); if (o instanceof ByteBuffer) { byte[] b = new byte[((ByteBuffer) o).remaining()]; ((ByteBuffer) o).duplicate().get(b); long p = mem.allocateMemory(b.length + 1); for (int k = 0; k < b.length; k++) mem.putByte(p + k, b[k]); push(dec, p, b.length, 0); mem.freeMemory(p); } }
             work(dec, 1);
-            // ten bits for a sample, for example: the app has to know now that it needs something else
+            // colours in full size, for example: the app has to know now that it needs something else
             if (fits(dec) < 0) { close(dec); dec = 0; throw new IllegalStateException("start failed: " + MIMES[kind] + " of a kind that this decoder does not know"); }
         }
         if (in == 0) {
@@ -298,7 +331,8 @@ public final class Codec implements Runnable {
             }
         }
         if (o.f != 0) {
-            int[] s = size(o.f);
+            int[] s = size(o.f), c = colours(o.f, surface == null);
+            s = new int[] { s[0], s[1], s[2], s[3], s[4], s[5], c[0], c[1], c[2] };
             if (dims == null || !java.util.Arrays.equals(s, dims)) {
                 dims = s;
                 Map<String, Object> m = new HashMap<>();
@@ -307,6 +341,8 @@ public final class Codec implements Runnable {
                 m.put(MediaFormat.KEY_STRIDE, even(s[4])); m.put(MediaFormat.KEY_SLICE_HEIGHT, even(s[5]));
                 m.put("crop-left", 0); m.put("crop-top", 0); m.put("crop-right", s[4] - 1); m.put("crop-bottom", s[5] - 1);
                 m.put(MediaFormat.KEY_COLOR_FORMAT, surface != null ? MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface : MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420Planar);
+                for (int i = 0; i < 3; i++) m.put(COLOURS[i], c[i]);
+                if (surface == null && c[1] == MediaFormat.COLOR_TRANSFER_ST2084 && format.get(MediaFormat.KEY_HDR_STATIC_INFO) != null) m.put(MediaFormat.KEY_HDR_STATIC_INFO, format.get(MediaFormat.KEY_HDR_STATIC_INFO));
                 out = m;
                 if (calls) post(4, 0, m); else { Out n = new Out(); n.format = true; ready.add(n); }
             }
@@ -488,8 +524,7 @@ public final class Codec implements Runnable {
             c.put(MediaFormat.KEY_MIME, MIMES[i]); c.put("max-channel-count", "8"); c.put("sample-rate-ranges", "7350,8000,11025,12000,16000,22050,24000,32000,44100,48000,64000,88200,96000"); c.put("bitrate-range", "1-21000000"); c.put("max-concurrent-instances", "32");
             return caps(l, new int[0], false, f, c);
         }
-        // of H.265 ten bits are not among them: apps have their own ways for that
-        int[] p = i == AV1 ? new int[] { MediaCodecInfo.CodecProfileLevel.AV1ProfileMain8, MediaCodecInfo.CodecProfileLevel.AV1ProfileMain10 } : i == VP9 ? new int[] { MediaCodecInfo.CodecProfileLevel.VP9Profile0, MediaCodecInfo.CodecProfileLevel.VP9Profile1, MediaCodecInfo.CodecProfileLevel.VP9Profile2, MediaCodecInfo.CodecProfileLevel.VP9Profile3 } : i == 1 ? new int[] { MediaCodecInfo.CodecProfileLevel.HEVCProfileMain } : new int[] { MediaCodecInfo.CodecProfileLevel.AVCProfileBaseline, MediaCodecInfo.CodecProfileLevel.AVCProfileMain, MediaCodecInfo.CodecProfileLevel.AVCProfileHigh, 0x10000, 0x80000 };
+        int[] p = i == AV1 ? new int[] { MediaCodecInfo.CodecProfileLevel.AV1ProfileMain8, MediaCodecInfo.CodecProfileLevel.AV1ProfileMain10, MediaCodecInfo.CodecProfileLevel.AV1ProfileMain10HDR10, MediaCodecInfo.CodecProfileLevel.AV1ProfileMain10HDR10Plus } : i == VP9 ? new int[] { MediaCodecInfo.CodecProfileLevel.VP9Profile0, MediaCodecInfo.CodecProfileLevel.VP9Profile1, MediaCodecInfo.CodecProfileLevel.VP9Profile2, MediaCodecInfo.CodecProfileLevel.VP9Profile3, MediaCodecInfo.CodecProfileLevel.VP9Profile2HDR, MediaCodecInfo.CodecProfileLevel.VP9Profile3HDR } : i == 1 ? new int[] { MediaCodecInfo.CodecProfileLevel.HEVCProfileMain, MediaCodecInfo.CodecProfileLevel.HEVCProfileMain10, MediaCodecInfo.CodecProfileLevel.HEVCProfileMain10HDR10, MediaCodecInfo.CodecProfileLevel.HEVCProfileMain10HDR10Plus } : new int[] { MediaCodecInfo.CodecProfileLevel.AVCProfileBaseline, MediaCodecInfo.CodecProfileLevel.AVCProfileMain, MediaCodecInfo.CodecProfileLevel.AVCProfileHigh, 0x10000, 0x80000 };
         MediaCodecInfo.CodecProfileLevel[] l = new MediaCodecInfo.CodecProfileLevel[p.length];
         for (int k = 0; k < p.length; k++) { l[k] = new MediaCodecInfo.CodecProfileLevel(); l[k].profile = p[k]; l[k].level = i == AV1 ? MediaCodecInfo.CodecProfileLevel.AV1Level41 : i == VP9 ? MediaCodecInfo.CodecProfileLevel.VP9Level41 : i == 1 ? MediaCodecInfo.CodecProfileLevel.HEVCMainTierLevel41 : MediaCodecInfo.CodecProfileLevel.AVCLevel41; }
         int[] colors = { MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface, MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420Flexible, MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420Planar };

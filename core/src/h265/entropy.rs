@@ -96,7 +96,7 @@ impl Cabac {
 
 /// What has to be known about a block besides its bits
 pub struct Block<'a> {
-    pub log: u32, pub chroma: bool, /* order of the coefficients */ pub scan: usize, /* the sign of one coefficient can hide in their sum */ pub hide: bool,
+    pub log: u32, pub bits: u32, pub chroma: bool, /* order of the coefficients */ pub scan: usize, /* the sign of one coefficient can hide in their sum */ pub hide: bool,
     /// factor and shift of the quantiser, or no quantiser at all; lists of factors: a square of 8x8 or less, and the first one
     pub scale: i32, pub raw: bool, pub list: Option<(&'a [u8; 64], u8)>,
 }
@@ -116,7 +116,7 @@ pub fn residual(c: &mut Cabac, b: &Block, co: &mut [i16; 1024]) -> Option<(usize
     let last = (lx as u8 >> 2, ly as u8 >> 2);
     let end = outer.iter().position(|s| *s == last)?;
     let place = inner.iter().position(|s| *s == (lx as u8 & 3, ly as u8 & 3))?;
-    let add = if b.raw { 0 } else { 1i64 << (log + 2) };
+    let add = if b.raw { 0 } else { 1i64 << (log + b.bits - 6) };
     let sig = SIG + if ch == 1 { 27 } else { 0 };
     // a bit for each square that has coefficients, with an empty border
     let mut has = [0u16; 9];
@@ -172,7 +172,7 @@ pub fn residual(c: &mut Cabac, b: &Block, co: &mut [i16; 1024]) -> Option<(usize
             let v = v.clamp(-32768, 32767);
             let v = if b.raw { v } else {
                 let f = match b.list { None => 16, Some((l, dc)) => if x + y == 0 && log > 3 { dc as i64 } else { let s = log.saturating_sub(3); l[if log == 2 { y * 4 + x } else { (y >> s) * 8 + (x >> s) } & 63] as i64 } };
-                ((v as i64 * f * b.scale as i64 + add) >> (log + 3)).clamp(-32768, 32767) as i32
+                ((v as i64 * f * b.scale as i64 + add) >> (log + b.bits - 5)).clamp(-32768, 32767) as i32
             };
             co[(y << log) + x & 1023] = v as i16;
         }

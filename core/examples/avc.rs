@@ -1,5 +1,6 @@
 //! avc in.h264 [out.yuv]: decode a raw H.264 stream (or H.265, if its name ends so, or VP9 or AV1 in a .ivf) and time it.
 //! tests/avc.sh, tests/hevc.sh, tests/vp9.sh and tests/av1.sh compare the result with ffmpeg's.
+//! avc in.h265 out.yuv --shown: with more than 8 bits or the colours of HDR, not the samples of the stream but what is shown (tests/hdr.sh)
 //! avc in.h265 --sum: compare the pictures with the checksums that the encoder put into the stream
 //! avc in.h264 --player: again as a player does it, with a queue of pictures that are not looked at
 //! yet and some that are dropped; what it looks at has to be the same.
@@ -92,7 +93,11 @@ fn sum(d: &[u8]) {
     let wide = std::env::args().nth(3).and_then(|w| w.parse().ok()).unwrap_or(w);
     while let Some(f) = v.frame() {
         f.look();
-        let got: [u32; 3] = std::array::from_fn(|c| { let k = (c > 0) as usize; let (o, st) = f.plane(c); let mut s = 0u32; for y in 0..h >> k { for x in 0..wide >> k { s = s.wrapping_add(f.px[o + y * st + x] as u32 ^ ((x & 255) ^ (y & 255) ^ (x >> 8) ^ (y >> 8)) as u32); } } s });
+        let got: [u32; 3] = std::array::from_fn(|c| { let k = (c > 0) as usize; let (o, st) = f.plane(c); let mut s = 0u32; for y in 0..h >> k { for x in 0..wide >> k {
+            let m = ((x & 255) ^ (y & 255) ^ (x >> 8) ^ (y >> 8)) as u32;
+            // both bytes of a sample with more bits
+            s = s.wrapping_add(match f.raw.get() { Some(r) => { let v = r.px[o + y * st + x] as u32; (v & 255 ^ m) + (v >> 8 ^ m) } None => f.px[o + y * st + x] as u32 ^ m });
+        } } s });
         if want.get(f.id as usize - 1) != Some(&got) { bad += 1; }
         n += 1;
     }
@@ -172,6 +177,7 @@ fn main() {
     if a.get(2).map_or(false, |x| x == "--player") { return player(&d); }
     if a.get(2).map_or(false, |x| x == "--sum") { return sum(&d); }
     let mut o = a.get(2).map(|p| std::io::BufWriter::with_capacity(1 << 20, std::fs::File::create(p).unwrap()));
+    let shown = a.get(3).is_some_and(|x| x == "--shown");
     let mut v = decoder();
     all(&mut v, &d);
     let (mut n, mut spent) = (0, 0u128);
@@ -185,7 +191,7 @@ fn main() {
             if let Some(o) = &mut o {
                 let [l, t, w, h] = f.crop;
                 // more than 8 bits, or the colours in full size: as they are in the stream
-                if let Some(r) = f.raw.get() {
+                if let Some(r) = f.raw.get().filter(|_| !shown) {
                     for p in 0..3 { let k = (p > 0 && r.half) as usize; let (at, st) = r.plane(p); for y in t >> k..(t + h + k) >> k { for v in &r.px[at + y * st + (l >> k)..][..(w + k) >> k] { if r.bits > 8 { o.write_all(&v.to_le_bytes()).unwrap(); } else { o.write_all(&[*v as u8]).unwrap(); } } } }
                     continue;
                 }

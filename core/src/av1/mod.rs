@@ -10,7 +10,8 @@ mod mv;
 mod post;
 mod tables;
 mod tx;
-use crate::video::{wide, Frame, Job, Px, Raw, Reader, Told};
+use crate::light::Colours;
+use crate::video::{Frame, Job, Px, Raw, Reader, Told};
 use block::{From, In, Scans, Tile, Work};
 use cdf::{Cdfs, Sym};
 use head::{Bits, Grain, Head, Kind, Seq, Warp, What};
@@ -66,7 +67,7 @@ struct Pic {
     room: post::Room, /* what is done after the blocks, and how far that is */ stage: u8, row: usize, bad: bool,
 }
 #[derive(Default)]
-struct State { t: Told, seq: Option<Rc<Seq>>, slots: [Option<Slot>; 8], size: (usize, usize), pic: Option<Box<Pic>>, /* tables that are made once */ fixed: Option<(Rc<Scans>, Rc<Wedges>)> }
+struct State { t: Told, seq: Option<Rc<Seq>>, slots: [Option<Slot>; 8], size: (usize, usize), pic: Option<Box<Pic>>, /* tables that are made once */ fixed: Option<(Rc<Scans>, Rc<Wedges>)>, /* the brightest of the film, and of the screen on which it was made */ notes: (u16, u32) }
 pub fn reader() -> Box<dyn Reader> { Box::<State>::default() }
 
 /// One unit of the stream: its kind, layers (in time, in size), and where its contents begin and end
@@ -92,8 +93,8 @@ fn pictures(d: &[u8]) -> Vec<&[u8]> {
         let more = matches!(u.kind, 4 | 7);
         if !more {
             // something new, or something that nobody needs
-            if head || seq && !matches!(u.kind, 1 | 3 | 6) { o.push(&d[from..at]); (from, head, seq) = (at, false, false); }
-            match u.kind { 1 => seq = true, 3 | 6 => head = true, _ => from = u.end.min(d.len()) }
+            if head || seq && !matches!(u.kind, 1 | 3 | 5 | 6) { o.push(&d[from..at]); (from, head, seq) = (at, false, false); }
+            match u.kind { 1 => seq = true, 3 | 6 => head = true, 5 => {} _ => from = u.end.min(d.len()) }
         }
         if u.end >= d.len() { break; }
         at = u.end;
@@ -113,6 +114,7 @@ impl State {
             let end = u.end.min(d.len());
             at = u.end;
             let part = d.get(u.at..end)?;
+            if u.kind == 5 { self.note(part); continue; }
             if u.kind == 1 { self.seq = None; self.seq = Some(Rc::new(Seq::read(part)?)); continue; }
             if !matches!(u.kind, 3 | 4 | 6) { continue; }
             let s = self.seq.clone()?;
@@ -132,24 +134,36 @@ impl State {
         }
         Some(found.map(|(w, s, best)| (w, s, best, tiles)))
     }
+    /// How bright the film is (metadata of the kinds 1 and 2)
+    fn note(&mut self, d: &[u8]) {
+        match (d.first(), d.get(1..)) {
+            (Some(1), Some(m)) if m.len() >= 4 => self.notes.0 = u16::from_be_bytes([m[0], m[1]]),
+            // (16 numbers for the colours of the screen; then its brightest with eight bits behind the point)
+            (Some(2), Some(m)) if m.len() >= 24 => self.notes.1 = u32::from_be_bytes(m[16..20].try_into().unwrap()) >> 8,
+            _ => {}
+        }
+    }
     fn frame(&self, h: &Head, s: &Seq, pts: i64) -> Frame {
         let (w, l) = (h.w.max(h.upw).next_multiple_of(64), h.h.next_multiple_of(64));
-        Frame { w, h: l, crop: [0, 0, h.upw, h.h], px: Px::new(w * l * 3 / 2), pts, full: s.full, bt709: s.bt709.unwrap_or(wide(h.upw, h.h)), key: h.kind == Kind::Key, poc: self.t.ids as i32, id: self.t.ids, refd: true, ..Default::default() }
+        let mut says = s.says;
+        says.peak = crate::light::peak(self.notes.0, self.notes.1);
+        let (says, light, full, bt709) = self.t.mean(says, h.upw, h.h);
+        Frame { w, h: l, crop: [0, 0, h.upw, h.h], px: Px::new(w * l * 3 / 2), pts, full, bt709, light, says, key: h.kind == Kind::Key, poc: self.t.ids as i32, id: self.t.ids, refd: true, ..Default::default() }
     }
     /// Get ready for the blocks.
     fn start(&mut self, h: Head, s: Rc<Seq>, d: &[u8], tiles: Vec<(usize, usize)>, shown: bool, to: Rc<Frame>) -> Pic {
         let own = if h.grain.on && shown { Rc::new(Frame { w: to.w, h: to.h, crop: to.crop, px: Px::new(to.bytes()), full: to.full, bt709: to.bt709, ..Default::default() }) } else { to.clone() };
-        let mut raw = if s.bits > 8 { Some(Raw::new(s.bits, true, to.w, to.h)) } else { None };
+        let mut raw = if s.bits > 8 || to.light.is_some() { Some(Raw::new(s.bits, true, to.w, to.h)) } else { None };
         let planes = [0, 1, 2].map(|p| raw.as_ref().map_or_else(|| own.plane(p), |r| r.plane(p)));
         if raw.is_none() || Rc::ptr_eq(&own, &to) { own.px.open(&*own); }
         let mut f = Frame { w: to.w, h: to.h, px: own.px.lend(), ..Default::default() };
-        if s.mono { let n = to.w * to.h; if let Some(r) = &mut raw { r.px[n..].fill(512); } else { f.px[n..].fill(128); } }
+        if s.mono { let n = to.w * to.h; if let Some(r) = &mut raw { r.px[n..].fill(1 << s.bits - 1); } else { f.px[n..].fill(128); } }
         let from: [Option<Slot>; 8] = std::array::from_fn(|i| if h.intra || i == 0 { None } else { self.slots[h.refs[i - 1]].clone() });
         // what the chances were after another picture, or as every stream begins
         let first = if h.primary < 7 { from[h.primary + 1].clone() } else { None };
         let mut c = Box::<Cdfs>::default();
         match first.as_ref().and_then(|f| f.c.as_ref()) { Some(k) => (*c).clone_from(k), None => { c.modes(); c.coefs(h.q); } }
-        let bad = tiles.len() + 1 != h.tcols.len().saturating_sub(1) * h.trows.len().saturating_sub(1) + 1 || from.iter().flatten().any(|s| s.i.bits > 8 && s.f.raw.get().is_none() || s.i.bits == 8 && s.f.px.is_empty());
+        let bad = tiles.len() + 1 != h.tcols.len().saturating_sub(1) * h.trows.len().saturating_sub(1) + 1 || from.iter().flatten().any(|f| if raw.is_some() { f.f.raw.get().is_none_or(|r| r.bits != s.bits) } else { f.f.px.is_empty() });
         let (scans, wedges) = self.fixed();
         let mut w = Work::new(Rc::new(h), s, planes, (to.w, to.h), scans, wedges);
         w.was = first.filter(|f| (f.i.cols, f.i.rows) == (w.h.cols, w.h.rows)).and_then(|f| f.seg);
@@ -162,7 +176,7 @@ impl State {
         let old = &s.f;
         self.t.ids += 1;
         let id = self.t.ids;
-        let new = || Frame { w: old.w, h: old.h, crop: old.crop, px: Px::new(old.bytes()), pts, full: old.full, bt709: old.bt709, key: s.i.key, poc: id as i32, id, refd: true, ..Default::default() };
+        let new = || Frame { w: old.w, h: old.h, crop: old.crop, px: Px::new(old.bytes()), pts, full: old.full, bt709: old.bt709, light: old.light, says: old.says, key: s.i.key, poc: id as i32, id, refd: true, ..Default::default() };
         // a stream can go on from here as from any other one that needs nothing
         if s.i.key { for i in 0..8 { self.slots[i] = Some(s.clone()); } }
         if self.t.job == Job::Plan { let f = self.t.promise(new()); self.t.wait.push(f); self.t.show(0); return Some(()); }
@@ -296,7 +310,7 @@ fn after<S: Sample>(p: &Post, px: &mut [S], stage: u8, row: usize, m: &mut post:
 impl Reader for State {
     fn told(&mut self) -> &mut Told { &mut self.t }
     fn heard(&self) -> &Told { &self.t }
-    fn fresh(&self, same: bool) -> Box<dyn Reader> { Box::new(State { seq: if same { self.seq.clone() } else { None }, ..Default::default() }) }
+    fn fresh(&self, same: bool) -> Box<dyn Reader> { Box::new(State { seq: if same { self.seq.clone() } else { None }, notes: if same { self.notes } else { (0, 0) }, ..Default::default() }) }
     fn split<'a>(&self, d: &'a [u8]) -> Option<Vec<&'a [u8]>> { Some(pictures(d)) }
     fn nal(&mut self, d: &[u8], pts: i64) -> Option<()> {
         self.pic = None;
@@ -351,6 +365,7 @@ impl Reader for State {
         self.size = (head.upw, head.h);
         self.t.kept(&p.to);
     }
+    fn says(&self) -> Colours { self.seq.as_ref().map_or(Colours::default(), |s| s.says) }
     fn size(&self) -> Option<(usize, usize, [usize; 4])> { let (w, h) = self.size; if w == 0 { None } else { Some((w.next_multiple_of(64), h.next_multiple_of(64), [0, 0, w, h])) } }
 }
 /// The motion in every 8x8 samples, if it leads to an earlier picture

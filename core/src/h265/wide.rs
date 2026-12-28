@@ -5,13 +5,13 @@ use std::arch::x86_64::*;
 
 #[inline(always)] unsafe fn load(p: *const u8) -> __m128i { _mm_loadu_si128(p as *const __m128i) }
 #[inline(always)] unsafe fn low(p: *const u8) -> __m128i { _mm_loadl_epi64(p as *const __m128i) }
-#[inline(always)] unsafe fn get(p: *const i16) -> __m128i { _mm_loadu_si128(p as *const __m128i) }
-#[inline(always)] unsafe fn set(p: *mut i16, v: __m128i) { _mm_storeu_si128(p as *mut __m128i, v) }
+#[inline(always)] pub unsafe fn get(p: *const i16) -> __m128i { _mm_loadu_si128(p as *const __m128i) }
+#[inline(always)] pub unsafe fn set(p: *mut i16, v: __m128i) { _mm_storeu_si128(p as *mut __m128i, v) }
 /// Two numbers of 8 bits, or of 16, again and again
 #[inline(always)] unsafe fn pair8(a: i16, b: i16) -> __m128i { _mm_set1_epi16((a as u8 as u16 | (b as u8 as u16) << 8) as i16) }
-#[inline(always)] unsafe fn pair(a: i16, b: i16) -> __m128i { _mm_set1_epi32((a as u16 as u32 | (b as u16 as u32) << 16) as i32) }
+#[inline(always)] pub unsafe fn pair(a: i16, b: i16) -> __m128i { _mm_set1_epi32((a as u16 as u32 | (b as u16 as u32) << 16) as i32) }
 /// Lines of `w` samples from `o` on, `h` of them, are in there.
-#[inline(always)] fn sure(len: usize, o: usize, st: usize, w: usize, h: usize) { assert!(h > 0 && o + (h - 1) * st + w <= len); }
+#[inline(always)] pub fn sure(len: usize, o: usize, st: usize, w: usize, h: usize) { assert!(h > 0 && o + (h - 1) * st + w <= len); }
 /// Write the first w of 8 samples.
 #[inline(always)] unsafe fn tail(d: *mut u8, v: __m128i, w: usize) {
     match w { 8.. => _mm_storel_epi64(d as *mut __m128i, v), 4..=7 => { (d as *mut i32).write_unaligned(_mm_cvtsi128_si32(v)); if w == 6 { (d.add(4) as *mut i16).write_unaligned(_mm_extract_epi16::<2>(v) as i16); } } _ => (d as *mut i16).write_unaligned(_mm_extract_epi16::<0>(v) as i16) }
@@ -100,7 +100,7 @@ pub fn mean(d: &mut [u8], st: usize, a: &Way14, b: &Way14, w: usize, h: usize) {
 }
 
 /// Rows become columns.
-#[inline(always)] unsafe fn turn8(v: [__m128i; 8]) -> [__m128i; 8] {
+#[inline(always)] pub unsafe fn turn8(v: [__m128i; 8]) -> [__m128i; 8] {
     let a: [__m128i; 8] = std::array::from_fn(|i| if i & 1 == 0 { _mm_unpacklo_epi16(v[i / 2], v[i / 2 + 4]) } else { _mm_unpackhi_epi16(v[i / 2], v[i / 2 + 4]) });
     let b: [__m128i; 8] = std::array::from_fn(|i| if i & 1 == 0 { _mm_unpacklo_epi16(a[i / 2], a[i / 2 + 4]) } else { _mm_unpackhi_epi16(a[i / 2], a[i / 2 + 4]) });
     std::array::from_fn(|i| if i & 1 == 0 { _mm_unpacklo_epi16(b[i / 2], b[i / 2 + 4]) } else { _mm_unpackhi_epi16(b[i / 2], b[i / 2 + 4]) })

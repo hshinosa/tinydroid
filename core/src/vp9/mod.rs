@@ -5,7 +5,8 @@ mod edges;
 mod entropy;
 mod pixels;
 mod tables;
-use crate::video::{wide, Frame, Job, Px, Raw, Reader, Told};
+use crate::light::Colours;
+use crate::video::{Frame, Job, Px, Raw, Reader, Told};
 use block::{Tile, Work};
 use entropy::{Bool, Probs};
 use pixels::{Plane, Sample};
@@ -45,7 +46,7 @@ struct Pic {
 struct State {
     t: Told, slots: [Option<Rc<Frame>>; 8], ctx: Option<Box<[Probs; 4]>>,
     /// these stay from picture to picture
-    segs: Segs, deltas: ([i32; 4], [i32; 2]), full: bool, bt709: Option<bool>, /* 0: 8 */ bits: u32, /* the colours have the size of the brightness */ whole: bool,
+    segs: Segs, deltas: ([i32; 4], [i32; 2]), says: Colours, /* 0: 8 */ bits: u32, /* the colours have the size of the brightness */ whole: bool,
     /// of the last picture: its size, if it was shown, a key, its motion and segments
     size: (usize, usize), shown: bool, key: bool, motion: Vec<block::Motion>, map: Vec<u8>,
     pic: Option<Box<Pic>>,
@@ -149,8 +150,9 @@ impl State {
         let c = b.num(3);
         // red, green and blue: nobody shows that
         if c == 7 { return None; }
-        self.bt709 = match c { 0 => None, c => Some(c != 1 && c != 3) };
-        self.full = b.bit();
+        // (5 is BT.2020; its transfer is only known from the file)
+        let k = [2, 6, 1, 6, 7, 9, 2, 2][c as usize & 7];
+        self.says = Colours { primaries: k, matrix: k, full: Some(b.bit()), ..Default::default() };
         self.whole = profile & 1 != 0;
         // halved in one direction only: hardly anybody has that; the last bit has no meaning
         if self.whole && b.num(3) != 0 { return None; }
@@ -158,7 +160,8 @@ impl State {
     }
     fn frame(&self, h: &Head, pts: i64) -> Frame {
         let (w, l) = (h.w.next_multiple_of(64), h.h.next_multiple_of(64));
-        Frame { w, h: l, crop: [0, 0, h.w, h.h], px: Px::new(w * l * 3 / 2), pts, full: self.full, bt709: self.bt709.unwrap_or(wide(h.w, h.h)), key: h.key, poc: self.t.ids as i32, id: self.t.ids, refd: true, ..Default::default() }
+        let (says, light, full, bt709) = self.t.mean(self.says, h.w, h.h);
+        Frame { w, h: l, crop: [0, 0, h.w, h.h], px: Px::new(w * l * 3 / 2), pts, full, bt709, light, says, key: h.key, poc: self.t.ids as i32, id: self.t.ids, refd: true, ..Default::default() }
     }
     /// Get ready for the blocks.
     fn start(&mut self, h: Head, d: &[u8], to: Rc<Frame>) -> Pic {
@@ -166,7 +169,7 @@ impl State {
         if self.size != (h.w, h.h) { self.map = vec![]; }
         let was = if self.size == (h.w, h.h) && self.shown && !h.alone && !h.intra { std::mem::take(&mut self.motion) } else { vec![] };
         let from = if h.intra { [None, None, None] } else { h.refs.map(|r| self.slots[r].clone()) };
-        let raw = if self.bits > 8 || self.whole { Some(Raw::new(self.bits, !self.whole, to.w, to.h)) } else { None };
+        let raw = if self.bits > 8 || self.whole || to.light.is_some() { Some(Raw::new(self.bits.max(8), !self.whole, to.w, to.h)) } else { None };
         let planes = [0, 1, 2].map(|p| raw.as_ref().map_or_else(|| to.plane(p), |r| r.plane(p)));
         let k = match self.bits { 12 => 2, 10 => 1, _ => 0 };
         to.px.open(&*to);

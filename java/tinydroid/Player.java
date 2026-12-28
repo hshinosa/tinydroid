@@ -56,6 +56,9 @@ public final class Player implements Runnable {
     static native byte[] config(long m, int track);
     /** Which decoder a video needs, 0: H.264, 1: H.265, 2: VP9, 3: AV1; its parameter sets with start codes */
     static native int sort(long m, int track);
+    /** What the file says about the colours, as Codec.paint wants it; `screen`: whether it says that */
+    static native int[] colours(long m, int track);
+    static native boolean screen(long m, int track, double[] into);
     static native byte[] sets(long m, int track);
     /** Is it known what comes out? If not, a packet or two may tell; after `settle` that does not change any more. */
     private static native boolean sure(long s);
@@ -386,10 +389,10 @@ public final class Player implements Runnable {
                 boolean ok = sort >= 0 && Codec.known(p.format);
                 if (v == null || ok) { v = new int[] { 0, 0, (Integer) p.format.get(MediaFormat.KEY_WIDTH), (Integer) p.format.get(MediaFormat.KEY_HEIGHT), 0, ok ? 1 : 0 }; seen = mime; }
                 if (!ok) { android.util.Log.w("MediaPlayer", "no decoder for " + mime); continue; }
-                film = p; dec = Codec.open(sort);
+                film = p; dec = Codec.open(sort); Codec.say(dec, p.format);
                 // what VP9 has there is not for the decoder
                 for (int i = 0; i < 2 && sort != 2; i++) { byte[] c = own(p, i); if (c != null) { room(c.length).put(c); Codec.push(dec, ((sun.nio.ch.DirectBuffer) in).address(), c.length, 0); while (!Codec.work(dec, 300)) Thread.yield(); } }
-                // ten bits for a sample, for example
+                // colours in full size, for example
                 if (Codec.fits(dec) < 0) { android.util.Log.w("MediaPlayer", "no decoder for this kind of " + mime); Codec.close(dec); dec = 0; film = null; v[5] = 0; }
             }
         }

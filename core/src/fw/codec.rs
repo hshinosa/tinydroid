@@ -3,6 +3,7 @@
 use super::view::*;
 use crate::class::*;
 use crate::gfx::paint::Bmp;
+use crate::light::Colours;
 use crate::video::*;
 use crate::vm::*;
 use std::rc::Rc;
@@ -34,6 +35,7 @@ pub fn ours(vm: &mut Vm, a: A, class: &str) -> NRes {
 }
 fn dec(h: i64) -> &'static mut Decoder { unsafe { &mut *(h as usize as *mut Decoder) } }
 fn pic(h: i64) -> &'static Rc<Shot> { unsafe { &*(h as usize as *const Rc<Shot>) } }
+fn open(kind: u32) -> Decoder { match kind { 1 => Decoder::hevc(), 2 => Decoder::vp9(), 3 => Decoder::av1(), _ => Decoder::new() } }
 pub fn register(n: &mut Nats) {
     n.class("Landroid/media/MediaCodecList;");
     for s in ["native_init", "native_getCodecCount", "getCodecName", "getCanonicalName", "getAttributes", "getSupportedTypes", "findCodecByName", "native_getGlobalSettings", "getCodecCapabilities"] { n.n(s, java); }
@@ -71,7 +73,7 @@ pub fn register(n: &mut Nats) {
         "_getFrameAtTime", "_getFrameAtIndex", "_getImageAtIndex", "getThumbnailImageAtIndex"] { n.n(s, meta); }
 
     n.class("Ltinydroid/Codec;");
-    n.n("open", |_, a| Ok(crate::handle(match a.u(0) { 1 => Decoder::hevc(), 2 => Decoder::vp9(), 3 => Decoder::av1(), _ => Decoder::new() })));
+    n.n("open", |_, a| Ok(crate::handle(open(a.u(0)))));
     n.n("fits", |_, a| { let d = dec(a.j(0)); Ok(if d.size().is_some() { 1 } else if d.bad() > 0 { -1i64 as u64 } else { 0 }) });
     n.n("close", |_, a| { unsafe { drop(Box::from_raw(dec(a.j(0)))) } Ok(0) });
     n.n("push", |_, a| { dec(a.j(0)).push(unsafe { std::slice::from_raw_parts(a.j(2) as usize as *const u8, a.u(4) as usize) }, a.j(5)); Ok(0) });
@@ -82,6 +84,16 @@ pub fn register(n: &mut Nats) {
     n.n("next", |_, a| Ok(dec(a.j(0)).frame().map_or(0, crate::handle)));
     n.n("time", |_, a| Ok(pic(a.j(0)).pts as u64));
     n.n("size", |vm, a| { let f = pic(a.j(0)); let c = f.crop; Ok(vm.arr_ints(&[f.w as i32, f.h as i32, c[0] as i32, c[1] as i32, c[2] as i32, c[3] as i32]) as u64) });
+    n.n("say(JIII[B)V", |vm, a| { let i: &[u8] = if a.r(5) == 0 { &[] } else { vm.heap.bytes(a.r(5)) }; dec(a.j(0)).say(Colours::from_android(a.i(2), a.i(3), a.i(4), i)); Ok(0) });
+    // of a picture: of the samples in the stream, or of what is shown
+    n.n("colours(JZ)[I", |vm, a| { let c = pic(a.j(0)).names(a.z(2)); Ok(vm.arr_ints(&c) as u64) });
+    // of a film: what the file says, and where that is nothing the parameter sets
+    n.n("colours(I[B[I)[I", |vm, a| {
+        let v: [i32; 4] = std::array::from_fn(|i| vm.heap.r32(a.r(2), 8 + 4 * i as u32) as i32);
+        let mut c = Colours { primaries: v[0] as u8, transfer: v[1] as u8, matrix: v[2] as u8, full: match v[3] { 0 => Some(false), 1 => Some(true), _ => None }, peak: 0 };
+        if a.r(1) != 0 && matches!(a.u(0), 1 | 3) { let mut d = open(a.u(0)); d.push(vm.heap.bytes(a.r(1)), 0); d.work(1); c = c.or(d.says()); }
+        Ok(vm.arr_ints(&c.android()) as u64)
+    });
     n.n("want", |_, a| { pic(a.j(0)).want(); Ok(0) });
     // as a bitmap, which holds on to the picture
     n.n("picture", |vm, a| { let f = pic(a.j(0)).clone(); f.look(); super::graphics::new_bitmap(vm, Bmp::video(f), 160, None, false) });
@@ -111,8 +123,11 @@ pub fn register(n: &mut Nats) {
         let (w, h) = ((w + 1 & !1).min(f.w - l), (h + 1 & !1).min(f.h - t));
         if (vm.get_field(a.r(2), "capacity") as usize) < w * h * 3 / 2 { return Ok(0); }
         let o = unsafe { std::slice::from_raw_parts_mut(p as *mut u8, w * h * 3 / 2) };
+        // an app that takes the samples themselves gets those of the stream, and is told what they mean
+        let own = f.told();
+        let px = own.as_deref().unwrap_or(&f.px[..]);
         let mut at = 0;
-        for k in 0..3 { let s = (k > 0) as usize; let (b, st) = f.plane(k); for y in 0..h >> s { let n = w >> s; o[at..at + n].copy_from_slice(&f.px[b + ((t >> s) + y) * st + (l >> s)..][..n]); at += n; } }
+        for k in 0..3 { let s = (k > 0) as usize; let (b, st) = f.plane(k); for y in 0..h >> s { let n = w >> s; o[at..at + n].copy_from_slice(&px[b + ((t >> s) + y) * st + (l >> s)..][..n]); at += n; } }
         Ok(at as u64)
     });
 }

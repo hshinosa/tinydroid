@@ -22,10 +22,9 @@ Nothing here has a date.
 | `<queries>` in a manifest is not looked at: an app for Android 11 without `QUERY_ALL_PACKAGES` does not see the others | `sees` in `java/tinydroid/Pm.java` |
 | The debugger cannot change code while it runs ("Apply Changes"), drop frames, count the objects of a class, or tell when threads wait for each other's locks; there is none for native code | `core/src/debug/jdwp.rs`, `core/src/a64/` |
 | Location for pages in a WebView (`onGeolocationPermissionsShowPrompt`) | `java/tinydroid/WebPage.java`, `java/tinydroid/Place.java` |
-| A decoder for H.265 with more than 8 bits; now only apps that bring their own can play these | `core/src/vp9/` shows how one keeps more than 8 bits |
 | Encoder and decoder for AMR; recordings that ask for it are AAC. The half of Opus that is made for voices (SILK) at few bits, which the decoder knows and the encoder does not | `core/src/sound/opus/encode.rs` shows how one is built in, `java/tinydroid/Tones.java` how it gets to the apps |
 | Encoders for H.265 and VP9; H.264 is there | `core/src/h264/encode.rs` shows how one is built in, `java/tinydroid/Avc.java` how it gets to the apps |
-| Showing PDF files (`PdfRenderer`) | `core/src/fw/pdf.rs` |
+| PDF files: JPEG 2000 pictures (nothing is drawn), ICC profiles (they count as the usual colours), groups that see through to what lies below them, transfer functions; changing a file (`PdfEditor`) | `core/src/pdf/` |
 | Printing on paper; now a page becomes a PDF file | `java/tinydroid/Paper.java` |
 | RenderScript that an app brings itself; the ready-made scripts work | `core/src/fw/script.rs` |
 | Hyphenation for other languages than English | `core/src/gfx/hyphen.rs` |

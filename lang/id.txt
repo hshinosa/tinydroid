@@ -1310,8 +1310,8 @@ macOS tidak mengizinkan Tinydroid menampilkan notifikasi aplikasi. Ini bisa diub
 macOS refuses the notifications of apps, because Tinydroid.app is not signed as a whole. This command in Terminal does that: codesign --force -s - Tinydroid.app. Until then the icon in the Dock counts them.
 macOS menolak notifikasi aplikasi karena Tinydroid.app belum ditandatangani secara utuh. Perintah ini di Terminal melakukannya: codesign --force -s - Tinydroid.app. Sampai saat itu ikon di Dock menghitungnya.
 
-macOS refuses the notifications of apps and does not say why. The icon in the Dock counts them instead.
-macOS menolak notifikasi aplikasi tanpa menyebutkan alasannya. Sebagai gantinya, ikon di Dock menghitungnya.
+macOS refuses the notifications of apps and does not say why. It does so while Tinydroid.app is in a folder for temporary files: move it to Applications. The icon in the Dock counts them instead.
+macOS menolak notifikasi aplikasi dan tidak menyebutkan alasannya. Itu terjadi selama Tinydroid.app berada di folder untuk berkas sementara: pindahkan ke Applications. Sebagai gantinya, ikon di Dock menghitungnya.
 
 macOS does not let Tinydroid know the location. That can be changed in System Settings, Privacy and Security, Location Services.
 macOS tidak mengizinkan Tinydroid mengetahui lokasi. Itu bisa diubah di Pengaturan Sistem, Privasi dan Keamanan, Layanan Lokasi.

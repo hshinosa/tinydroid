@@ -81,7 +81,7 @@ That is an ad hoc signature: it needs no account at Apple, and says only that no
 
 The program for tests (`FOR=tests bash tools/dev/macos.sh …`) can take pictures of itself and end: `open -n Tinydroid.app --args --shot $HOME/pictures,9000`. In the folder are then the page, the window, and `check.txt` with what the page has said; if there is a file `do.js` in it before, the page runs that after three seconds. Start it with `open`, as macOS asks about the camera and so on in the name of whoever has started a program.
 
-Whether macOS takes notifications shows `tests/kabar/do.js`. Allow them when macOS asks, within 15 seconds:
+Whether macOS takes notifications shows `tests/kabar/do.js`. The app must not be in `/tmp` or another folder for temporary files, where macOS refuses them to every program. Allow them when macOS asks, within 15 seconds:
 
     mkdir -p /tmp/kabar && cp tests/kabar/do.js /tmp/kabar/ && open -n -W Tinydroid.app --args --data /tmp/kabar/data --shot /tmp/kabar,45000; grep notifications: /tmp/kabar/data/window.log
 

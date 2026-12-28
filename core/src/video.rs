@@ -7,6 +7,7 @@
 //! player gets is a promise. And later the contents, a little ahead of what somebody looks at;
 //! until then a picture is a few kilobytes of packed data.
 use crate::ghost;
+use crate::light::{Colours, Light, Map};
 use std::any::Any;
 use std::cell::{Cell, OnceCell, RefCell};
 use std::collections::VecDeque;
@@ -63,22 +64,24 @@ impl Drop for Px {
         if ASIDE.get() || !ghost::give(self.p.get()) { unsafe { drop(Box::from_raw(std::ptr::slice_from_raw_parts_mut(self.p.get() as *mut u8, self.n))); } }
     }
 }
-/// The samples of a picture as they are in the stream, if they have more than 8 bits or the colours are in full size: other pictures are made from these. What everybody looks at has 8 bits and half the
+/// The samples of a picture as they are in the stream, if they have more than 8 bits, colours in full size, or colours that a normal screen does not know (light.rs): other pictures are made from these. What everybody looks at has 8 bits and half the
 /// colours, and is made from this once it is complete.
 pub struct Raw { pub bits: u32, /* the colours have half the size */ pub half: bool, pub w: usize, pub h: usize, pub px: Vec<u16> }
 impl Raw {
     pub fn new(bits: u32, half: bool, w: usize, h: usize) -> Raw { Raw { bits, half, w, h, px: vec![0; if half { w * h * 3 / 2 } else { w * h * 3 }] } }
     /// (offset, stride) of a plane
     pub fn plane(&self, p: usize) -> (usize, usize) { let (y, k) = (self.w * self.h, self.half as usize); (if p == 0 { 0 } else { y + (p - 1) * (y >> 2 * k) }, if p == 0 { self.w } else { self.w >> k }) }
-    /// The same for `d`, which has 8 bits, half the colours and the same size
-    fn show(&self, d: &mut [u8]) {
+    /// Lines `from` to `to`, both even, for `d`, which has 8 bits, half the colours and the same size
+    pub fn show(&self, d: &mut [u8], from: usize, to: usize) {
         let (n, more) = (self.w * self.h, self.bits - 8);
+        let (a, b) = (from * self.w, to * self.w);
         let less = |d: &mut [u8], s: &[u16]| { let half = 1u16 << more >> 1; for (d, s) in d.iter_mut().zip(s) { *d = (s + half >> more).min(255) as u8; } };
-        if self.half { return less(&mut d[..n * 3 / 2], &self.px); }
-        less(&mut d[..n], &self.px[..n]);
+        less(&mut d[a..b], &self.px[a..b]);
+        if self.half { for p in 0..2 { let o = n + p * n / 4; less(&mut d[o + a / 4..o + b / 4], &self.px[o + a / 4..o + b / 4]); } return; }
         for p in 1..3 {
             let (at, w) = self.plane(p);
-            for (y, d) in d[n + (p - 1) * n / 4..][..n / 4].chunks_exact_mut(w / 2).enumerate() {
+            for (y, d) in d[n + (p - 1) * n / 4..][a / 4..b / 4].chunks_exact_mut(w / 2).enumerate() {
+                let y = y + from / 2;
                 let (a, b) = self.px[at + 2 * y * w..][..2 * w].split_at(w);
                 for (x, d) in d.iter_mut().enumerate() { *d = ((a[2 * x] + a[2 * x + 1] + b[2 * x] + b[2 * x + 1] + (2 << more) as u16) >> more + 2).min(255) as u8; }
             }
@@ -92,7 +95,7 @@ pub struct Frame {
     /// left, top, width and height of the part to show
     pub crop: [usize; 4],
     pub px: Px,
-    pub pts: i64, pub full: bool, pub bt709: bool,
+    pub pts: i64, pub full: bool, pub bt709: bool, /* the stream has other colours: those that everybody looks at are made of them */ pub light: Option<Light>, /* and what is known of them */ pub says: Colours,
     /// starts the stream anew
     pub key: bool,
     pub poc: i32, pub id: u32,
@@ -103,8 +106,8 @@ pub struct Frame {
     pub(crate) done: Cell<bool>, /* how many `Shot`s there are */ pub(crate) given: Cell<u32>, pub(crate) core: Weak<RefCell<Core>>,
     /// motion, as later pictures need it to guess theirs: whatever the decoder keeps
     pub motion: OnceCell<Box<dyn Any>>,
-    /// more than `px` has room for
-    pub raw: OnceCell<Rc<Raw>>,
+    /// more than `px` has room for; `rough`: that is not made of it yet
+    pub raw: OnceCell<Rc<Raw>>, pub(crate) rough: Cell<bool>,
 }
 impl Frame {
     /// Somebody looks at this picture: it has to be there now, and the next ones are due soon.
@@ -145,8 +148,15 @@ impl Frame {
         f.px.open(&*f);
         f
     }
-    /// The samples are those of `r`, which has the same size.
-    pub fn made(&self, r: Rc<Raw>) { if (r.w, r.h, self.vu) == (self.w, self.h, false) && self.px.len() == r.w * r.h * 3 / 2 { r.show(&mut self.px.lend()); let _ = self.raw.set(r); } }
+    /// The samples are those of `r`, which has the same size. What is shown is made of them next (`Core::finer`).
+    pub fn made(&self, r: Rc<Raw>) { if (r.w, r.h, self.vu) == (self.w, self.h, false) && self.px.len() == r.w * r.h * 3 / 2 { self.rough.set(self.raw.set(r).is_ok()); } }
+    /// What an app is to know about the colours (`Colours::android`): of the samples in the stream, or of those that everybody looks at
+    pub fn names(&self, own: bool) -> [i32; 3] {
+        let [s, t, r] = if self.light.is_some() && !own { [0; 3] } else { self.says.android() };
+        [if s != 0 { s } else if self.bt709 { 1 } else { 4 }, t.max(3 * (t == 0) as i32), if r != 0 { r } else { 2 - self.full as i32 }]
+    }
+    /// The samples of the stream with 8 bits, if what is shown is something else
+    pub fn told(&self) -> Option<Vec<u8>> { self.light?; let r = self.raw.get()?; let mut d = vec![0; r.w * r.h * 3 / 2]; r.show(&mut d, 0, r.h); Some(d) }
     /// All three planes, one after the other as they lie here
     pub fn fill(&self, d: &[u8]) { let n = d.len().min(self.px.n); unsafe { std::ptr::copy_nonoverlapping(d.as_ptr(), self.px.as_ptr() as *mut u8, n); } }
     /// V and U came in turns behind the brightness: each in its own plane
@@ -212,6 +222,8 @@ pub enum Job { /* headers, to say what comes */ Plan, #[default] Decode, /* head
 #[derive(Default)]
 pub struct Told {
     pub job: Job, core: Weak<RefCell<Core>>,
+    /// what the file says about the colours, or the app
+    pub said: Colours,
     /// pictures that wait for their place in the order of display, that have it, and all as they come in the stream
     pub wait: Vec<Rc<Frame>>, pub out: VecDeque<Rc<Frame>>, due: VecDeque<Rc<Frame>>,
     lost: Vec<Rc<Frame>>,
@@ -228,8 +240,13 @@ impl Told {
         f.seq = Cell::new(-1);
         Rc::new(f)
     }
+    /// What the colours of a picture mean, of which the stream itself says `c`: is there more in them than a normal screen shows, are they in full range, and are they those of BT.709?
+    pub fn mean(&self, c: Colours, w: usize, h: usize) -> (Colours, Option<Light>, bool, bool) {
+        let c = c.or(self.said);
+        match c.light() { Some(l) => (c, Some(l), false, true), None => (c, None, c.full.unwrap_or(false), match c.matrix { 1 | 7 => true, 2 => wide(w, h), _ => false }) }
+    }
     /// It is decoded.
-    pub fn kept(&mut self, f: &Rc<Frame>) { f.done.set(true); self.out.push_back(f.clone()); }
+    pub fn kept(&mut self, f: &Rc<Frame>) { self.out.push_back(f.clone()); }
     /// Hand out pictures in the order of their time until only `keep` are waiting.
     pub fn show(&mut self, keep: usize) {
         while self.wait.len() > keep { let k = (0..self.wait.len()).min_by_key(|i| self.wait[*i].poc).unwrap(); self.out.push_back(self.wait.swap_remove(k)); }
@@ -256,6 +273,7 @@ pub trait Reader {
     /// The picture is complete.
     fn finish(&mut self);
     fn size(&self) -> Option<(usize, usize, [usize; 4])>;
+    fn says(&self) -> Colours { Colours::default() }
 }
 pub struct Core {
     plan: Box<dyn Reader>, real: Box<dyn Reader>,
@@ -266,6 +284,8 @@ pub struct Core {
     wanted: i32,
     /// pictures in other hands that are not decoded yet; nobody brings more input
     owed: usize, closed: bool,
+    /// Decoded pictures of which the one that is shown has to be made yet, and how many lines of the first of them are there; the way from their colours to those of a screen
+    rough: VecDeque<Rc<Frame>>, lines: usize, map: Option<Box<Map>>,
 }
 pub struct Decoder { c: Rc<RefCell<Core>> }
 
@@ -284,7 +304,7 @@ impl Decoder {
             let mut plan = r.fresh(true);
             plan.told().job = Job::Plan;
             plan.told().core = w.clone();
-            RefCell::new(Core { plan, real: r, todo: VecDeque::new(), n: 0, shown: -1, wanted: -1, owed: 0, closed: false })
+            RefCell::new(Core { plan, real: r, todo: VecDeque::new(), n: 0, shown: -1, wanted: -1, owed: 0, closed: false, rough: VecDeque::new(), lines: 0, map: None })
         }) }
     }
     fn close(&mut self) { let mut c = self.c.borrow_mut(); c.closed = true; c.plan = c.plan.fresh(false); c.rest(); }
@@ -314,6 +334,8 @@ impl Decoder {
     }
     /// Size of the pictures to come: whole, and the part to show.
     pub fn size(&self) -> Option<(usize, usize, [usize; 4])> { self.c.borrow().plan.size() }
+    /// What the parameter sets say about the colours
+    pub fn says(&self) -> Colours { self.c.borrow().plan.says() }
     /// The next picture in the order of display, or the promise of it
     pub fn frame(&mut self) -> Option<Rc<Shot>> {
         let f = self.c.borrow_mut().plan.told().out.pop_front()?;
@@ -321,8 +343,10 @@ impl Decoder {
     }
     /// Units that could not be decoded
     pub fn bad(&self) -> u32 { self.c.borrow().real.heard().bad }
+    /// What the colours mean, for a stream that does not say it itself. Before the first picture.
+    pub fn say(&self, c: Colours) { let mut k = self.c.borrow_mut(); k.plan.told().said = c; k.real.told().said = c; }
     /// Forget everything but the parameter sets (a jump in the stream). Pictures in other hands stay what they are.
-    pub fn flush(&mut self) { let n = Decoder::with(self.c.borrow().plan.fresh(true)); *self = n; }
+    pub fn flush(&mut self) { let (n, c) = { let c = self.c.borrow(); (Decoder::with(c.plan.fresh(true)), c.plan.heard().said) }; n.say(c); *self = n; }
     /// No more input: show what is left.
     pub fn drain(&mut self) { let mut c = self.c.borrow_mut(); c.plan.finish(); c.plan.told().show(0); c.order(); }
     /// Is there something that `work` should do now?
@@ -340,17 +364,20 @@ impl Core {
     fn next(&self, f: Option<&Frame>) -> bool {
         let r = self.real.now();
         let due = &self.real.heard().due;
-        if let Some(f) = f { return !f.done.get() && (r.is_some() || !self.todo.is_empty()); }
+        if let Some(f) = f { return !f.done.get() && (r.is_some() || !self.todo.is_empty() || !self.rough.is_empty()); }
+        if !self.rough.is_empty() { return true; }
         // the first picture is enough as long as nobody looks at the others
         let end = self.wanted.max(if self.shown <= 0 { 0 } else { self.shown + LEAD });
         let soon = |f: &Rc<Frame>| (0..=end).contains(&f.seq.get()) && !f.done.get();
         r.map_or(false, soon) || due.iter().any(soon) || /* parameters */ due.is_empty() && r.is_none() && !self.todo.is_empty()
     }
     /// Without input, and without anybody who waits for a picture, nothing is needed any more.
-    fn rest(&mut self) { if self.closed && self.owed == 0 { self.todo = VecDeque::new(); self.real = self.real.fresh(false); } }
+    fn rest(&mut self) { if self.closed && self.owed == 0 { self.todo = VecDeque::new(); self.real = self.real.fresh(false); self.rough.clear(); self.map = None; } }
     fn turn(&mut self, mut n: usize, f: Option<&Frame>) -> bool {
         loop {
             if !self.next(f) { return true; }
+            if !self.finer(&mut n) { return false; }
+            if f.is_some_and(|f| f.done.get()) { return true; }
             let r = &mut self.real;
             if !r.step(&mut n) { return false; }
             if r.now().is_some() && self.todo.front().map_or(false, |t| t.0.is_empty()) {
@@ -372,8 +399,28 @@ impl Core {
             self.kept();
         }
     }
+    /// What is shown of a picture with more than 8 bits or other colours is made here, some lines at a time: that takes a while. False: not all of it yet
+    fn finer(&mut self, n: &mut usize) -> bool {
+        while let Some(f) = self.rough.front().cloned() {
+            let Some(r) = f.raw.get() else { self.rough.pop_front(); continue };
+            if self.lines == 0 { if let Some(l) = f.light { if !self.map.as_ref().is_some_and(|m| m.fits(l, r.bits)) { self.map = Some(Box::new(Map::new(l, r.bits))); } } }
+            while self.lines < r.h {
+                if *n == 0 { return false; }
+                let to = (self.lines + 16).min(r.h);
+                let mut d = f.px.lend();
+                match &mut self.map { Some(m) if f.light.is_some() => { m.lines(r, &mut d, self.lines, to, (f.crop[0] + f.crop[2]).min(r.w)); *n = n.saturating_sub(r.w / 40 + 1); } _ => { r.show(&mut d, self.lines, to); *n = n.saturating_sub(r.w / 200 + 1); } }
+                self.lines = to;
+            }
+            self.lines = 0;
+            self.rough.pop_front();
+            f.rough.set(false);
+            self.there(&f);
+        }
+        true
+    }
+    fn there(&mut self, f: &Frame) { f.done.set(true); if f.given.get() > 0 { self.owed -= 1; } }
     /// Promises that were kept
-    fn kept(&mut self) { for f in std::mem::take(&mut self.real.told().out) { if f.given.get() > 0 { self.owed -= 1; } } for f in std::mem::take(&mut self.real.told().lost) { self.lost(&f); } }
+    fn kept(&mut self) { for f in std::mem::take(&mut self.real.told().out) { if f.rough.get() { self.rough.push_back(f); } else { self.there(&f); } } for f in std::mem::take(&mut self.real.told().lost) { self.lost(&f); } }
     /// There is nothing from which this picture could be made: it stays grey.
     fn lost(&mut self, f: &Frame) { f.px.open(f); unsafe { std::ptr::write_bytes(f.px.p.get() as *mut u8, 128, f.px.n); } f.done.set(true); if f.given.get() > 0 { self.owed -= 1; } }
 }

@@ -136,7 +136,7 @@ public class Atur extends Activity {
         switch (Setelan.deskState()) {
             case "no": return tr("macOS does not let Tinydroid show the notifications of apps. That can be changed in System Settings, Notifications.");
             case "sign": return tr("macOS refuses the notifications of apps, because Tinydroid.app is not signed as a whole. This command in Terminal does that: codesign --force -s - Tinydroid.app. Until then the icon in the Dock counts them.");
-            case "never": return tr("macOS refuses the notifications of apps and does not say why. The icon in the Dock counts them instead.");
+            case "never": return tr("macOS refuses the notifications of apps and does not say why. It does so while Tinydroid.app is in a folder for temporary files: move it to Applications. The icon in the Dock counts them instead.");
             default: return tr("Notifications of apps also appear among those of this computer. A click on one opens its app here.");
         }
     }

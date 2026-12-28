@@ -324,6 +324,16 @@ Tinydroid.app (`host/src/unix/mac/window.rs`) is a second process of the same pr
 
 An activity that another activity has started waits until other threads that have work have done it, 30 ms at most (`Atm.others`). On a phone that delay exists by itself, and some apps rely on it.
 
+### PDF files
+
+`PdfRenderer` on a phone is PDFium, some megabytes of C++. Here it is code of our own, `core/src/pdf`, which draws with the same canvas as everything else.
+
+- `mod.rs` is the file: objects are read when somebody asks for them, from the bytes of the file. If the tables that say where they are do not hold, it looks through the file and makes its own. `filter.rs` undoes keys (RC4, AES, with an empty password) and filters, `ccitt.rs` and `jbig2.rs` are for scanned pages, JPEG goes through zune-jpeg.
+- `draw.rs` follows the orders on a page. Shapes are worked out in pixels, then `gfx/canvas.rs` fills them; groups, masks and blend modes are its layers. As in PDFium, upright rectangles and pictures take whole pixels and no line is thinner than one.
+- `picture.rs` makes a picture smaller line by line, to the size that it has on the screen, so that a scanned page never lies in memory in full size and colour.
+- `fonts.rs` and `glyphs.rs` have fonts of the file (Type 1, CFF, TrueType, Type 3); others are replaced by those of the system with the widths that the file wants. `names.rs` is made by `tools/pdf/names.py`.
+- Nobody knows who wrote a file. Each page has a budget of work (`Fuel`), and depth, sizes and lists have their limits: a page that wants more is left as far as it came.
+
 ## OpenGL ES
 
 The renderer is in `core/src/gl/`. It needs no graphics card and no other libraries. Native code and Java use the same functions (`fw/gl.rs`).
@@ -351,9 +361,11 @@ Games may use the graphics card of the PC: `--gl gpu`, or the settings. Without 
 
 ## Video and sound
 
-H.264, H.265 (8 bits, progressive), VP9 and AV1 (main profile) are decoded in `core/src/h264`, `core/src/h265`, `core/src/vp9` and `core/src/av1`, with common parts in `video.rs`. They are announced as codecs of the device (`Codec.java`). H.265 with 10 bits is refused when the codec starts, so that the app can choose another decoder.
+H.264, H.265 (4:2:0 with 8 to 12 bits, progressive), VP9 and AV1 (main profile) are decoded in `core/src/h264`, `core/src/h265`, `core/src/vp9` and `core/src/av1`, with common parts in `video.rs`. They are announced as codecs of the device (`Codec.java`). What a decoder does not know, such as H.265 with colours in full size, is refused when the codec starts, so that the app can choose another one.
 
-Everything that shows pictures here takes 8 bits and colours of half the size. For VP9 and AV1 with more bits, or with colours in full size, the decoder keeps the samples as they are beside such a picture (`Raw` in `video.rs`), because the next pictures are made from them. The code for both is the same, written for any `Sample`; for 8 bits the compiler leaves out what only the others need. Nothing translates the colours of HDR.
+Everything that shows pictures here takes 8 bits and colours of half the size. For H.265, VP9 and AV1 with more bits, or with colours in full size, the decoder keeps the samples as they are beside such a picture (`Raw` in `video.rs`), because the next pictures are made from them. The code for both is the same, written for any `Sample` (the inner loops of H.265 are written twice, `wide.rs` and `more.rs`); for 8 bits the compiler leaves out what only the others need.
+
+Films with PQ or HLG, or with the colours of BT.2020, become normal pictures when they are complete (`light.rs`): everything that shows them, a window, a texture of OpenGL, an `ImageReader` or a bitmap, reads the same memory, so nobody else has to know of it. What the colours mean is said by the stream (VUI and messages of H.265, the sequence header and metadata of AV1), and where it is silent by the file (`colr`, `mdcv`, `clli`, `vpcC`, `Colour` of Matroska) or by the app in its `MediaFormat`. The way is: light in candela per square metre; the curve of BT.2390 on the brightest of red, green and blue, from the brightest of the film (1000 if nobody says it) down to 203, the white of BT.2408, which leaves everything that is darker than about 90 as it is; the primaries of BT.709, where what lies outside is cut off; a gamma of 2.2. It is worked out for a grid of 65 x 129 x 129 colours, a column when it is needed first, and the colours between are interpolated: 7 to 10 ms for a picture of 1080p. As on a phone whose decoder does this, the output format says BT.709 and SDR for a surface; an app that takes the samples from a buffer gets those of the stream, and is told PQ or HLG.
 
 The decoder for AV1 is written after the standard, like the others, although there is a good one in Rust: rav1d, which began as dav1d. These were the reasons (December 2026, rav1d 1.1.0, one thread, milliseconds for a picture with 8 bits):
 

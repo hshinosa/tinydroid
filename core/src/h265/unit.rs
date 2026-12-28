@@ -4,7 +4,7 @@ use super::tables::*;
 use super::*;
 
 /// Decode the next unit. Some(true): more of the slice follows. None: that makes no sense.
-pub fn decode(p: &mut Pic, s: &mut Slice) -> Option<bool> {
+pub fn decode<S: Sample>(p: &mut Pic, s: &mut Slice) -> Option<bool> {
     let lay = s.lay.clone();
     let (at, all) = (s.at, lay.rs.len());
     let rs = lay.rs[at] as usize;
@@ -19,10 +19,10 @@ pub fn decode(p: &mut Pic, s: &mut Slice) -> Option<bool> {
     if at == 0 || lay.tile[at] != lay.tile[at - 1] { s.c.cx = entropy::contexts(s.h.table, s.h.qp); s.prev = s.h.qp; }
     else if sync && x == left { s.c.cx = match &s.row { Some(r) if s.near[2] => **r, _ => entropy::contexts(s.h.table, s.h.qp) }; s.prev = s.h.qp; }
     p.sl[rs] = s.num;
-    if s.h.sao[0] || s.h.sao[1] { p.sao[rs] = if s.near[0] && s.c.bit(SAO_MERGE) == 1 { p.sao[rs - 1] } else if s.near[1] && s.c.bit(SAO_MERGE) == 1 { p.sao[rs - p.cw] } else { sao(&mut s.c, s.h.sao) }; }
+    if s.h.sao[0] || s.h.sao[1] { p.sao[rs] = if s.near[0] && s.c.bit(SAO_MERGE) == 1 { p.sao[rs - 1] } else if s.near[1] && s.c.bit(SAO_MERGE) == 1 { p.sao[rs - p.cw] } else { sao(&mut s.c, s.h.sao, s.sps.bits) }; }
     let log = s.sps.ctb;
     s.qp = s.prev;
-    tree(p, s, x << log, y << log, log, 0)?;
+    tree::<S>(p, s, x << log, y << log, log, 0)?;
     if sync && x == left + 1 { s.row = Some(Box::new(s.c.cx)); }
     if s.c.over() { return None; }
     let end = s.c.last();
@@ -31,7 +31,8 @@ pub fn decode(p: &mut Pic, s: &mut Slice) -> Option<bool> {
     if lay.tile[s.at] != lay.tile[at] || sync && { let x = lay.rs[s.at] as usize % p.cw; x == lay.left[x] as usize } { if !s.c.last() { return None; } s.c.again(); }
     Some(true)
 }
-fn sao(c: &mut Cabac, on: [bool; 2]) -> Sao {
+fn sao(c: &mut Cabac, on: [bool; 2], bits: u32) -> Sao {
+    let most = (1 << bits.min(10) - 5) - 1;
     let mut o = Sao::default();
     for k in 0..3 {
         if !on[(k > 0) as usize] { continue; }
@@ -39,7 +40,7 @@ fn sao(c: &mut Cabac, on: [bool; 2]) -> Sao {
         o.kind[k] = if k == 2 { o.kind[1] } else if c.bit(SAO_TYPE) == 0 { 0 } else { 1 + c.raw() as u8 };
         if o.kind[k] == 0 { continue; }
         let mut v = [0i8; 4];
-        for v in &mut v { *v = c.ones(7) as i8; }
+        for v in &mut v { *v = c.ones(most) as i8; }
         if o.kind[k] == 1 { for v in &mut v { if *v != 0 && c.raw() == 1 { *v = -*v; } } o.class[k] = c.raws(5) as u8; }
         else { v[2] = -v[2]; v[3] = -v[3]; o.class[k] = if k == 2 { o.class[1] } else { c.raws(2) as u8 }; }
         o.off[k] = v;
@@ -56,7 +57,7 @@ fn fill<T: Copy>(v: &mut [T], w4: usize, at: usize, w: usize, h: usize, x: T) { 
     let (x, y) = (x as usize, y as usize);
     match ((x >> log) as i32 - (from.0 >> log) as i32, (y >> log) as i32 - (from.1 >> log) as i32) { (0, 0) => z(x, y) <= z(from.0, from.1), (-1, 0) => s.near[0], (0, -1) => s.near[1], (1, -1) => s.near[2], (-1, -1) => s.near[3], _ => false }
 }
-fn tree(p: &mut Pic, s: &mut Slice, x: usize, y: usize, log: u32, depth: u32) -> Option<()> {
+fn tree<S: Sample>(p: &mut Pic, s: &mut Slice, x: usize, y: usize, log: u32, depth: u32) -> Option<()> {
     let n = 1 << log;
     let (w, h) = (p.sps.w, p.sps.h);
     let split = if log == p.sps.cb { false } else if x + n <= w && y + n <= h {
@@ -76,16 +77,16 @@ fn tree(p: &mut Pic, s: &mut Slice, x: usize, y: usize, log: u32, depth: u32) ->
     } }
     if split {
         let k = n / 2;
-        for (dx, dy) in [(0, 0), (k, 0), (0, k), (k, k)] { if x + dx < w && y + dy < h { tree(p, s, x + dx, y + dy, log - 1, depth + 1)?; } }
+        for (dx, dy) in [(0, 0), (k, 0), (0, k), (k, k)] { if x + dx < w && y + dy < h { tree::<S>(p, s, x + dx, y + dy, log - 1, depth + 1)?; } }
         return Some(());
     }
-    block(p, s, x, y, log, depth)
+    block::<S>(p, s, x, y, log, depth)
 }
 /// A coding block while it is being decoded
 struct Cu { x: usize, y: usize, log: u32, intra: bool, raw: bool, /* four parts with a mode each */ four: bool, modes: [u8; 4], cmode: u8, /* how often the transform may be divided, and if it has to be once */ depth: u32, must: bool }
 /// How a block of motion is cut in two: at which quarter, and is the cut upright. (4, _): not at all; (0, _): in four
 type Cut = (usize, bool);
-fn block(p: &mut Pic, s: &mut Slice, x: usize, y: usize, log: u32, depth: u32) -> Option<()> {
+fn block<S: Sample>(p: &mut Pic, s: &mut Slice, x: usize, y: usize, log: u32, depth: u32) -> Option<()> {
     let n = 1usize << log;
     let (n4, w4, at) = (n >> 2, p.w4, p.i(x >> 2, y >> 2));
     let raw = s.pps.bypass && s.c.bit(BYPASS) == 1;
@@ -98,7 +99,7 @@ fn block(p: &mut Pic, s: &mut Slice, x: usize, y: usize, log: u32, depth: u32) -
             fill(&mut p.fl, w4, at, n4, n4, SKIP | keep);
             fill(&mut p.md, w4, at, n4, n4, 1 | (depth as u8) << 6);
             mark(p, s, x, y, n, n, LEFT_T, TOP_T);
-            part(p, s, &u, x, y, n, n, 0, (4, false), true, depth)?;
+            part::<S>(p, s, &u, x, y, n, n, 0, (4, false), true, depth)?;
             fill(&mut p.qp, w4, at, n4, n4, s.qp as i8);
             s.prev = s.qp;
             return Some(());
@@ -122,8 +123,9 @@ fn block(p: &mut Pic, s: &mut Slice, x: usize, y: usize, log: u32, depth: u32) -
             fill(&mut p.md, w4, at, n4, n4, 1 | (depth as u8) << 6);
             if !smooth { fill(&mut p.fl, w4, at, n4, n4, INTRA | RAW); }
             mark(p, s, x, y, n, n, LEFT_T, TOP_T);
+            let bits = p.sps.bits;
             let mut b = Bits::plain(s.c.bytes((n * n * bl as usize + n * n / 2 * bc as usize).div_ceil(8))?);
-            for c in 0..3 { let k = (c > 0) as usize; let (o, st) = p.f.plane(c); let l = if c == 0 { bl } else { bc }; for r in 0..n >> k { for q in &mut p.f.px[o + ((y >> k) + r) * st + (x >> k)..][..n >> k] { *q = (b.u(l) << (8 - l)) as u8; } } }
+            for c in 0..3 { let k = (c > 0) as usize; let (o, st) = p.f.plane(c); let l = if c == 0 { bl } else { bc }; for r in 0..n >> k { for q in &mut S::made(p).px[o + ((y >> k) + r) * st + (x >> k)..][..n >> k] { *q = S::of((b.u(l) << bits - l) as i32); } } }
             fill(&mut p.qp, w4, at, n4, n4, s.qp as i8);
             s.prev = s.qp;
             return Some(());
@@ -135,16 +137,16 @@ fn block(p: &mut Pic, s: &mut Slice, x: usize, y: usize, log: u32, depth: u32) -
         let mut merged = false;
         let (h, q) = (n / 2, n / 4);
         match cut {
-            (4, _) => merged = part(p, s, &u, x, y, n, n, 0, cut, false, depth)?,
-            (0, _) => for (i, (dx, dy)) in [(0, 0), (h, 0), (0, h), (h, h)].into_iter().enumerate() { part(p, s, &u, x + dx, y + dy, h, h, i, cut, false, depth)?; },
-            (k, true) => { part(p, s, &u, x, y, k * q, n, 0, cut, false, depth)?; part(p, s, &u, x + k * q, y, n - k * q, n, 1, cut, false, depth)?; }
-            (k, false) => { part(p, s, &u, x, y, n, k * q, 0, cut, false, depth)?; part(p, s, &u, x, y + k * q, n, n - k * q, 1, cut, false, depth)?; }
+            (4, _) => merged = part::<S>(p, s, &u, x, y, n, n, 0, cut, false, depth)?,
+            (0, _) => for (i, (dx, dy)) in [(0, 0), (h, 0), (0, h), (h, h)].into_iter().enumerate() { part::<S>(p, s, &u, x + dx, y + dy, h, h, i, cut, false, depth)?; },
+            (k, true) => { part::<S>(p, s, &u, x, y, k * q, n, 0, cut, false, depth)?; part::<S>(p, s, &u, x + k * q, y, n - k * q, n, 1, cut, false, depth)?; }
+            (k, false) => { part::<S>(p, s, &u, x, y, n, k * q, 0, cut, false, depth)?; part::<S>(p, s, &u, x, y + k * q, n, n - k * q, 1, cut, false, depth)?; }
         }
         coded = merged || s.c.bit(ROOT_CBF) == 1;
         u.depth = p.sps.depth[0];
         u.must = u.depth == 0 && cut.0 != 4;
     }
-    if coded { transform(p, s, &u, x, y, x, y, log, 0, 0, [true; 2])?; } else { mark(p, s, x, y, n, n, LEFT_T, TOP_T); }
+    if coded { transform::<S>(p, s, &u, x, y, x, y, log, 0, 0, [true; 2])?; } else { mark(p, s, x, y, n, n, LEFT_T, TOP_T); }
     fill(&mut p.qp, w4, at, n4, n4, s.qp as i8);
     s.prev = s.qp;
     Some(())
@@ -180,7 +182,7 @@ fn modes(p: &mut Pic, s: &mut Slice, u: &mut Cu, depth: u32) {
     if s.c.bit(CHROMA_MODE) == 1 { let m = [0, 26, 10, 1][s.c.raws(2) as usize]; u.cmode = if m == u.modes[0] { 34 } else { m }; }
 }
 /// Predict a block of a plane from the samples around it; (x, y): its place in the picture, `log`: its size in the plane
-fn intra(p: &mut Pic, s: &Slice, c: usize, x: usize, y: usize, log: u32, mode: u8) {
+fn intra<S: Sample>(p: &mut Pic, s: &Slice, c: usize, x: usize, y: usize, log: u32, mode: u8) {
     let (n, k) = (1usize << log, (c > 0) as usize);
     let big = n << k;
     let (o, st) = p.f.plane(c);
@@ -189,7 +191,8 @@ fn intra(p: &mut Pic, s: &Slice, c: usize, x: usize, y: usize, log: u32, mode: u
     let have = |dx: i32, dy: i32| avail(p, s, (x, y), xi + dx, yi + dy);
     let b = big as i32;
     // the samples in one line, from below left over the corner to above right
-    let mut e = [128u8; 129];
+    let bits = p.sps.bits;
+    let mut e = [S::of(128 << S::more(bits)); 129];
     let below = if have(-1, b) { (p.sps.h - y - big).min(big) >> k } else { 0 };
     let after = if have(b, -1) { (p.sps.w - x - big).min(big) >> k } else { 0 };
     let (left, top, corner) = (have(-1, 0), have(0, -1), have(-1, -1));
@@ -208,7 +211,8 @@ fn intra(p: &mut Pic, s: &Slice, c: usize, x: usize, y: usize, log: u32, mode: u
         add(2 * n, 2 * n + 1, corner && is(x - 1, y - 1));
         for i in 0..2 * n / u { let q = i * u; let ok = if q >= n { q - n < after } else { top }; add(2 * n + 1 + q, 2 * n + 1 + q + u, ok && is(x + (q << k), y - 1)); }
     }
-    let d: &[u8] = &p.f.px;
+    let m = S::has(p);
+    let d: &[S] = &m.px;
     let first = parts[..np].iter().position(|a| a.2);
     if first.is_some() {
         for &(a, b, ok) in &parts[..np] {
@@ -216,7 +220,7 @@ fn intra(p: &mut Pic, s: &Slice, c: usize, x: usize, y: usize, log: u32, mode: u
             if a < 2 * n { for i in a..b { e[i] = d[here + (2 * n - 1 - i) * st - 1]; } }
             else {
                 let from = if a == 2 * n { (x >> k) - 1 } else { (x >> k) + a - (2 * n + 1) };
-                let row = if edge { &p.top[c][from..] } else { &d[o + ((y >> k) - 1) * st + from..] };
+                let row = if edge { &m.top[c][from..] } else { &d[o + ((y >> k) - 1) * st + from..] };
                 e[a..b].copy_from_slice(&row[..b - a]);
             }
         }
@@ -227,18 +231,19 @@ fn intra(p: &mut Pic, s: &Slice, c: usize, x: usize, y: usize, log: u32, mode: u
         e[..a].fill(v);
         for &(a, b, ok) in &parts[f..np] { if !ok { let v = e[a - 1]; e[a..b].fill(v); } }
     }
-    px::intra(&mut p.f.px, here, st, log, mode, &mut e, c == 0, p.sps.strong);
+    let strong = p.sps.strong;
+    px::intra::<S>(&mut S::made(p).px, here, st, log, mode, &mut e, c == 0, strong, bits);
 }
 
 // ---- transform ----
-fn transform(p: &mut Pic, s: &mut Slice, u: &Cu, x: usize, y: usize, xb: usize, yb: usize, log: u32, depth: u32, blk: usize, up: [bool; 2]) -> Option<()> {
+fn transform<S: Sample>(p: &mut Pic, s: &mut Slice, u: &Cu, x: usize, y: usize, xb: usize, yb: usize, log: u32, depth: u32, blk: usize, up: [bool; 2]) -> Option<()> {
     let split = if log <= p.sps.tb_max && log > p.sps.tb && depth < u.depth && !(u.four && depth == 0) { s.c.bit(SPLIT_TU + 5 - log as usize) == 1 } else { log > p.sps.tb_max || (u.four || u.must) && depth == 0 };
     let mut cbf = up;
     if log > 2 { for c in &mut cbf { *c = *c && s.c.bit(CBF_CHROMA + depth as usize) == 1; } } else if depth == 0 { cbf = [false; 2]; }
     if split {
         if log < 3 { return None; }
         let h = 1 << (log - 1);
-        for (i, (dx, dy)) in [(0, 0), (h, 0), (0, h), (h, h)].into_iter().enumerate() { transform(p, s, u, x + dx, y + dy, x, y, log - 1, depth + 1, i, cbf)?; }
+        for (i, (dx, dy)) in [(0, 0), (h, 0), (0, h), (h, h)].into_iter().enumerate() { transform::<S>(p, s, u, x + dx, y + dy, x, y, log - 1, depth + 1, i, cbf)?; }
         return Some(());
     }
     let luma = if u.intra || depth > 0 || cbf[0] || cbf[1] { s.c.bit(CBF_LUMA + (depth == 0) as usize) == 1 } else { true };
@@ -251,41 +256,43 @@ fn transform(p: &mut Pic, s: &mut Slice, u: &Cu, x: usize, y: usize, xb: usize, 
             if v == 5 { v += s.c.golomb(0).min(99) as i32; }
             if v != 0 && s.c.raw() == 1 { v = -v; }
             s.told = true;
-            s.qp = (s.base + v).rem_euclid(52);
+            let below = p.sps.below();
+            s.qp = (s.base + v + below).rem_euclid(52 + below) - below;
         }
     }
     if luma { let a = p.i(x >> 2, y >> 2); for r in 0..n >> 2 { for f in &mut p.fl[a + r * p.w4..][..n >> 2] { *f |= CODED; } } }
     let mode = u.modes[if u.four { let h = 1 << (u.log - 1); (x >= u.x + h) as usize + 2 * (y >= u.y + h) as usize } else { 0 }];
-    if u.intra { intra(p, s, 0, x, y, log, mode); }
-    if luma { residue(p, s, u, 0, x, y, log, mode)?; }
+    if u.intra { intra::<S>(p, s, 0, x, y, log, mode); }
+    if luma { residue::<S>(p, s, u, 0, x, y, log, mode)?; }
     // the chroma of four small blocks comes with the last of them
     let (cx, cy, cl) = if log > 2 { (x, y, log - 1) } else if blk == 3 { (xb, yb, 2) } else { return Some(()) };
     for c in 1..3 {
-        if u.intra { intra(p, s, c, cx, cy, cl, u.cmode); }
-        if cbf[c - 1] { residue(p, s, u, c, cx, cy, cl, u.cmode)?; }
+        if u.intra { intra::<S>(p, s, c, cx, cy, cl, u.cmode); }
+        if cbf[c - 1] { residue::<S>(p, s, u, c, cx, cy, cl, u.cmode)?; }
     }
     Some(())
 }
 /// Read the coefficients of a block and add what they mean.
-fn residue(p: &mut Pic, s: &mut Slice, u: &Cu, c: usize, x: usize, y: usize, log: u32, mode: u8) -> Option<()> {
+fn residue<S: Sample>(p: &mut Pic, s: &mut Slice, u: &Cu, c: usize, x: usize, y: usize, log: u32, mode: u8) -> Option<()> {
     let k = (c > 0) as usize;
     let skip = s.pps.tskip && !u.raw && log == 2 && s.c.bit(TSKIP + k) == 1;
     let scan = if u.intra && (log == 2 || log == 3 && c == 0) { match mode { 6..=14 => 2, 22..=30 => 1, _ => 0 } } else { 0 };
-    let q = if c == 0 { s.qp } else { chroma_qp((s.qp + s.h.cqp[c - 1]).clamp(0, 57)) };
     let sps = p.sps.clone();
+    // more bits begin below zero; from here on it counts from there
+    let q = sps.below() + if c == 0 { s.qp } else { chroma_qp((s.qp + s.h.cqp[c - 1]).clamp(-sps.below(), 57)) };
     let lists = if sps.lists.is_some() { s.pps.lists.as_ref().or(sps.lists.as_ref()) } else { None };
-    let b = entropy::Block { log, chroma: c > 0, scan, hide: s.pps.hide && !u.raw, scale: STEP[q as usize % 6] << (q / 6), raw: u.raw, list: lists.map(|l| { let l = &l.0[log as usize - 2][c + if u.intra { 0 } else { 3 }]; (&l.0, l.1) }) };
+    let b = entropy::Block { log, bits: sps.bits, chroma: c > 0, scan, hide: s.pps.hide && !u.raw, scale: STEP[q as usize % 6] << (q / 6), raw: u.raw, list: lists.map(|l| { let l = &l.0[log as usize - 2][c + if u.intra { 0 } else { 3 }]; (&l.0, l.1) }) };
     let co = &mut s.co.co;
     let (w, h) = entropy::residual(&mut s.c, &b, co)?;
     let (o, st) = p.f.plane(c);
     let at = o + (y >> k) * st + (x >> k);
-    px::add(&mut p.f.px, at, st, log, co, w, h, if u.raw { px::Way::Raw } else if skip { px::Way::Skip } else if log == 2 && c == 0 && u.intra { px::Way::Sine } else { px::Way::Cosine });
+    px::add::<S>(&mut S::made(p).px, at, st, log, co, w, h, if u.raw { px::Way::Raw } else if skip { px::Way::Skip } else if log == 2 && c == 0 && u.intra { px::Way::Sine } else { px::Way::Cosine }, sps.bits);
     Some(())
 }
 
 // ---- motion ----
 /// One part of a block that has a motion of its own. Is it said to be that of a neighbour?
-fn part(p: &mut Pic, s: &mut Slice, u: &Cu, x: usize, y: usize, w: usize, h: usize, i: usize, cut: Cut, skip: bool, depth: u32) -> Option<bool> {
+fn part<S: Sample>(p: &mut Pic, s: &mut Slice, u: &Cu, x: usize, y: usize, w: usize, h: usize, i: usize, cut: Cut, skip: bool, depth: u32) -> Option<bool> {
     let merge = skip || s.c.bit(MERGE_FLAG) == 1;
     let a = At { u: (u.x, u.y, 1 << u.log), x, y, w, h, i, cut };
     let mut m;
@@ -315,7 +322,7 @@ fn part(p: &mut Pic, s: &mut Slice, u: &Cu, x: usize, y: usize, w: usize, h: usi
     let at = p.i(x >> 2, y >> 2);
     fill(&mut p.mv, p.w4, at, w >> 2, h >> 2, m);
     if i > 0 { mark(p, s, x, y, w, h, if x > u.x { LEFT_P } else { 0 }, if y > u.y { TOP_P } else { 0 }); }
-    predict(p, s, &m, x, y, w, h);
+    predict::<S>(p, s, &m, x, y, w, h);
     Some(merge)
 }
 fn difference(c: &mut Cabac) -> [i16; 2] {
@@ -433,8 +440,8 @@ fn guess(p: &Pic, s: &Slice, a: &At, l: usize, r: usize, second: bool) -> [i16; 
     c[second as usize]
 }
 /// Fetch the samples that a motion points at.
-fn predict(p: &mut Pic, s: &mut Slice, m: &Mv, x: usize, y: usize, w: usize, h: usize) {
-    let size = (p.sps.w as i32, p.sps.h as i32);
+fn predict<S: Sample>(p: &mut Pic, s: &mut Slice, m: &Mv, x: usize, y: usize, w: usize, h: usize) {
+    let (size, bits) = ((p.sps.w as i32, p.sps.h as i32), p.sps.bits);
     let Room { a, b, .. } = &mut *s.co;
     for c in 0..3 {
         let k = (c > 0) as usize;
@@ -442,16 +449,16 @@ fn predict(p: &mut Pic, s: &mut Slice, m: &Mv, x: usize, y: usize, w: usize, h: 
         let (o, st) = p.f.plane(c);
         let at = o + y * st + x;
         let both = m.rf[0] >= 0 && m.rf[1] >= 0;
-        let get = |l: usize, d: &mut [i16; 4096]| px::fetch(d, &s.refs[l][m.rf[l] as usize].f, c, size, x as i32, y as i32, m.mv[l], w, h);
+        let get = |l: usize, d: &mut [i16; 4096]| { let f = &s.refs[l][m.rf[l] as usize].f; px::fetch::<S>(d, S::seen(f), f.plane(c), c, size, x as i32, y as i32, m.mv[l], w, h, bits) };
         let l = (m.rf[0] < 0) as usize;
-        if !both && !s.h.weighted && px::copy(&mut p.f.px, at, &s.refs[l][m.rf[l] as usize].f, c, size, x as i32, y as i32, m.mv[l], w, h) { continue; }
+        if !both && !s.h.weighted && { let f = &s.refs[l][m.rf[l] as usize].f; px::copy::<S>(&mut S::made(p).px, at, S::seen(f), f.plane(c), c, size, x as i32, y as i32, m.mv[l], w, h) } { continue; }
         get(l, a);
         if both { get(1, b); }
-        let d = &mut p.f.px[at..];
+        let d = &mut S::made(p).px[at..];
         if s.h.weighted {
-            let log = s.h.log[k] + 6;
-            let wt = |l: usize| { let w = &s.wt[l][m.rf[l] as usize]; (w.w[c], w.o[c]) };
-            if both { let (p, q) = (wt(0), wt(1)); px::weigh2(d, st, a, b, w, h, log, [p.0, q.0], p.1 + q.1); } else { let v = wt(l); px::weigh(d, st, a, w, h, log, v.0, v.1); }
-        } else if both { px::mean(d, st, a, b, w, h); } else { px::put(d, st, a, w, h); }
+            let log = s.h.log[k] + 14 - bits;
+            let wt = |l: usize| { let w = &s.wt[l][m.rf[l] as usize]; (w.w[c], w.o[c] << S::more(bits)) };
+            if both { let (p, q) = (wt(0), wt(1)); px::weigh2(d, st, a, b, w, h, log, [p.0, q.0], p.1 + q.1, bits); } else { let v = wt(l); px::weigh(d, st, a, w, h, log, v.0, v.1, bits); }
+        } else if both { S::mean(d, st, a, b, w, h, bits); } else { S::put(d, st, a, w, h, bits); }
     }
 }
