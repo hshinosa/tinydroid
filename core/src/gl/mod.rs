@@ -17,6 +17,7 @@ pub mod exec;
 pub mod ir;
 #[cfg(target_arch = "x86_64")]
 pub mod fast;
+pub mod glsl;
 pub mod host;
 #[cfg(target_arch = "x86_64")]
 pub mod jit;
@@ -29,7 +30,7 @@ pub mod pool;
 pub mod prog;
 pub mod raster;
 pub mod rec;
-#[cfg(any(test, feature = "scenes"))]
+#[cfg(any(test, feature = "scenes", feature = "trace"))]
 pub mod scenes;
 pub mod show;
 pub mod tex;

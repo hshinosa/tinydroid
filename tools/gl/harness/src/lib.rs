@@ -7,6 +7,8 @@ pub mod ghost;
 pub mod video;
 #[path = "../../../../core/src/vp9/mod.rs"]
 pub mod vp9;
+#[path = "../../../../core/src/av1/mod.rs"]
+pub mod av1;
 #[path = "../../../../core/src/h265/mod.rs"]
 pub mod h265;
 #[path = "../../../../core/src/h264/mod.rs"]
@@ -36,6 +38,15 @@ pub mod gfx { pub mod paint {
 pub use gl::*;
 // the driver of the host knows the core by this name
 extern crate self as tinydroid_core;
+#[cfg(not(target_os = "macos"))]
 #[path = "../../../../host/src/unix/gl.rs"]
 pub mod driver;
-
+#[cfg(target_os = "macos")]
+pub mod objc {
+    use std::ffi::{c_char, c_void, CStr};
+    extern "C" { fn dlopen(n: *const c_char, f: i32) -> *mut c_void; fn dlsym(h: *mut c_void, n: *const c_char) -> *mut c_void; }
+    pub fn far(lib: &CStr, name: &CStr) -> usize { unsafe { let l = dlopen(lib.as_ptr(), 1); if l.is_null() { 0 } else { dlsym(l, name.as_ptr()) as usize } } }
+}
+#[cfg(target_os = "macos")]
+#[path = "../../../../host/src/unix/mac/gl.rs"]
+pub mod driver;

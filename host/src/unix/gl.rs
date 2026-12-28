@@ -1,4 +1,5 @@
 //! OpenGL ES of this computer through EGL: loaded when somebody wants it, without a window and without a display server.
+//! TINYDROID_GL=gpu,core takes the big OpenGL without all that is old, as macOS has it (tools/gl/strict.sh).
 //! TINYDROID_GL=gpu,direct,window measures how long it takes with one: memory that nobody looks at stands in for it.
 use tinydroid_core::gl::host::Driver;
 use std::ffi::{c_char, c_void, CStr};
@@ -6,9 +7,11 @@ use std::ffi::{c_char, c_void, CStr};
 extern "C" { fn dlopen(n: *const c_char, f: i32) -> *mut c_void; fn dlsym(h: *mut c_void, n: *const c_char) -> *mut c_void; }
 type P = usize;
 struct Lib { get: unsafe extern "C" fn(*const c_char) -> P, make: unsafe extern "C" fn(P, P, P, *const i32) -> P, kill: unsafe extern "C" fn(P, P) -> u32, cur: unsafe extern "C" fn(P, P, P, P) -> u32 }
-pub struct Egl { f: Lib, gl: *mut c_void, dpy: P, cfg: P, surf: P, es: bool, pbuffer: unsafe extern "C" fn(P, P, *const i32) -> P, win: P }
+pub struct Egl { f: Lib, gl: *mut c_void, dpy: P, cfg: P, surf: P, es: bool, core: bool, bind: unsafe extern "C" fn(u32) -> u32, pbuffer: unsafe extern "C" fn(P, P, *const i32) -> P, win: P }
 /// `big`: the big OpenGL instead of OpenGL ES, to try out how it goes on Windows without the latter
 pub fn open(big: bool) -> Result<Box<dyn Driver>, String> {
+    let core = std::env::var("TINYDROID_GL").is_ok_and(|v| v.split(',').any(|x| x == "core"));
+    let big = big || core;
     unsafe {
         let e = dlopen(c"libEGL.so.1".as_ptr(), 2 | 256);
         let gl = dlopen(if big { c"libGL.so.1".as_ptr() } else { c"libGLESv2.so.2".as_ptr() }, 2 | 256);
@@ -41,15 +44,17 @@ pub fn open(big: bool) -> Result<Box<dyn Driver>, String> {
             let q = query(dpy, 0x3055);
             let none = !q.is_null() && CStr::from_ptr(q).to_string_lossy().contains("EGL_KHR_surfaceless_context");
             let surf = if none { 0 } else { pbuffer(dpy, cfg, [0x3057, 1, 0x3056, 1, 0x3038].as_ptr()) };
-            return Ok(Box::new(Egl { f: lib, gl, dpy, cfg, surf, es: !big, pbuffer, win: 0 }));
+            return Ok(Box::new(Egl { f: lib, gl, dpy, cfg, surf, es: !big, core, bind, pbuffer, win: 0 }));
         }
         Err("no display of EGL can be used".into())
     }
 }
 impl Driver for Egl {
     fn create(&mut self, share: u64) -> u64 {
+        // (tools that use OpenGL ES beside us change what new contexts are)
+        if !self.es { unsafe { (self.bind)(0x30a2); } }
         // the newest first
-        let l: &[[i32; 7]] = if self.es { &[[0x3098, 3, 0x30fb, 2, 0x3038, 0, 0], [0x3098, 3, 0x3038, 0, 0, 0, 0]] } else { &[[0x3098, 4, 0x30fb, 6, 0x30fd, 2, 0x3038], [0x3098, 4, 0x30fb, 5, 0x30fd, 2, 0x3038], [0x3038, 0, 0, 0, 0, 0, 0]] };
+        let l: &[[i32; 7]] = if self.es { &[[0x3098, 3, 0x30fb, 2, 0x3038, 0, 0], [0x3098, 3, 0x3038, 0, 0, 0, 0]] } else if self.core { &[[0x3098, 4, 0x30fb, 1, 0x30fd, 1, 0x3038]] } else { &[[0x3098, 4, 0x30fb, 6, 0x30fd, 2, 0x3038], [0x3098, 4, 0x30fb, 5, 0x30fd, 2, 0x3038], [0x3038, 0, 0, 0, 0, 0, 0]] };
         l.iter().map(|a| unsafe { (self.f.make)(self.dpy, self.cfg, share as P, a.as_ptr()) }).find(|c| *c != 0).unwrap_or(0) as u64
     }
     fn destroy(&mut self, c: u64) { unsafe { (self.f.kill)(self.dpy, c as P); } }
@@ -57,6 +62,7 @@ impl Driver for Egl {
     // a driver has an address for every name; the library only for those that are functions
     fn address(&mut self, n: &CStr) -> usize { unsafe { let p = dlsym(self.gl, n.as_ptr()) as usize; if p != 0 { p } else { (self.f.get)(n.as_ptr()) } } }
     fn es(&self) -> bool { self.es }
+    fn core(&self) -> bool { self.core }
     fn window(&mut self, c: u64) -> Option<(i32, i32)> {
         if self.win == 0 {
             if !std::env::var("TINYDROID_GL").is_ok_and(|v| v.split(',').any(|x| x == "window")) { return None; }

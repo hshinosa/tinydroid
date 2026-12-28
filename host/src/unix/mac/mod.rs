@@ -1,6 +1,7 @@
 //! What is different on macOS, for Intel Macs. It is compiled and linked on Linux (docs/building.md) and has run on one Mac, with macOS 15.7, for as long as tests/macos.sh takes. What it says
 //! about macOS is what its manuals and sources say.
 pub mod blue;
+pub mod gl;
 pub mod objc;
 pub mod one;
 pub mod page;
