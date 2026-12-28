@@ -57,8 +57,8 @@ public abstract class Keys extends IKeystoreService.Stub {
         PublicKey open() throws GeneralSecurityException { if (open == null) open = KeyFactory.getInstance(alg() == KM_ALGORITHM_RSA ? "RSA" : "EC", SSL).generatePublic(new X509EncodedKeySpec(pub)); return (PublicKey) open; }
     }
     /** The key that was used last: most apps have one. */
-    private Key last;
-    private static File dir() { return new File("/data/user_de/0/" + Pm.get().app.packageName, "keystore"); }
+    private Key last; private String whose;
+    private static File dir() { return new File("/data/user_de/0/" + Pm.me(), "keystore"); }
     /** Names are the app's business and may hold anything, so files are called by a digest of them. */
     private static File file(String name) {
         try {
@@ -79,11 +79,11 @@ public abstract class Keys extends IKeystoreService.Stub {
             return k;
         } catch (java.io.IOException e) { return null; } finally { p.recycle(); }
     }
-    private synchronized Key find(String name) { if (last != null && last.name.equals(name)) return last; Key k = read(file(name)); if (k != null && k.may != null) last = k; return k; }
+    private synchronized Key find(String name) { String me = Pm.me(); if (last != null && last.name.equals(name) && me.equals(whose)) return last; Key k = read(file(name)); if (k != null && k.may != null) { last = k; whose = me; } return k; }
     private synchronized void keep(Key k) {
         Parcel p = Parcel.obtain();
         p.writeInt(1); p.writeString(k.name); p.writeByteArray(k.raw); p.writeByteArray(k.pub); p.writeInt(k.may != null ? 1 : 0);
-        if (k.may != null) { k.may.writeToParcel(p, 0); last = k; }
+        if (k.may != null) { k.may.writeToParcel(p, 0); last = k; whose = Pm.me(); }
         // whole or not at all: a key that is lost takes what it has locked with it
         File f = file(k.name), t = new File(f.getPath() + ".new");
         Apps.write(t, p.marshall());

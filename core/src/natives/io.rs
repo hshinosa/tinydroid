@@ -381,14 +381,14 @@ pub fn register(n: &mut Nats) {
         }
     });
     n.n("munmap", |vm, a| { let p = a.j(1) as u64; if vm.ext.nmem.contains_key(&p) { crate::nfree(vm, p); } else { vm.ext.files.fs.unmap(p as usize as *mut u8, a.j(3) as usize); } Ok(0) });
-    n.n("getpid", |_, _| Ok(4321));
+    n.n("getpid", |vm, _| { let u = crate::fw::guests::who(vm); Ok(crate::fw::guests::pid(u) as u64) });
     n.n("kill", |vm, a| if crate::fw::os::kill(vm, a.i(1), a.i(2))? { Ok(0) } else { errno(vm, "kill", 3) });
     n.n("getppid", |_, _| Ok(1));
     n.n("gettid", |vm, _| Ok(vm.tid() as u64));
-    n.n("getuid", |vm, _| Ok(vm.ext.uid() as u64));
-    n.n("geteuid", |vm, _| Ok(vm.ext.uid() as u64));
-    n.n("getgid", |vm, _| Ok(vm.ext.uid() as u64));
-    n.n("getegid", |vm, _| Ok(vm.ext.uid() as u64));
+    n.n("getuid", |vm, _| Ok(crate::fw::guests::who(vm) as u64));
+    n.n("geteuid", |vm, _| Ok(crate::fw::guests::who(vm) as u64));
+    n.n("getgid", |vm, _| Ok(crate::fw::guests::who(vm) as u64));
+    n.n("getegid", |vm, _| Ok(crate::fw::guests::who(vm) as u64));
     n.n("getenv", |vm, a| { let k = path(vm, a.r(1))?; let v = crate::a64::proc::environ(vm).iter().find_map(|s| s.strip_prefix(&k)?.strip_prefix('=').map(String::from)); Ok(v.map_or(0, |v| vm.str_new(&v)) as u64) });
     n.n("environ", |vm, _| { let v = crate::a64::proc::environ(vm); Ok(vm.arr_strs(&v) as u64) });
     // (name, value, may it replace another one?)

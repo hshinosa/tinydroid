@@ -22,6 +22,8 @@ public abstract class WebPage implements WebViewProvider, WebViewProvider.ViewDe
     WebView v; WebView.PrivateAccess p; Web.Set s; private WebViewClient c; private WebChromeClient cc; private DownloadListener down;
     /** Its number with the engine (0: it has no page there), whether it can be spoken to, and whether somebody looks at it */
     int n; private boolean ready; boolean seen;
+    /** Whose page it is */
+    String of;
     private boolean dead, broken;
     private String url, first, title = "", frame;
     private int progress = 100;
@@ -64,7 +66,7 @@ public abstract class WebPage implements WebViewProvider, WebViewProvider.ViewDe
     }
     /** The engine is wanted: it has to have a page for this. */
     private void begin() {
-        if (!WebEngine.open()) { none(); return; }
+        if (!WebEngine.open(of)) { none(); return; }
         if (want == null) want = again();
         seen = true;
         n = WebEngine.add(this);
@@ -123,7 +125,7 @@ public abstract class WebPage implements WebViewProvider, WebViewProvider.ViewDe
     private void setup() {
         ready = true;
         boolean all = overrides(c, WebViewClient.class, "shouldInterceptRequest");
-        if (WebEngine.fresh) { WebEngine.fresh = false; WebCookies.get().give(n); }
+        if (WebEngine.fresh) { WebEngine.fresh = false; WebCookies.of(of).give(n); }
         say("Page.enable", null, null);
         if (WebEngine.LOUD) for (String s : new String[] { "Network", "Log" }) say(s + ".enable", null, null);
         // without this the engine forgets with the next page what a page may call (addBinding), and nobody hears of its title, its height and its fields
@@ -356,7 +358,7 @@ public abstract class WebPage implements WebViewProvider, WebViewProvider.ViewDe
     private void fresh(Runnable r) {
         soon(() -> {
             waits = true;
-            WebCookies.get().take(n, () -> past(() -> { waits = false; r.run(); while (!waits && !line.isEmpty()) line.poll().run(); }));
+            WebCookies.of(of).take(n, () -> past(() -> { waits = false; r.run(); while (!waits && !line.isEmpty()) line.poll().run(); }));
         });
     }
     /** The last address of an app that somebody wanted to go to, and when */
@@ -414,7 +416,7 @@ public abstract class WebPage implements WebViewProvider, WebViewProvider.ViewDe
     }
     /** Does the app want to go there itself? `then` hears whether it does. */
     private void ask(String u, boolean main, boolean red, boolean hand, Map<String, String> h, String m, android.webkit.ValueCallback<Boolean> then) {
-        WebCookies.get().take(n, () -> {
+        WebCookies.of(of).take(n, () -> {
             boolean r = c != null && c.shouldOverrideUrlLoading(v, new Ask(u, main, red, hand, m, h));
             if (then != null) then.onReceiveValue(r);
             else if (!r && c == null) try { v.getContext().startActivity(u.startsWith("intent:") ? Intent.parseUri(u, Intent.URI_INTENT_SCHEME) : new Intent(Intent.ACTION_VIEW, Uri.parse(u)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); } catch (Exception e) { Log.w("tinydroid", "web: nobody opens " + u.split("[?#]")[0]); }
@@ -643,7 +645,7 @@ public abstract class WebPage implements WebViewProvider, WebViewProvider.ViewDe
         });
     }
     private String copy(Uri u, int k) {
-        File d = new File(WebEngine.folder(), "send/" + k);
+        File d = new File(WebEngine.folder(of), "send/" + k);
         d.mkdirs();
         String n = u.getLastPathSegment();
         try (android.database.Cursor q = "content".equals(u.getScheme()) ? v.getContext().getContentResolver().query(u, new String[] { "_display_name" }, null, null, null) : null) { if (q != null && q.moveToFirst() && q.getString(0) != null) n = q.getString(0); } catch (RuntimeException e) { }

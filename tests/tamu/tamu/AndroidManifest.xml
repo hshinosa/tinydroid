@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="id.tinydroid.tamu" android:versionCode="1" android:versionName="1.0">
+    <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="30" />
+    <permission android:name="id.tinydroid.tamu.SERUMAH" android:protectionLevel="signature" />
+    <permission android:name="id.tinydroid.tamu.BIASA" />
+    <application android:name=".Rumah" android:label="Tamu">
+        <service android:name=".Rumah$Kerja" android:exported="true" android:process=":lain"><intent-filter><action android:name="id.tinydroid.tamu.KERJA" /></intent-filter></service>
+        <service android:name=".Rumah$Surat" android:exported="true" />
+        <service android:name=".Rumah$Tutup" android:exported="false" />
+        <service android:name=".Rumah$Serumah" android:exported="true" android:permission="id.tinydroid.tamu.SERUMAH" />
+        <service android:name=".Rumah$Biasa" android:exported="true" android:permission="id.tinydroid.tamu.BIASA" />
+        <service android:name=".Rumah$Tugas" android:exported="false" android:permission="android.permission.BIND_JOB_SERVICE" />
+        <receiver android:name=".Rumah$Kabar" android:exported="true"><intent-filter><action android:name="id.tinydroid.tamu.KABAR" /></intent-filter></receiver>
+        <provider android:name=".Rumah$Isi" android:authorities="id.tinydroid.tamu.isi" android:exported="true" />
+        <provider android:name=".Rumah$Rahasia" android:authorities="id.tinydroid.tamu.rahasia" android:exported="false" android:grantUriPermissions="true" />
+        <activity android:name=".Rumah$Halaman" android:exported="true"><intent-filter><action android:name="id.tinydroid.tamu.HALAMAN" /><category android:name="android.intent.category.DEFAULT" /></intent-filter></activity>
+        <activity android:name=".Rumah$Dalam" />
+    </application>
+</manifest>

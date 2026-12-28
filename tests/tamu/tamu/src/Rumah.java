@@ -1,0 +1,111 @@
+package id.tinydroid.tamu;
+
+import android.app.*;
+import android.app.job.*;
+import android.content.*;
+import android.database.*;
+import android.net.Uri;
+import android.os.*;
+import id.tinydroid.umum.Barang;
+import java.io.*;
+import java.util.concurrent.*;
+
+/** The app that another one talks to: tests/tamu.sh. What it hears and does it writes into the answer, and the other one looks at it. */
+public class Rumah extends Application {
+    static int count; static String made = "";
+    static Rumah me;
+    @Override protected void attachBaseContext(Context c) { super.attachBaseContext(c); made += "attach "; me = this; }
+    @Override public void onCreate() { super.onCreate(); made += "create"; getSharedPreferences("p", 0).edit().putInt("n", getSharedPreferences("p", 0).getInt("n", 0) + 1).commit(); }
+
+    static String who(Context c) {
+        String[] p = c.getPackageManager().getPackagesForUid(Binder.getCallingUid());
+        return Binder.getCallingUid() + " " + Binder.getCallingPid() + " " + android.os.Process.myUid() + " " + android.os.Process.myPid() + " " + (p == null ? null : p[0]);
+    }
+    interface Does { void on(IBinder back) throws Exception; }
+    static class Meja extends Binder {
+        final Context c;
+        Meja(Context c) { this.c = c; attachInterface(null, "meja"); }
+        @Override protected boolean onTransact(int code, Parcel d, Parcel r, int flags) throws RemoteException {
+            if (code > 100) return super.onTransact(code, d, r, flags);
+            d.enforceInterface("meja");
+            switch (code) {
+                case 1: {
+                    Bundle b = new Bundle();
+                    b.putString("who", who(c)); b.putString("me", c.getPackageName() + " " + c.getApplicationInfo().uid + " " + c.getApplicationInfo().dataDir); b.putString("made", made); b.putInt("count", ++count);
+                    b.putBoolean("main", Looper.getMainLooper().isCurrentThread()); b.putString("process", Application.getProcessName()); b.putString("class", getClass().getClassLoader() == c.getClassLoader() && Thread.currentThread().getContextClassLoader() == c.getClassLoader() ? "own" : "other");
+                    b.putInt("starts", c.getSharedPreferences("p", 0).getInt("n", 0));
+                    long id = clearCallingIdentity(); b.putString("cleared", getCallingUid() + ""); restoreCallingIdentity(id); b.putString("restored", getCallingUid() + "");
+                    b.putString("label", c.getApplicationInfo().loadLabel(c.getPackageManager()).toString());
+                    b.putInt("biasa", c.checkCallingPermission("id.tinydroid.tamu.BIASA")); b.putInt("kamera", c.checkCallingPermission("android.permission.CAMERA"));
+                    r.writeNoException(); r.writeBundle(b); return true;
+                }
+                case 2: { // back while the other one waits
+                    IBinder back = d.readStrongBinder();
+                    Parcel p = Parcel.obtain(), q = Parcel.obtain();
+                    p.writeInterfaceToken("tuan"); p.writeString("ya");
+                    back.transact(1, p, q, 0); q.readException();
+                    String s = q.readString(); p.recycle(); q.recycle();
+                    r.writeNoException(); r.writeString(s + "|" + who(c)); return true;
+                }
+                case 3: throw new IllegalStateException("not now");
+                case 4: throw new SecurityException("not you");
+                case 5: { // later, without an answer
+                    IBinder back = d.readStrongBinder(); int n = d.readInt();
+                    Parcel p = Parcel.obtain(); p.writeInterfaceToken("tuan"); p.writeInt(n); p.writeString(who(c));
+                    back.transact(2, p, null, FLAG_ONEWAY); p.recycle(); return true;
+                }
+                case 6: { Bundle b = d.readBundle(c.getClassLoader()); Barang x = b.getParcelable("x"); Bundle o = new Bundle(); o.putParcelable("x", new Barang(x.s + "+")); o.putBinder("b", new Meja(c)); r.writeNoException(); r.writeBundle(o); return true; }
+                case 7: new Handler(Looper.getMainLooper()).post(() -> { throw new IllegalStateException("the guest falls"); }); r.writeNoException(); return true;
+                case 8: { // a file that the other one has opened
+                    try (FileInputStream i = new ParcelFileDescriptor.AutoCloseInputStream(d.readFileDescriptor())) { byte[] b = new byte[100]; int n = i.read(b); r.writeNoException(); r.writeString(new String(b, 0, n)); } catch (IOException e) { throw new RuntimeException(e); }
+                    return true;
+                }
+                case 9: { // the provider of the other one, which is his own business
+                    String s;
+                    try (Cursor k = c.getContentResolver().query(Uri.parse("content://id.tinydroid.tuan.isi/x"), null, null, null, null)) { s = k == null ? "none" : "open"; } catch (SecurityException e) { s = "refused"; }
+                    r.writeNoException(); r.writeString(s); return true;
+                }
+                case 10: { // work for later
+                    JobScheduler j = c.getSystemService(JobScheduler.class);
+                    Tugas.done = new CountDownLatch(1);
+                    j.schedule(new JobInfo.Builder(1, new ComponentName(c, Tugas.class)).build());
+                    boolean ok; try { ok = Tugas.done.await(10, TimeUnit.SECONDS); } catch (InterruptedException e) { ok = false; }
+                    r.writeNoException(); r.writeString(ok + " " + Tugas.who); return true;
+                }
+                case 11: { PendingIntent p = PendingIntent.getBroadcast(c, 1, new Intent("id.tinydroid.tamu.KABAR").setPackage(c.getPackageName()).putExtra("from", "pending"), 0); r.writeNoException(); p.writeToParcel(r, 0); return true; }
+                case 12: new Thread(() -> { throw new Error("in a thread"); }, "jatuh").start(); r.writeNoException(); return true;
+            }
+            return false;
+        }
+    }
+    public static class Kerja extends Service {
+        static boolean unbound;
+        @Override public IBinder onBind(Intent i) { return new Meja(this); }
+        @Override public int onStartCommand(Intent i, int f, int id) { sendBroadcast(new Intent("id.tinydroid.tuan.DATANG").setPackage("id.tinydroid.tuan").putExtra("x", i.<Barang>getParcelableExtra("x").s)); stopSelf(); return START_NOT_STICKY; }
+    }
+    public static class Surat extends Service {
+        final Messenger m = new Messenger(new Handler(Looper.getMainLooper()) { @Override public void handleMessage(Message a) { try { Message b = Message.obtain(null, a.what + 1); b.getData().putInt("uid", a.sendingUid); a.replyTo.send(b); } catch (RemoteException e) { } } });
+        @Override public IBinder onBind(Intent i) { return m.getBinder(); }
+    }
+    public static class Tutup extends Service { @Override public IBinder onBind(Intent i) { return new Binder(); } }
+    public static class Serumah extends Tutup { }
+    public static class Biasa extends Tutup { }
+    public static class Tugas extends JobService { static CountDownLatch done; static String who; @Override public boolean onStartJob(JobParameters p) { who = getPackageName() + " " + android.os.Process.myUid(); done.countDown(); return false; } @Override public boolean onStopJob(JobParameters p) { return false; } }
+    public static class Kabar extends BroadcastReceiver { @Override public void onReceive(Context c, Intent i) { c.sendBroadcast(new Intent("id.tinydroid.tuan.DATANG").setPackage("id.tinydroid.tuan").putExtra("x", "receiver " + i.getStringExtra("from") + " " + c.getPackageName())); } }
+    public static class Isi extends ContentProvider {
+        @Override public boolean onCreate() { made += "provider "; return true; }
+        @Override public Cursor query(Uri u, String[] p, String s, String[] a, String o) { MatrixCursor c = new MatrixCursor(new String[] { "_id", "who", "pkg" }); for (int i = 0; i < 300; i++) c.addRow(new Object[] { i, who(getContext()), getCallingPackage() }); return c; }
+        @Override public Bundle call(String m, String a, Bundle b) { Bundle o = new Bundle(); o.putString("r", m + a + b.getString("k")); return o; }
+        @Override public ParcelFileDescriptor openFile(Uri u, String m) throws FileNotFoundException { File f = new File(getContext().getFilesDir(), "f"); try (FileOutputStream o = new FileOutputStream(f)) { o.write("from the guest".getBytes()); } catch (IOException e) { throw new RuntimeException(e); } return ParcelFileDescriptor.open(f, ParcelFileDescriptor.MODE_READ_ONLY); }
+        @Override public String getType(Uri u) { return "text/plain"; }
+        @Override public Uri insert(Uri u, ContentValues v) { throw new UnsupportedOperationException("only to look at"); }
+        @Override public int delete(Uri u, String s, String[] a) { return 0; }
+        @Override public int update(Uri u, ContentValues v, String s, String[] a) { return 0; }
+    }
+    public static class Rahasia extends Isi { @Override public boolean onCreate() { return true; } }
+    public static class Halaman extends Activity {
+        @Override protected void onCreate(Bundle b) { super.onCreate(b); if (b == null && !getIntent().getBooleanExtra("stay", false)) startActivityForResult(new Intent(this, Dalam.class), 5); }
+        @Override protected void onActivityResult(int q, int c, Intent d) { setResult(RESULT_OK, new Intent().putExtra("who", getCallingPackage() + " " + android.os.Process.myUid() + " " + getPackageName()).putExtra("in", d.getStringExtra("in")).setData(Uri.parse("content://" + getPackageName() + ".rahasia/satu")).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION).putExtra("x", new Barang(getIntent().<Barang>getParcelableExtra("x").s))); finish(); }
+    }
+    public static class Dalam extends Activity { @Override protected void onResume() { super.onResume(); setResult(RESULT_OK, new Intent().putExtra("in", "inside " + getCallingPackage())); finish(); } }
+}

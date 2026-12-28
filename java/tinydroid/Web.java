@@ -20,7 +20,7 @@ public abstract class Web implements WebViewFactoryProvider {
     static String agent() { String v = WebEngine.version(); return "Mozilla/5.0 (Linux; Android " + Build.VERSION.RELEASE + "; " + Build.MODEL + " Build/" + Build.ID + "; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/" + v + " Mobile Safari/537.36"; }
     private Statics st; private WebIconDatabase ic; private WebStorage ws; private WebViewDatabase db; private GeolocationPermissions geo; private ServiceWorkerController sw; private TracingController tr;
     public Statics getStatics() { if (st == null) st = Sys.implement(St.class); return st; }
-    public WebViewProvider createWebView(WebView v, WebView.PrivateAccess p) { WebPage w = Sys.implement(WebPage.class); w.v = v; w.p = p; w.s = Sys.implement(Set.class); w.s.page = w; w.s.files = Pm.get().app.applicationInfo.targetSdkVersion < 30; return w; }
+    public WebViewProvider createWebView(WebView v, WebView.PrivateAccess p) { WebPage w = Sys.implement(WebPage.class); w.v = v; w.p = p; w.of = Pm.me(); w.s = Sys.implement(Set.class); w.s.page = w; w.s.files = Pm.get().app.applicationInfo.targetSdkVersion < 30; return w; }
     public CookieManager getCookieManager() { return WebCookies.get(); }
     public WebIconDatabase getWebIconDatabase() { if (ic == null) ic = Sys.implement(WebIconDatabase.class); return ic; }
     public WebStorage getWebStorage() { if (ws == null) ws = new Store(); return ws; }
@@ -68,8 +68,8 @@ public abstract class Web implements WebViewFactoryProvider {
     /** What pages have stored lies in the engine's own folder. */
     private static final class Store extends WebStorage {
         private static void clear(File f) { File[] l = f.listFiles(); if (l != null) for (File x : l) clear(x); f.delete(); }
-        public void deleteAllData() { if (WebEngine.up) { WebPage p = WebEngine.pages.size() == 0 ? null : WebEngine.pages.valueAt(0); if (p != null) { p.evaluateJavaScript("try{localStorage.clear();sessionStorage.clear()}catch(e){}", null); if (p.getUrl() != null) deleteOrigin(p.getUrl()); } } else for (String n : new String[] { "Local Storage", "IndexedDB", "Session Storage", "WebStorage" }) clear(new File(WebEngine.folder(), "engine/Default/" + n)); }
-        public void deleteOrigin(String o) { Uri u = Uri.parse(o); if (WebEngine.up && WebEngine.pages.size() > 0) WebEngine.say(WebEngine.pages.keyAt(0), "Storage.clearDataForOrigin", WebEngine.o("origin", u.getScheme() + "://" + u.getEncodedAuthority(), "storageTypes", "local_storage,indexeddb,websql,cache_storage,service_workers"), null); }
+        public void deleteAllData() { if (WebEngine.mine()) { WebPage p = WebEngine.pages.size() == 0 ? null : WebEngine.pages.valueAt(0); if (p != null) { p.evaluateJavaScript("try{localStorage.clear();sessionStorage.clear()}catch(e){}", null); if (p.getUrl() != null) deleteOrigin(p.getUrl()); } } else for (String n : new String[] { "Local Storage", "IndexedDB", "Session Storage", "WebStorage" }) clear(new File(WebEngine.folder(Pm.me()), "engine/Default/" + n)); }
+        public void deleteOrigin(String o) { Uri u = Uri.parse(o); if (WebEngine.mine() && WebEngine.pages.size() > 0) WebEngine.say(WebEngine.pages.keyAt(0), "Storage.clearDataForOrigin", WebEngine.o("origin", u.getScheme() + "://" + u.getEncodedAuthority(), "storageTypes", "local_storage,indexeddb,websql,cache_storage,service_workers"), null); }
         public void getOrigins(ValueCallback<Map> r) { WebEngine.main.post(() -> r.onReceiveValue(new HashMap<>())); }
         public void getUsageForOrigin(String o, ValueCallback<Long> r) { WebEngine.main.post(() -> r.onReceiveValue(0L)); }
         public void getQuotaForOrigin(String o, ValueCallback<Long> r) { WebEngine.main.post(() -> r.onReceiveValue(0L)); }
