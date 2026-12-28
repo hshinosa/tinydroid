@@ -54,6 +54,8 @@ jobs:
       - if: always()
         run: bash tests/macnote.sh /tmp/tinydroid-macos-x86_64/Tinydroid.app 2>&1 | tee shots/note.txt
       - if: always()
+        run: python3 -I tests/macprobe.py > shots/probe2.txt 2>&1; head -c 4000 shots/probe2.txt
+      - if: always()
         run: bash tests/macos.sh out shots
       - if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
