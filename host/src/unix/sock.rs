@@ -79,6 +79,14 @@ pub fn rang() -> bool {
 pub fn door() { if bell() < 0 { hang(); } }
 /// Ring it: something is there that nobody would notice otherwise. From any thread, once there is a door
 pub fn stir() { ring(); }
+/// Who has started this process ends it with a signal (SIGTERM). The device wants to hear that, and be woken by it: from now on it asks `ended`.
+pub fn end_with_a_signal() {
+    door();
+    extern "C" fn end(_: i32) { ENDED.store(true, std::sync::atomic::Ordering::Relaxed); ring(); }
+    unsafe { libc::signal(libc::SIGTERM, end as extern "C" fn(i32) as usize); }
+}
+static ENDED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+pub fn ended() -> bool { ENDED.load(std::sync::atomic::Ordering::Relaxed) }
 /// From another thread
 fn ring() { let v = 1u64; unsafe { libc::write(DOOR.load(std::sync::atomic::Ordering::Relaxed), &v as *const _ as *const _, 8); } }
 /// Sleep so long, or until the bell rings.

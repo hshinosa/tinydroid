@@ -22,7 +22,8 @@ pub unsafe fn back<T: FromRawSocket>(s: &str) -> Option<T> { Some(T::from_raw_so
 
 /// `data`: the storage folder, for files that are dropped on the page. `open`: an app that came that way.
 /// `asked`: what is wanted of its camera and so on just now: a page that comes later has to know it, too.
-pub struct Serve { asked: Vec<String>, l: TcpListener, c: Option<Client>, pub data: String, pub open: Option<String> }
+/// `own`: the page is in a window that belongs to this program (unix/mac/window.rs), which has brought files into the storage folder itself.
+pub struct Serve { asked: Vec<String>, l: TcpListener, c: Option<Client>, pub data: String, pub open: Option<String>, pub own: bool }
 /// A file on its way in: what is there so far, where it goes, and how many bytes are missing
 struct Gift { f: std::fs::File, part: String, dir: String, name: String, left: u64 }
 /// `busy`: so many parts of the picture are on their way to the window; `new`: it has not got any yet
@@ -117,10 +118,10 @@ impl Gift {
     }
 }
 impl Serve {
-    pub fn new(port: u16) -> Result<Serve, String> { let l = TcpListener::bind((Ipv4Addr::LOCALHOST, port)).map_err(|e| format!("port {port}: {e}"))?; let _ = l.set_nonblocking(true); Ok(Serve { asked: vec![], l, c: None, data: String::new(), open: None }) }
+    pub fn new(port: u16) -> Result<Serve, String> { let l = TcpListener::bind((Ipv4Addr::LOCALHOST, port)).map_err(|e| format!("port {port}: {e}"))?; let _ = l.set_nonblocking(true); Ok(Serve { asked: vec![], l, c: None, data: String::new(), open: None, own: false }) }
     /// Descriptors for `resume`, which keep the window connected over the change to another app.
     pub fn keep(&self) -> Option<String> { let f = |s: Sock| { crate::os::inherit(s); s.to_string() }; let mut s = f(raw(&self.l)); if let Some(c) = &self.c { if c.up && c.out.is_empty() { s += &format!(",{},{}", f(raw(&c.s)), c.sound as i32 | (c.blue as i32) << 1); } } Some(s) }
-    pub fn resume(s: &str) -> Option<Serve> { let v: Vec<&str> = s.split(',').collect(); unsafe { let l: TcpListener = back(v.first()?)?; let _ = l.set_nonblocking(true); crate::os::sock::alone(raw(&l)); Some(Serve { asked: vec![], data: String::new(), open: None, l, c: v.get(1).and_then(|f| back(f)).map(|f| { crate::os::sock::alone(raw(&f)); let mut c = Client::new(f, true); let k: i32 = v.get(2).and_then(|x| x.parse().ok()).unwrap_or(0); c.sound = k & 1 != 0; c.blue = k & 2 != 0; c }) }) } }
+    pub fn resume(s: &str) -> Option<Serve> { let v: Vec<&str> = s.split(',').collect(); unsafe { let l: TcpListener = back(v.first()?)?; let _ = l.set_nonblocking(true); crate::os::sock::alone(raw(&l)); Some(Serve { asked: vec![], data: String::new(), open: None, own: false, l, c: v.get(1).and_then(|f| back(f)).map(|f| { crate::os::sock::alone(raw(&f)); let mut c = Client::new(f, true); let k: i32 = v.get(2).and_then(|x| x.parse().ok()).unwrap_or(0); c.sound = k & 1 != 0; c.blue = k & 2 != 0; c }) }) } }
     /// Sleep until something happens on a socket, at most `ns`.
     pub fn sleep(&self, ns: u64, more: Vec<(crate::os::sock::Sock, bool)>) {
         let mut l = more;
@@ -168,6 +169,8 @@ impl Serve {
                 ("file", _) => { let (n, name) = w.get(1).and_then(|x| x.split_once(' ')).unwrap_or(("", "")); c.gift = n.parse().ok().and_then(|n| Gift::new(&self.data, n, name)); }
                 ("sense", _) => { let l = w.get(1).unwrap_or(&""); if let Some(b) = l.strip_prefix("bluetooth ") { c.blue = b.starts_with("yes"); } m.sensed(l); }
                 ("done", _) => { let r = c.gift.take().and_then(|g| g.done()); match r { Some((n, true)) => self.open = Some(format!("/data/app/{n}")), r => { tinydroid_core::fw::sysui::toast(&mut m.vm, &r.map_or(tr!("The file can't be copied").into(), |x| tr!("Copied to Downloads: {0}", x.0)), 5000); } } }
+                ("open", _) if self.own => { let n = w.get(1).unwrap_or(&""); if !n.is_empty() && !n.starts_with('.') && !n.contains('/') { self.open = Some(format!("/data/app/{n}")); } }
+                ("toast", _) if self.own => { tinydroid_core::fw::sysui::toast(&mut m.vm, w.get(1).unwrap_or(&""), 5000); }
                 ("ok", _) => c.busy = c.busy.saturating_sub(1), ("sound", _) => c.sound = true, ("turn", _) => m.turn(""), ("meter", _) => m.tell("Ltinydroid/Setelan;", "meter(Ljava/lang/String;)V", ""), ("fps", 1) => m.fps(v[0] as u32), ("t", 3) => m.touch(v[0] as i32, v[1], v[2]), ("w", 5) => m.wheel(v[0], v[1], v[2], v[3], v[4] != 0.), ("k", 3) => m.key(v[0] as i32, v[1] as i32, v[2] as i32), ("x", _) => m.text(w.get(1).unwrap_or(&"")), ("c", _) => m.compose(w.get(1).unwrap_or(&"")), _ => {} }
         }
         if !ok { if c.blue { m.sensed("bluetooth no page"); } self.c = None; }

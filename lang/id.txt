@@ -1148,3 +1148,71 @@ Pilih perangkat
 
 The browser says: {0}
 Browser mengatakan: {0}
+
+# ---- The window of a Mac: its menus, and what macOS says when it asks for something ----
+
+Quit {0}
+Keluar dari {0}
+
+Hide {0}
+Sembunyikan {0}
+
+About {0}
+Tentang {0}
+
+Hide others
+Sembunyikan lainnya
+
+Show all
+Tampilkan semua
+
+File
+Berkas
+
+Edit
+Edit
+
+Cut
+Potong
+
+Paste
+Tempel
+
+Tilt and shake
+Miringkan dan guncang
+
+View
+Tampilan
+
+Actual size
+Ukuran sebenarnya
+
+Larger
+Perbesar
+
+Smaller
+Perkecil
+
+Minimize
+Ciutkan
+
+Zoom
+Zum
+
+Bring all to front
+Bawa semua ke depan
+
+Android app
+Aplikasi Android
+
+Apps on the device that you have allowed to take pictures get what this camera sees.
+Aplikasi di perangkat yang sudah kamu izinkan memotret menerima apa yang dilihat kamera ini.
+
+Apps on the device that you have allowed to record audio get what this microphone hears.
+Aplikasi di perangkat yang sudah kamu izinkan merekam suara menerima apa yang didengar mikrofon ini.
+
+Apps on the device can find Bluetooth devices that you choose, and connect to them.
+Aplikasi di perangkat bisa menemukan perangkat Bluetooth yang kamu pilih, dan terhubung ke sana.
+
+Apps on the device that you have allowed to know the location get the one of this Mac.
+Aplikasi di perangkat yang sudah kamu izinkan mengetahui lokasi menerima lokasi Mac ini.

@@ -1,7 +1,11 @@
 //! What is different on macOS, for Intel Macs. It is compiled and linked on Linux (docs/building.md), and nobody has run it on a Mac yet: what it says about macOS is what its manuals and
 //! sources say.
+pub mod blue;
+pub mod objc;
 pub mod one;
 pub mod page;
+pub mod place;
+pub mod window;
 use libc::{c_int, c_void};
 use tinydroid_core::vfs::{O_CREAT, O_EXCL, O_TRUNC};
 

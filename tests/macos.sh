@@ -7,7 +7,7 @@ T=$(mktemp -d); N=0; F=0; mkdir -p "$T/bin" target/quick
 printf '#!/usr/bin/perl\nalarm shift @ARGV; exec @ARGV or exit 127;\n' > "$T/bin/timeout"; chmod +x "$T/bin/timeout"; export PATH=$T/bin:$PATH
 sw_vers; sysctl -n machdep.cpu.brand_string
 tar -xJf "$I/mac.tar.xz" -C "$T" || exit 1
-P=$T/tinydroid-macos-x86_64; cp "$P/tinydroid" target/quick/tinydroid; B=$PWD/target/quick/tinydroid
+P=$T/tinydroid-macos-x86_64/Tinydroid.app/Contents/Resources; cp "$P/../MacOS/tinydroid" target/quick/tinydroid; B=$PWD/target/quick/tinydroid
 mkdir -p ~/Library/Logs/DiagnosticReports; touch "$T/begin"
 # name, what its output has to contain, arguments
 try() {
