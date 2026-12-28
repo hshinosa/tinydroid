@@ -345,7 +345,7 @@ Games may use the graphics card of the PC: `--gl gpu`, or the settings. Without 
 - `host/src/win/gl.rs` loads opengl32.dll, `host/src/unix/gl.rs` loads libEGL, both only when they are used.
 - macOS has only OpenGL 4.1 without anything old (`host/src/unix/mac/gl.rs`, through CGL). `gl/strict.rs` gives apps the rest of OpenGL ES: arrays in their own memory, vertex array 0, formats like luminance, ETC2. `gl/glsl.rs` writes their shaders anew in GLSL 4.10, from the words that our own compiler reads, and gives each name of theirs a `_u`, as the bigger language has more words of its own.
 - A Mac with two cards uses that of the processor, and the big one for games. `TINYDROID_GL=integrated` or `discrete` chooses one.
-- The window of Tinydroid.app belongs to another process. In game mode the card draws into memory that both can see (IOSurface), and the window lays it behind its page (`mac/glass.rs`). If it cannot, the frames go through the page.
+- The window of Tinydroid.app belongs to another process. In game mode the card draws into memory that both can see (IOSurface, sent to the window as a Mach port), and the window lays it behind its page (`mac/glass.rs`). If it cannot, the frames go through the page.
 - In game mode a finished frame goes straight from the card to the window, and what lies above it (status bar, dialogs) becomes one texture (`Above`, `front`, `present` in `gl/host.rs`). On Windows `Eye` compares 25 points of the desktop with the frame. If the window turns out to be empty, the frame is fetched into memory as without this. "Straight to the window" in the settings turns it off.
 - A driver runs inside of this process. If it takes the program down, the next start goes on without it (`host/src/card.rs`).
 
