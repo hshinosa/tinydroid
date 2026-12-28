@@ -3,6 +3,7 @@ package tinydroid;
 
 import android.media.AudioAttributes;
 import android.media.AudioFormat;
+import android.media.AudioManager;
 import android.media.AudioTrack;
 import android.media.MediaDataSource;
 import android.media.MediaExtractor;
@@ -209,7 +210,9 @@ public final class Player implements Runnable {
     private static final int AHEAD = 2;
     private final Object ref; // what postEventFromNative wants
     private final int session;
-    private int state, stream = 3;
+    private int state;
+    /** What it plays for */
+    private AudioAttributes how = new AudioAttributes.Builder().setLegacyStreamType(AudioManager.STREAM_MUSIC).build();
     private boolean loop, poked, quit, silent;
     private float volL = 1, volR = 1;
     private Surface surface;
@@ -531,7 +534,7 @@ public final class Player implements Runnable {
         if ((aac != 0 || tune != 0 || ear != 0) && go) {
             if (out == null) {
                 int mask = WHERE[Math.min(ch, WHERE.length) - 1];
-                out = new AudioTrack(new AudioAttributes.Builder().setLegacyStreamType(stream).build(), new AudioFormat.Builder().setSampleRate(rate).setChannelMask(mask).setEncoding(AudioFormat.ENCODING_PCM_16BIT).build(), rate / 4 * ch * 2, AudioTrack.MODE_STREAM, session);
+                out = new AudioTrack(how, new AudioFormat.Builder().setSampleRate(rate).setChannelMask(mask).setEncoding(AudioFormat.ENCODING_PCM_16BIT).build(), rate / 4 * ch * 2, AudioTrack.MODE_STREAM, session);
                 out.setStereoVolume(volL, volR);
             }
             while (true) {
@@ -629,7 +632,7 @@ public final class Player implements Runnable {
         if (x.end()) return;
         // its thread hangs in something of the app: that one ends when it comes back, with what belongs to it, and has nothing to do with what comes now
         Player n = new Player(x.ref, x.session);
-        n.stream = x.stream; n.volL = x.volL; n.volR = x.volR; n.surface = x.surface;
+        n.how = x.how; n.volL = x.volL; n.volR = x.volR; n.surface = x.surface;
         all.put(p, n);
     }
     /** False if the thread does not end */
@@ -686,9 +689,10 @@ public final class Player implements Runnable {
     static void _seekTo(MediaPlayer p, long ms, int mode) { Player x = of(p); synchronized (x) { if (x.state < PREPARED || x.state == STOPPED || x.state == ERROR) { x.wrong("seekTo"); return; } x.seek = Math.max(0, ms * 1000); x.pos = x.seek; x.posAt = 0; if (x.state == DONE) x.state = PAUSED; x.poke(); } }
     static void _setVideoSurface(MediaPlayer p, Surface s) { Player x = of(p); synchronized (x) { x.surface = s; x.fresh = true; x.poke(); } }
     static void _setVolume(MediaPlayer p, float l, float r) { Player x = of(p); x.volL = l; x.volR = r; AudioTrack t = x.out; if (t != null) t.setStereoVolume(l, r); }
-    static void _setAudioStreamType(MediaPlayer p, int t) { of(p).stream = t; }
-    static int _getAudioStreamType(MediaPlayer p) { return of(p).stream; }
-    static boolean setParameter(MediaPlayer p, int key, Parcel v) { return true; }
+    static void _setAudioStreamType(MediaPlayer p, int t) { of(p).how = new AudioAttributes.Builder().setLegacyStreamType(t).build(); }
+    static int _getAudioStreamType(MediaPlayer p) { return AudioAttributes.toLegacyStreamType(of(p).how); }
+    /** 1400: what MediaPlayer.setAudioAttributes has put into a parcel */
+    static boolean setParameter(MediaPlayer p, int key, Parcel v) { if (key == 1400) { v.setDataPosition(0); of(p).how = AudioAttributes.CREATOR.createFromParcel(v); } return true; }
     static void setLooping(MediaPlayer p, boolean on) { of(p).loop = on; }
     static boolean isLooping(MediaPlayer p) { return of(p).loop; }
     static boolean isPlaying(MediaPlayer p) { return of(p).state == STARTED; }
