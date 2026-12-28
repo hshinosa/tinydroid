@@ -6,6 +6,7 @@ use super::{blue, place};
 use crate::{os, Opt};
 use std::ffi::CStr;
 use std::os::fd::AsRawFd;
+use std::sync::atomic::*;
 use std::time::Instant;
 use tinydroid_core::{lang, tr};
 
@@ -13,14 +14,14 @@ struct State {
     me: Id, app: Id, wnd: Id, web: Id, port: u16, /* where the page asks; the device gets it, and the next one if that breaks */ door: i32, /* what the device is started with */ args: Vec<String>, data: String, langs: Vec<(&'static str, String)>,
     /// the process of the device, 0 without one; when it was started; it has broken a moment ago already
     pid: i32, since: Option<Instant>, fell: bool,
-    /// the program is to end; the device is to begin anew
-    leaving: bool, again: bool,
+    /// the device is to end and to begin anew
+    again: bool,
     /// the size of the device, points of the window for one of its pixels, and when nobody has chosen that yet
     dev: (i32, i32), zoom: f64, fresh: bool,
     /// the page is there, and what it is to be told when it is
     up: bool, wait: Vec<String>, net: bool, fps: u32, /* the page has a panel for how the device is held */ tilt: bool, clip: Option<std::time::SystemTime>, shot: String,
 }
-static mut S: State = State { me: NIL, app: NIL, wnd: NIL, web: NIL, port: 0, door: -1, args: vec![], data: String::new(), langs: vec![], pid: 0, since: None, fell: false, leaving: false, again: false, dev: (0, 0), zoom: 0., fresh: true, up: false, wait: vec![], net: true, fps: 0, tilt: false, clip: None, shot: String::new() };
+static mut S: State = State { me: NIL, app: NIL, wnd: NIL, web: NIL, port: 0, door: -1, args: vec![], data: String::new(), langs: vec![], pid: 0, since: None, fell: false, again: false, dev: (0, 0), zoom: 0., fresh: true, up: false, wait: vec![], net: true, fps: 0, tilt: false, clip: None, shot: String::new() };
 #[allow(static_mut_refs)]
 fn s() -> &'static mut State { unsafe { &mut S } }
 
@@ -106,7 +107,7 @@ fn start(say: Option<String>) {
     match say { Some(x) => c.env("TINYDROID_SAY", x), None => c.env_remove("TINYDROID_SAY") };
     t.since = Some(Instant::now());
     match c.spawn() {
-        Ok(mut c) => { t.pid = c.id() as i32; std::thread::spawn(move || { let r = c.wait().ok().and_then(|r| r.code()); soon(move || gone(r)) }); }
+        Ok(mut c) => { t.pid = c.id() as i32; std::thread::spawn(move || { let r = c.wait().ok().and_then(|r| r.code()); OVER.store(c.id() as i32, Ordering::Release); soon(move || gone(r)) }); }
         Err(e) => unsafe { alert(tr!("Tinydroid can't start."), &e.to_string()); std::process::exit(1) },
     }
 }
@@ -114,7 +115,6 @@ fn start(say: Option<String>) {
 fn gone(code: Option<i32>) {
     let t = s();
     t.pid = 0;
-    if t.leaving { unsafe { send!(t.app, c"replyToApplicationShouldTerminate:", 1 => i8; ()); } std::process::exit(0); }
     if std::mem::take(&mut t.again) { return start(None); }
     let long = t.since.is_some_and(|s| s.elapsed().as_secs() > 30);
     let why = match code {
@@ -127,6 +127,8 @@ fn gone(code: Option<i32>) {
     unsafe { alert(if code == Some(crate::one::TAKEN) { "Tinydroid" } else { tr!("Tinydroid stopped because of an error.") }, why); }
     std::process::exit(1)
 }
+/// The process of the device that has ended last
+static OVER: AtomicI32 = AtomicI32::new(0);
 /// It is to end, and may save before that. Whoever does not hear it has to go anyway.
 fn end() { let p = s().pid; if p == 0 { return; } unsafe { libc::kill(p, libc::SIGTERM); } later(8000, move || if s().pid == p { unsafe { libc::kill(p, libc::SIGKILL); } }); }
 
@@ -143,12 +145,13 @@ fn key(code: i32, ctrl: bool) { js(&format!("$('t').value = last = ''; key({code
 fn heard(m: &str) {
     let t = s();
     let (k, v) = m.split_once(' ').unwrap_or((m, ""));
+    if !t.shot.is_empty() && k != "mem" { note(m); }
     match k {
         "up" => { t.up = true; for l in std::mem::take(&mut t.wait) { tell(&l); } }
         "down" => t.up = false,
         "shape" => if let Some((w, h)) = v.split_once(' ').and_then(|(w, h)| Some((w.parse().ok()?, h.parse().ok()?))) { unsafe { shape(w, h) } },
         // (once in a second)
-        "mem" => unsafe { if knows(t.wnd, c"setSubtitle:") { send!(t.wnd, c"setSubtitle:", text(v.split(',').next().unwrap_or("")) => Id; ()); } copied(); },
+        "mem" => unsafe { if knows(t.wnd, c"setSubtitle:") { let n = v.split(',').next().unwrap_or(""); send!(t.wnd, c"setSubtitle:", text(if n.starts_with("0 ") { "" } else { n }) => Id; ()); } copied(); },
         "fps" => t.fps = v.parse().unwrap_or(0),
         "tilt" => t.tilt = true,
         "pick" => unsafe { pick() },
@@ -156,7 +159,6 @@ fn heard(m: &str) {
         "language" => { lang::speak(v); unsafe { bar(); buttons(); } }
         "place" => place::ask(v),
         "blue" => blue::ask(v),
-        "check" => note(v),
         _ => {}
     }
 }
@@ -412,7 +414,20 @@ const METHODS: &[(&CStr, *const (), &CStr)] = &[
     (c"webView:decidePolicyForNavigationAction:decisionHandler:", go as *const (), c"v@:@@@?"), (c"webViewWebContentProcessDidTerminate:", broken as *const (), c"v@:@"),
 ];
 extern "C" fn began(_: Id, _: Id, _: Id) { unsafe { open(); start(None); picture(); } }
-extern "C" fn quit(_: Id, _: Id, _: Id) -> usize { let t = s(); if t.pid == 0 { return 1; } if !t.leaving { t.leaving = true; end(); } unsafe { send!(t.wnd, c"orderOut:", NIL => Id; ()); } 2 }
+/// However it ends, by the menu, the red button, the Dock or because somebody logs out: the window goes, and this waits until the device has saved. (Everything happens in here: the answer
+/// "later" would depend on a loop of the system that does not run in every case.)
+extern "C" fn quit(_: Id, _: Id, _: Id) -> usize {
+    let t = s();
+    unsafe { send!(t.wnd, c"orderOut:", NIL => Id; ()); }
+    if t.pid == 0 { return 1; }
+    let begin = Instant::now();
+    unsafe { libc::kill(t.pid, libc::SIGTERM); }
+    while OVER.load(Ordering::Acquire) != t.pid {
+        if begin.elapsed().as_secs() >= 6 { eprintln!("the device does not end"); unsafe { libc::kill(t.pid, libc::SIGKILL); } break; }
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    1
+}
 extern "C" fn reopen(_: Id, _: Id, _: Id, _: i8) -> i8 { unsafe { let w = s().wnd; send!(w, c"deminiaturize:", NIL => Id; ()); send!(w, c"makeKeyAndOrderFront:", NIL => Id; ()); } 0 }
 extern "C" fn sure(_: Id, _: Id, _: Id) -> i8 { 1 }
 extern "C" fn files(_: Id, _: Id, _: Id, l: Id) { unsafe { take(l) } }
@@ -456,7 +471,7 @@ unsafe fn alert(q: &str, more: &str) { eprintln!("{q} {more}"); send!(s().app, c
 
 /// For whoever makes the pictures
 fn note(x: &str) { use std::io::Write; if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(format!("{}/check.txt", s().shot)) { let _ = writeln!(f, "{x}"); } }
-/// For tests (`--shot <folder>[,<ms>]`): after some seconds, pictures of the page and of the window and what the page has, then the end
+/// For tests (`--shot <folder>[,<ms>]`): after some seconds, pictures of the page and of the window and what the page has and has said, then the end
 fn picture() {
     let t = s();
     if !cfg!(feature = "trace") || t.shot.is_empty() { return; }
@@ -465,6 +480,8 @@ fn picture() {
     let _ = std::fs::create_dir_all(&t.shot);
     unsafe extern "C" fn page(_: Id, i: Id, _: Id) { save(send!(class(c"NSBitmapImageRep"), c"imageRepWithData:", send!(i, c"TIFFRepresentation") => Id), "page.png"); }
     unsafe fn save(r: Id, n: &str) { let d = send!(r, c"representationUsingType:properties:", 4 => usize, send!(class(c"NSDictionary"), c"dictionary") => Id); send!(d, c"writeToFile:atomically:", text(&format!("{}/{n}", s().shot)) => Id, 1 => i8; i8); }
+    // (whoever tries something else puts it there)
+    if let Ok(x) = std::fs::read_to_string(format!("{}/do.js", t.shot)) { later(3000, move || js(&x)); }
     later(ms, || unsafe {
         let t = s();
         js("tiny.check()");

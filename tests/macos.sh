@@ -47,6 +47,14 @@ ok "and starts again" "mac --port 18473" "$O/mac.log"; ok "and goes away" "mac -
 mkdir -p "$T/tools/lib"; cp "$I/apksigner.jar" "$T/tools/lib/"; cp "$I/suite.apk" target/suite.apk
 SYS=$P/image BT=$T/tools P=quick WEB=0 T=400 MS=300000 LOGTO=$O/suite.txt bash tests/suite.sh > "$O/suite.log" 2>&1; r=$?
 if [ $r = 0 ]; then N=$((N + 1)); else F=$((F + 1)); echo "FAILED: suite: code $r"; grep -A6 FAILED "$O/suite.log" | head -150 | cut -c1-240; fi; tail -1 "$O/suite.log"
+# the window: it shows the device, takes pictures of itself, and all of it ends (host/src/unix/mac/window.rs)
+A=$T/tinydroid-macos-x86_64/Tinydroid.app; codesign --force -s - "$A" >> "$O/window.log" 2>&1; ok "a signature that holds" "codesign --verify --strict '$A'" "$O/window.log"
+run() { mkdir -p "$O/$1"; open -n "$A" --args --data "$T/$1" --shot "$O/$1,$2"; sleep 6; screencapture -x "$O/$1/screen.png" 2> /dev/null; }
+ends() { local k=0; while pgrep -f "$A/Contents/MacOS/tinydroid" > /dev/null; do k=$((k + 1)); [ $k -lt "$1" ] || { pkill -9 -f "$A/Contents/MacOS/tinydroid"; return 1; }; sleep 0.5; done; }
+run window 9000; ok "the window ends, and the device with it" "ends 60" "$T/window/window.log"; ok "the page is in it" "grep -q '^up' '$O/window/check.txt' && grep -q '^shape ' '$O/window/check.txt' && [ -s '$O/window/page.png' ]" "$O/window/check.txt"
+ok "WebKit lends what the page wants" "grep -q '\"secure\":true,\"media\":true,\"worklet\":true,\"sound\":\"running' '$O/window/check.txt'" "$O/window/check.txt"
+run window2 60000; kill -9 "$(pgrep -f "$A/Contents/MacOS/tinydroid.*--shot" | head -1)"; ok "a device without its window ends as well" "ends 20"
+cp "$T/window/tinydroid.log" "$O/window/" 2> /dev/null
 # what macOS has written down about programs that fell
 sleep 5; for f in $(find ~/Library/Logs/DiagnosticReports -name 'tinydroid*' -newer "$T/begin" | head -4); do cp "$f" "$O/"; echo "---- $f"; head -c 6000 "$f"; echo; done
 rm -rf "$T"; echo "$N ok, $F failed"; [ $F = 0 ]

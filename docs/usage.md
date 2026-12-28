@@ -49,15 +49,24 @@ Apps have no network unless you say `--net`.
 
 ## macOS
 
-`tools/mac.sh` starts Tinydroid and opens its screen in the browser of the Mac. There are two ways.
+**On an Intel Mac: Tinydroid.app**, a program like others, with a window of its own. It needs macOS 11 or newer, no Linux and no browser. There is no finished package to download so far; [it is built on Linux](building.md#macos). Unpack it on the Mac, put `Tinydroid.app` into `Applications` and open it with a double click.
 
-**On an Intel Mac, with the program for macOS itself.** It needs macOS 11 or newer and no Linux. There is no finished package to download so far; [it is built on Linux](building.md#macos). Then, in the folder with the source code, in Terminal:
+- **The first time** macOS refuses to open a program that was downloaded and that Apple has not checked, and Tinydroid has not been sent there. On macOS 15 and newer: click Done, open System Settings, Privacy & Security, and at the bottom click Open Anyway. On older versions: hold Ctrl, click the program, and choose Open. A program that you have built or copied yourself opens at once.
+- **Apps** are installed by dropping an APK onto the window or onto the icon in the Dock, with Open APK in the menu (Cmd+O), or with a double click on the APK. Other files go to the Download folder of the device. "Open folder on the computer" in the menu shows where they are.
+- **Apps and their data** are in `Library/Application Support/Tinydroid` in your home folder. Delete that folder and the program, and everything is gone. The logs `tinydroid.log` and `window.log` are there as well.
+- **Camera, microphone, location and Bluetooth** are those of the Mac. The device asks which of its apps may use them, and macOS asks once whether Tinydroid may. What was refused can be changed in System Settings, Privacy & Security. On macOS 11 camera and microphone may be missing: programs could answer for their pages only from macOS 12 on, and nobody has tried it.
+- **The window** is as big as the device and as sharp as the screen, and turns with it. Cmd+0 brings back the size at which each pixel is one of the screen. [All keys](#rotation-full-screen-and-keys)
+- Closing the window ends the device. The app in front gets a moment to save. Opening Tinydroid a second time brings the window to the front.
+
+It has run on one Intel Mac so far, with macOS 15.7. Compared with the program for Linux it does not pack unused memory, does not draw OpenGL with the graphics card, and web pages cannot lead back to apps by a name of their own (`example://`). Emoji are boxes until there is a font that it can read, as that of Apple is of another kind: `brew install --cask font-noto-color-emoji`, then start it again (not tried). For web pages inside apps it takes Chrome, Chromium, Edge or Brave from `Applications`; without one of them, such pages have a button that opens them in your browser.
+
+**The same program with its screen in a browser**: `tools/mac.sh`, in the folder with the source code, in Terminal.
 
     tools/mac.sh --package tinydroid-macos-x86_64.tar.xz     # the first time, and for a newer package
     tools/mac.sh                                             # start it
     tools/mac.sh stop                                        # end it
 
-Program, apps and data are in `.tinydroid` in your home folder; `tools/mac.sh remove` deletes them. It has run on one Intel Mac so far, with macOS 15.7, for the tests in `tests/macos.sh`. Nobody has used it for longer. Compared with the program for Linux it does not pack unused memory, does not draw OpenGL with the graphics card, and web pages cannot lead back to apps by a name of their own (`example://`). Emoji are boxes until there is a font that it can read, as that of Apple is of another kind: `brew install --cask font-noto-color-emoji`, then start it again (not tried). For web pages inside apps it takes Chrome, Chromium, Edge or Brave from `Applications`. If it does not work on your Mac, there is the other way:
+Program, apps and data are in `.tinydroid` in your home folder then, and not those of Tinydroid.app; `tools/mac.sh remove` deletes them.
 
 **On every Mac, in a small Linux machine**, in which the script builds Tinydroid:
 
@@ -193,6 +202,8 @@ The device turns when an app asks for it. Rotation and full screen are remembere
 | Esc, right mouse button | Back |
 | Wheel | scroll |
 
+In the window of a Mac these are in the menus, with the keys that a Mac has for them: Cmd+[ or Esc for Back, Cmd+Shift+H for Home, Cmd+R to turn the device, Ctrl+Cmd+F for the full screen, Cmd with +, - and 0 for the size, Cmd with X, C, V and A for text, Cmd+T for a panel that tilts and shakes the device, if the device has it. What you copy in an app is on the clipboard of the Mac as well.
+
 The keyboard types into the text field that has the focus. If there is none, apps get the keys themselves, which games use (arrows, WASD, Space, Enter).
 
 ## Game mode and graphics
@@ -252,11 +263,14 @@ The browser sets these limits, and Tinydroid does not get around them:
 
 `CompanionDeviceManager` works, too: the list of the browser takes the place of its dialog. In the window of Windows and in the build for the browser there is no Bluetooth.
 
+In the window of a Mac it comes from macOS itself. "Choose a device" opens a list of Tinydroid's own, which shows what is near and fits what the app looks for, with the strength of the signal. Of the limits above, the one on services does not hold there: an app sees all services of a device but those for input devices and security keys, which a phone does not open to apps either. The others stay, the click among them.
+
 ## One device per computer
 
 A computer runs one Tinydroid at a time, whichever user starts it, from whichever folder, and whatever the program is called.
 
 - On Windows a second start brings the open window to the front and hands it the APK or address that you wanted to open. If another version is open, it asks whether to close that one.
+- On a Mac a second start of Tinydroid.app brings the open window to the front. If another Tinydroid runs that has no window, it says so and ends.
 - On Linux a second start prints that Tinydroid is already running on this computer, and ends with code 3.
 - In a browser a second tab waits until the first one is closed.
 - In a container Tinydroid starts only if it can tell that it is the only one on the computer. With Docker, `-v /dev/full:/dev/full` makes that possible: a file that all containers share says whether another one runs.
@@ -316,7 +330,7 @@ To measure yourself, build Tinydroid and run `python3 tests/memori.py`, or `tool
 - An app can use services, providers and receivers of another installed one that are meant for others. That one is loaded beside it then, and goes away with it. If it fails, it is gone until the app is opened again. It cannot ask for permissions there: open it itself and allow them.
 - Native code only for arm64-v8a.
 - No location, sensors or telephone.
-- Bluetooth is that of the browser that shows the page of `--serve`, and only as a central device for Bluetooth Low Energy. [What that means](#bluetooth)
+- Bluetooth is that of the browser that shows the page of `--serve`, or of the Mac in Tinydroid.app, and only as a central device for Bluetooth Low Energy. [What that means](#bluetooth)
 - The camera is one of the browser which shows the page of `--serve`; without such a page there is none. An app sees two, one at the back and one in front. Both are whatever camera the browser hands out: a computer with one has the same picture in both, and the browser may ask you first. It has no flash and a fixed focus. The camera for native code (`ACameraManager`) is not there; an app hears that there is none.
 - The microphone is that of the browser which shows the page of `--serve`; without such a page there is none. Recordings are AAC-LC: an app that asks for AMR in an MP4 or 3GP file gets AAC, and AMR files or Opus do not work.
 - Video: H.264, H.265 and VP9 with 8 bits. AV1 and others only if the app brings a decoder. Recordings are H.264 without B pictures (Constrained Baseline) with up to 1920 x 1080 pixels at 30 pictures a second: an app that asks for H.265 finds no encoder, and one that asks MediaRecorder for H.263 or MPEG-4 gets H.264.

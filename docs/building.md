@@ -73,7 +73,15 @@ For Intel Macs there is a program for macOS itself. It is built on Linux, becaus
     . ~/zig/bin/activate                  # as for Windows, above
     tools/dev/macos.sh tinydroid-macos-x86_64.tar.xz
 
-On the Mac, `tools/mac.sh --package tinydroid-macos-x86_64.tar.xz` starts it ([usage.md](usage.md#macos)). It has run on one Intel Mac with macOS 15.7, for as long as the tests take, and not on other versions. `tests/macos.sh` has these tests; it wants a folder with what the workflow `macos.yml` builds. If it does not get to the home screen, please send what it prints, and what `--no-jit` changes. What it lacks compared with Linux: unused memory is not packed, web pages of apps that come back from your browser by a name of their own, and OpenGL by the graphics card. What is different is in `host/src/unix/mac/` and in `mod macos` of `host/src/unix/code.rs`.
+In the archive is `Tinydroid.app` ([usage.md](usage.md#macos)), and beside it links to the program and the image in it, for a terminal and for `tools/mac.sh --package`. `host/mac/bundle.py` puts it together, from `host/mac/Info.plist`, the icon and the languages in `lang/`. On the Mac, sign it:
+
+    codesign --force -s - Tinydroid.app
+
+That is an ad hoc signature: it needs no account at Apple, and says only that nothing has been changed since. macOS remembers by it which program may use the camera and so on, so after a new build it asks again. It is not notarised, and macOS says so when somebody has downloaded it. (On a Mac, `bundle.py` signs by itself.)
+
+The program for tests can take pictures of itself and end: `open -n Tinydroid.app --args --shot $HOME/pictures,9000`. In the folder are then the page, the window, and `check.txt` with what the page has said; if there is a file `do.js` in it before, the page runs that after three seconds. Start it with `open`, as macOS asks about the camera and so on in the name of whoever has started a program.
+
+It has run on one Intel Mac with macOS 15.7, and not on other versions. `tests/macos.sh` has these tests; it wants a folder with what the workflow `macos.yml` builds. If it does not get to the home screen, please send what it prints, and what `--no-jit` changes. What it lacks compared with Linux: unused memory is not packed, web pages of apps that come back from your browser by a name of their own, and OpenGL by the graphics card. What is different is in `host/src/unix/mac/` and in `mod macos` of `host/src/unix/code.rs`.
 
 There is none for Apple silicon: the translators make code for x86-64. Rosetta may run the one for Intel, which nobody has tried. `tools/mac.sh` without a package builds the program for Linux in a Linux machine, on both kinds of Mac.
 

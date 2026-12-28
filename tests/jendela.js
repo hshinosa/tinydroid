@@ -8,23 +8,24 @@ const wait = async (f, ms = 15000) => { for (const end = Date.now() + ms; Date.n
 const log = () => fs.readFileSync(out + '/log', 'utf8'), said = (s, n = 1) => wait(() => log().split('\n').filter(l => l.includes('Biru: ' + s)).length >= n);
 (async () => {
   const door = net.createServer(); await new Promise(r => door.listen(0, '127.0.0.1', r)); const port = door.address().port, f = fs.openSync(out + '/log', 'a');
-  const dev = spawn(bin, [apk, '--sys', image, '--data', data, '--size', '600x1066', '--dpi', '266', '--serve', String(port), '--under', `3,${process.pid}`, '--log', '4'], { stdio: ['ignore', f, f, door], env: { ...process.env, TINYDROID_SAY: 'It has stopped.' } });
+  const dev = spawn(bin, [apk, '--sys', image, '--data', data, '--size', '600x1066', '--dpi', '266', '--serve', String(port), '--under', `3,${process.pid}`, '--log', '4'], { stdio: ['ignore', f, f, door._handle.fd], env: { ...process.env, TINYDROID_SAY: 'It has stopped.' } });
   const over = new Promise(r => dev.on('exit', (code, signal) => r([code, signal]))); door.close();
   const b = await chromium.launch({ headless: false, args: ['--headless=new', '--autoplay-policy=no-user-gesture-required'] }), p = await b.newPage({ viewport: { width: 300, height: 533 } }), errors = [], told = [];
   p.on('pageerror', e => errors.push(e.message));
-  const js = c => p.evaluate(c), wrote = [];
+  // (the page may be closed before it has heard an answer)
+  const js = c => p.evaluate(c), later = c => js(c).catch(() => { }), wrote = [];
   let scans = 0, beats = 0;
   // blue.rs
   const table = [`s:180D`, `c:2A37:18`, `d:2902`, `c:2A38:2`, `c:2A39:8`, `s:C0DE0009-7E57-4A11-9D2B-1F1E1D1C1B1A`, `c:2A00:2`].join(' ');
   const blue = ([n, what, ...a]) => {
-    const yes = v => js(`tiny.blue(${n}, true, ${JSON.stringify(v)})`);
+    const yes = v => later(`tiny.blue(${n}, true, ${JSON.stringify(v)})`);
     if (what === 'there') return yes('yes');
-    if (what === 'scan') { yes('5'); if (a[0] === 'on') { scans++; js(`tiny.near('X', '', -80, ['180F'], '4c000215'); tiny.near('${ID}', 'Heart', -51, ['180D'], '')`); } return; }
-    if (a[0] !== ID) return js(`tiny.blue(${n}, false, 'it is gone', 0)`);
+    if (what === 'scan') { yes('5'); if (a[0] === 'on') { scans++; later(`tiny.near('X', '', -80, ['180F'], '4c000215'); tiny.near('${ID}', 'Heart', -51, ['180D'], '')`); } return; }
+    if (a[0] !== ID) return later(`tiny.blue(${n}, false, 'it is gone', 0)`);
     if (what === 'open') return yes('182'); if (what === 'close') return yes(''); if (what === 'list') return yes(table);
-    if (what === 'read') return a[1] === '3' ? yes('01') : js(`tiny.blue(${n}, false, 'Reading is not permitted.', 2)`);
+    if (what === 'read') return a[1] === '3' ? yes('01') : later(`tiny.blue(${n}, false, 'Reading is not permitted.', 2)`);
     if (what === 'write') { wrote.push(a.slice(1).join(' ')); return yes(''); }
-    if (what === 'tell') { yes(''); if (a[2] === '1') js(`tiny.value('${ID}', 1, '00${(70 + beats++).toString(16)}')`); }
+    if (what === 'tell') { yes(''); if (a[2] === '1') later(`tiny.value('${ID}', 1, '00${(70 + beats++).toString(16)}')`); }
   };
   await p.exposeFunction('told', m => { told.push(m); const w = m.split(' '); if (w[0] === 'blue') blue(w.slice(1)); });
   await p.addInitScript('window.webkit = { messageHandlers: { tiny: { postMessage: m => told(m) } } };' + fs.readFileSync('host/src/unix/mac/window.js', 'utf8').replace(/\[\[(.*?)\]\]/g, '$1'));
@@ -48,7 +49,7 @@ const log = () => fs.readFileSync(out + '/log', 'utf8'), said = (s, n = 1) => wa
   await js('say("turn")'); ok('it is turned', await heard('shape 1066 600')); await js('say("turn")'); ok('and back', await wait(() => told.filter(m => m === 'shape 600 1066').length === 2));
   // an app that the window has brought; names that lead elsewhere are none
   fs.copyFileSync(other, data + '/data/app/lain.apk'); await js('say("open ../app/lain.apk"); say("open .x"); say("toast Copied")'); await js('say("open lain.apk")');
-  ok('an app that was brought', await wait(() => /lain\.apk|suite/i.test(log()) && fs.readdirSync(data + '/data/user/0').some(n => n !== 'id.tinydroid.biru')), fs.readdirSync(data + '/data/user/0').join()); ok('the page stays', told.filter(m => m === 'down').length === 0);
+  ok('an app that was brought', await wait(() => fs.readdirSync(data + '/data/user/0').includes('id.tinydroid.hello')), fs.readdirSync(data + '/data/user/0').join()); ok('the page stays', told.filter(m => m === 'down').length === 0);
   await p.waitForTimeout(500); await p.screenshot({ path: out + '/app.png' });
   // the end: the app may save, and the process is gone
   const t = Date.now(); dev.kill('SIGTERM'); const r = await Promise.race([over, new Promise(r => setTimeout(r, 6000, 'it runs'))]); ok('it ends', r[0] === 0, `${r} after ${Date.now() - t} ms`); if (r === 'it runs') dev.kill('SIGKILL');

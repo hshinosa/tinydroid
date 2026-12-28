@@ -79,14 +79,17 @@ pub fn block(code: *const ()) -> Id {
 pub unsafe fn answer(b: Id, n: isize) { let f: unsafe extern "C" fn(Id, isize) = transmute((*(b as *const Block)).code); f(b, n) }
 
 // ---- the main thread, which alone may touch windows ----
-extern "C" {
-    static _dispatch_main_q: [usize; 0];
-    fn dispatch_async_f(q: *const c_void, with: *mut c_void, f: unsafe extern "C" fn(*mut c_void));
-    fn dispatch_after_f(when: u64, q: *const c_void, with: *mut c_void, f: unsafe extern "C" fn(*mut c_void));
-    fn dispatch_time(from: u64, ns: i64) -> u64;
+/// Whoever does something there for us. Not the main queue of Grand Central Dispatch: it does one thing after the other, so a question to the user or the end of the program that begins in one of
+/// them would keep all others waiting, those that it waits for among them.
+unsafe fn hand() -> Id {
+    static H: OnceLock<usize> = OnceLock::new();
+    extern "C" fn run(_: Id, _: Id, n: Id) { unsafe { let f: Box<Box<dyn FnOnce()>> = Box::from_raw(send!(n, c"unsignedLongLongValue"; u64) as *mut _); f() } }
+    *H.get_or_init(|| send!(send!(make(c"TinydroidHand", &[(c"run:", run as *const (), c"v@:@")]), c"alloc"), c"init") as usize) as Id
 }
-unsafe extern "C" fn run(f: *mut c_void) { let f: Box<Box<dyn FnOnce()>> = Box::from_raw(f as *mut _); f() }
+unsafe fn packed(f: Box<dyn FnOnce()>) -> Id { send!(class(c"NSNumber"), c"numberWithUnsignedLongLong:", Box::into_raw(Box::new(f)) as u64 => u64) }
+/// While somebody moves a window or is asked something, too
+unsafe fn always() -> Id { array(&["kCFRunLoopDefaultMode", "NSModalPanelRunLoopMode", "NSEventTrackingRunLoopMode"].map(text)) }
 /// Do this on the main thread, from whichever one
-pub fn soon(f: impl FnOnce() + Send + 'static) { let b: Box<Box<dyn FnOnce()>> = Box::new(Box::new(f)); unsafe { dispatch_async_f(_dispatch_main_q.as_ptr() as *const _, Box::into_raw(b) as *mut _, run) } }
-/// The same in so many ms
-pub fn later(ms: u64, f: impl FnOnce() + 'static) { let b: Box<Box<dyn FnOnce()>> = Box::new(Box::new(f)); unsafe { dispatch_after_f(dispatch_time(0, ms as i64 * 1_000_000), _dispatch_main_q.as_ptr() as *const _, Box::into_raw(b) as *mut _, run) } }
+pub fn soon(f: impl FnOnce() + Send + 'static) { unsafe { let p = new(c"NSAutoreleasePool"); send!(hand(), c"performSelectorOnMainThread:withObject:waitUntilDone:modes:", sel(c"run:") => Id, packed(Box::new(f)) => Id, 0 => i8, always() => Id; ()); send!(p, c"drain"; ()); } }
+/// The same in so many ms, asked for on the main thread
+pub fn later(ms: u64, f: impl FnOnce() + 'static) { unsafe { send!(hand(), c"performSelector:withObject:afterDelay:inModes:", sel(c"run:") => Id, packed(Box::new(f)) => Id, ms as f64 / 1000. => f64, always() => Id; ()); } }
