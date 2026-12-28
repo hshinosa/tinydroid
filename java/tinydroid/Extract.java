@@ -62,9 +62,11 @@ final class Extract {
                 wide = (c[hevc ? 21 : 4] & 3) + 1;
                 // sets of parameters, each with a start code in front
                 int at = 5;
+                if (hevc && (c[1] & 31) - 1 < 2) format.put(MediaFormat.KEY_PROFILE, c[1] & 31);
                 if (hevc) format.put("csd-0", ByteBuffer.wrap(Player.sets(m, t)));
                 else for (int k = 0; k < 2; k++) { java.io.ByteArrayOutputStream o = new java.io.ByteArrayOutputStream(); for (int left = c[at++] & (k == 0 ? 31 : 255); left > 0; left--) { int l = (c[at] & 255) << 8 | c[at + 1] & 255; o.write(0); o.write(0); o.write(0); o.write(1); o.write(c, at + 2, l); at += 2 + l; } format.put("csd-" + k, ByteBuffer.wrap(o.toByteArray())); }
             } else { wide = 0; format.put(MediaFormat.KEY_MIME, MediaFormat.MIMETYPE_AUDIO_AAC); format.put(MediaFormat.KEY_SAMPLE_RATE, v[6]); format.put(MediaFormat.KEY_CHANNEL_COUNT, v[7]); format.put("csd-0", ByteBuffer.wrap(c)); }
+            if (video) { double[] on = new double[12]; Codec.paint(format, Player.colours(m, t), Player.screen(m, t, on) ? on : null); }
             int most = 0;
             for (int k = 0; k < n; k++) { Player.sample(m, t, k, q); if (fits()) most = Math.max(most, (int) q[1]); }
             format.put(MediaFormat.KEY_MAX_INPUT_SIZE, most + 16);

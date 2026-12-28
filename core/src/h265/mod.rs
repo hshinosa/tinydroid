@@ -11,7 +11,8 @@ mod params;
 mod pixels;
 mod tables;
 mod unit;
-pub use crate::video::*;
+pub use crate::light::Colours;
+use crate::video::*;
 use entropy::Cabac;
 use params::*;
 use pixels::Sample;
@@ -153,17 +154,18 @@ struct State {
     /// the header that dependent pieces go on with, and the contexts after the last piece
     head: Rc<Head>, tail: Option<Box<[u8; CONTEXTS]>>,
     /// number in time of the last picture that others count from; a new sequence begins with the next one; what follows this key picture but comes before it in time cannot be decoded
-    prev: i32, going: bool, orphans: bool, keep: usize,
+    prev: i32, going: bool, orphans: bool, keep: usize, notes: Notes,
 }
 pub fn reader() -> Box<dyn Reader> { Box::new(State { sps: vec![None; 16], pps: vec![None; 64], ..Default::default() }) }
 impl Reader for State {
     fn told(&mut self) -> &mut Told { &mut self.t }
     fn heard(&self) -> &Told { &self.t }
-    fn fresh(&self, same: bool) -> Box<dyn Reader> { Box::new(if same { State { sps: self.sps.clone(), pps: self.pps.clone(), ..Default::default() } } else { State::default() }) }
+    fn fresh(&self, same: bool) -> Box<dyn Reader> { Box::new(if same { State { sps: self.sps.clone(), pps: self.pps.clone(), notes: self.notes, ..Default::default() } } else { State::default() }) }
     fn head(&self, d: &[u8]) -> usize { if d[0] >> 1 & 63 < 32 { 2048 } else { d.len() } }
     fn first(&self, d: &[u8]) -> bool { d[0] >> 1 & 63 < 32 && d.get(2).map_or(false, |b| b & 128 != 0) }
     fn now(&self) -> Option<&Rc<Frame>> { self.pic.as_ref().map(|p| &p.to) }
     fn size(&self) -> Option<(usize, usize, [usize; 4])> { self.sps.iter().flatten().next().map(|s| (s.w.next_multiple_of(16), s.h, s.crop)) }
+    fn says(&self) -> Colours { self.sps.iter().flatten().next().map_or(Colours::default(), |s| s.says) }
     fn nal(&mut self, d: &[u8], pts: i64) -> Option<()> {
         // (the end of a sequence is nothing but its header)
         if d.len() < 2 || d[0] >> 7 != 0 || d.len() < 3 && !matches!(d[0] >> 1 & 63, 36 | 37) { return None; }
@@ -174,6 +176,7 @@ impl Reader for State {
             0..=9 | 16..=21 => { let s = self.slice(d, ty, tid, pts)?; self.sl = s.map(Box::new); }
             33 => { let (i, s) = sps(&mut Bits::new(&d[2..]))?; self.sps[i] = Some(Rc::new(s)); }
             34 => { let (i, p) = pps(&mut Bits::new(&d[2..]))?; self.pps[i] = Some(Rc::new(p)); }
+            39 => self.notes.read(&d[2..]),
             // the end of the sequence or of the stream
             36 | 37 => { self.finish(); self.going = false; }
             _ => {}
@@ -304,11 +307,17 @@ impl State {
     fn start(&mut self, h: &Head, sps: &Rc<Sps>, lay: &Rc<Layout>, poc: i32, anew: bool, key: bool, refd: bool, pts: i64) -> Option<()> {
         if anew { self.t.show(0); self.dpb.clear(); }
         self.keep = sps.reorder;
-        self.references(h, sps, poc);
+        let mut says = sps.says;
+        says.peak = crate::light::peak(self.notes.all, self.notes.screen);
+        if self.notes.transfer != 0 { says.transfer = self.notes.transfer; }
+        let (says, light, full, bt709) = self.t.mean(says, sps.w, sps.h);
+        // samples that have no room in a byte, or that nobody can look at as they are
+        let wide = sps.bits > 8 || light.is_some();
+        self.references(h, sps, poc, wide);
         self.t.ids += 1;
         let id = self.t.ids;
         let (w, h16) = (sps.w.next_multiple_of(16), sps.h);
-        let make = || Frame { w, h: h16, crop: sps.crop, px: Px::new(w * h16 * 3 / 2), pts, full: sps.full, bt709: sps.bt709, key: key && anew, poc, id, refd, ..Default::default() };
+        let make = || Frame { w, h: h16, crop: sps.crop, px: Px::new(w * h16 * 3 / 2), pts, full, bt709, light, says, key: key && anew, poc, id, refd, ..Default::default() };
         if self.t.job == Job::Plan {
             let f = self.t.promise(make());
             if h.shown { self.t.wait.push(f.clone()); }
@@ -319,12 +328,12 @@ impl State {
         // rows of tiles that lie side by side are filtered when the last of them is there
         let tall = if lay.cols == 1 { 2 } else { lay.tall + 1 };
         let ring = (tall * n).next_power_of_two() - 1;
-        let mut p = match self.spare.take() { Some(p) if Rc::ptr_eq(&p.sps, sps) && p.ring == ring => p, _ => {
+        let mut p = match self.spare.take() { Some(p) if Rc::ptr_eq(&p.sps, sps) && p.ring == ring && p.wide == wide => p, _ => {
             let (cw, ch) = (sps.w.div_ceil(1 << sps.ctb), sps.h.div_ceil(1 << sps.ctb));
             let (w4, k) = (cw * n, cw * n * (ring + 1));
             let (line, last) = (w.max(w4 * 4) + 64, w4 * 4 + 64);
-            let (eight, more) = if sps.wide() { (Made::default(), Made::new(line, last)) } else { (Made::new(line, last), Made::default()) };
-            Box::new(Pic { eight, more, wide: sps.wide(), sps: sps.clone(), cw, ch, w4, ring, fl: vec![0; k], md: vec![1; k], qp: vec![0; k], mv: vec![STILL; k], ..Default::default() })
+            let (eight, more) = if wide { (Made::default(), Made::new(line, last)) } else { (Made::new(line, last), Made::default()) };
+            Box::new(Pic { eight, more, wide, sps: sps.clone(), cw, ch, w4, ring, fl: vec![0; k], md: vec![1; k], qp: vec![0; k], mv: vec![STILL; k], ..Default::default() })
         } };
         p.lay = lay.clone();
         (p.at, p.rows) = (0, 0);
@@ -336,7 +345,7 @@ impl State {
         (p.saos, p.bypass, p.across_tiles) = (sps.sao, false, true);
         p.ids.clear();
         p.to = self.t.promised(make);
-        if (p.to.w, p.to.h) != (w, h16) { return None; }
+        if (p.to.w, p.to.h, p.to.light.is_some()) != (w, h16, light.is_some()) { return None; }
         if self.t.job != Job::Pass { p.to.px.open(&*p.to); }
         p.f = Self::lent(&p.to);
         if p.wide { p.more.px = if self.t.job == Job::Decode { vec![0; p.to.bytes()] } else { vec![] }; } else { p.eight.px = p.to.px.lend(); }
@@ -346,7 +355,7 @@ impl State {
         Some(())
     }
     /// The header says which pictures this one and later ones need; all others go.
-    fn references(&mut self, h: &Head, sps: &Sps, poc: i32) {
+    fn references(&mut self, h: &Head, sps: &Sps, poc: i32, wide: bool) {
         let mut sets: [Vec<Ref>; 3] = Default::default();
         let mut keep = vec![];
         let mut find = |st: &mut State, want: i32, mask: i32, long: bool, set: Option<usize>| {
@@ -359,7 +368,7 @@ impl State {
                 match near { Some(f) => f, None => {
                     let w = sps.w.next_multiple_of(16);
                     let f = Rc::new(Frame { w, h: sps.h, px: Px::new(w * sps.h * 3 / 2), poc: want, ..Default::default() });
-                    if st.t.job == Job::Decode { f.px.open(&*f); unsafe { std::ptr::write_bytes(f.px.as_ptr() as *mut u8, 128, f.px.len()); } if sps.wide() { let _ = f.raw.set(Rc::new(Raw { bits: sps.bits, half: true, w, h: sps.h, px: vec![128 << (sps.bits - 8); w * sps.h * 3 / 2] })); } }
+                    if st.t.job == Job::Decode { f.px.open(&*f); unsafe { std::ptr::write_bytes(f.px.as_ptr() as *mut u8, 128, f.px.len()); } if wide { let _ = f.raw.set(Rc::new(Raw { bits: sps.bits, half: true, w, h: sps.h, px: vec![128 << (sps.bits - 8); w * sps.h * 3 / 2] })); } }
                     f
                 } }
             } };

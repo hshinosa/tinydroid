@@ -240,7 +240,7 @@ class Suara {
         s.test("VP9", () -> {
             // the same clip once more: said to be there, found by its name, 30 pictures in their order, although some packets hold a second one that is never shown
             MediaCodecInfo info = null; for (MediaCodecInfo i : new MediaCodecList(MediaCodecList.REGULAR_CODECS).getCodecInfos()) if (Arrays.asList(i.getSupportedTypes()).contains("video/x-vnd.on2.vp9")) info = i;
-            MediaCodecInfo.CodecCapabilities p = info.getCapabilitiesForType("video/x-vnd.on2.vp9"); eq(p.profileLevels.length + " " + p.profileLevels[0].profile, "4 " + MediaCodecInfo.CodecProfileLevel.VP9Profile0); for (int i = 0; i < 4; i++) eq(p.profileLevels[i].profile, 1 << i);
+            MediaCodecInfo.CodecCapabilities p = info.getCapabilitiesForType("video/x-vnd.on2.vp9"); eq(p.profileLevels.length + " " + p.profileLevels[0].profile, "6 " + MediaCodecInfo.CodecProfileLevel.VP9Profile0); for (int i = 0; i < 4; i++) eq(p.profileLevels[i].profile, 1 << i);
             eq(p.getVideoCapabilities().areSizeAndRateSupported(1080, 1920, 60), true);
             eq(new MediaCodecList(MediaCodecList.REGULAR_CODECS).findDecoderForFormat(MediaFormat.createVideoFormat("video/x-vnd.on2.vp9", 1080, 1920)), info.getName());
             // and again with ten bits for a sample, and with twelve and the colours in full size
@@ -277,7 +277,7 @@ class Suara {
         s.test("AV1", () -> {
             // the same clip once more: said to be there, found by its name, 30 pictures in their order, although some packets hold a second one that is never shown
             MediaCodecInfo info = null; for (MediaCodecInfo i : new MediaCodecList(MediaCodecList.REGULAR_CODECS).getCodecInfos()) if (Arrays.asList(i.getSupportedTypes()).contains("video/av01")) info = i;
-            MediaCodecInfo.CodecCapabilities p = info.getCapabilitiesForType("video/av01"); eq(p.profileLevels.length + " " + p.profileLevels[0].profile, "2 " + MediaCodecInfo.CodecProfileLevel.AV1ProfileMain8); for (int i = 0; i < 2; i++) eq(p.profileLevels[i].profile, 1 << i);
+            MediaCodecInfo.CodecCapabilities p = info.getCapabilitiesForType("video/av01"); eq(p.profileLevels.length + " " + p.profileLevels[0].profile, "4 " + MediaCodecInfo.CodecProfileLevel.AV1ProfileMain8); for (int i = 0; i < 2; i++) eq(p.profileLevels[i].profile, 1 << i);
             eq(p.getVideoCapabilities().areSizeAndRateSupported(1080, 1920, 60), true);
             eq(new MediaCodecList(MediaCodecList.REGULAR_CODECS).findDecoderForFormat(MediaFormat.createVideoFormat("video/av01", 1080, 1920)), info.getName());
             // and again with ten bits for a sample and noise that the decoder makes
@@ -332,6 +332,41 @@ class Suara {
             // colours that are halved in one direction only: an app has to hear that this does not work, and then it takes its own decoder
             MediaCodec t = MediaCodec.createDecoderByType("video/hevc"); MediaFormat m = MediaFormat.createVideoFormat("video/hevc", 64, 48); m.setByteBuffer("csd-0", java.nio.ByteBuffer.wrap(android.util.Base64.decode("AAAAAUABDAH//wQIAAADAJ0IAAADAAAelZgJAAAAAUIBAQQIAAADAJ0IAAADAAAesCCDE2WVmuTK8BaAgAAAAwCAAAAMhAAAAAFEAcFz0Ik=", 0))); boolean no = false;
             try { t.configure(m, null, null, 0); t.start(); } catch (IllegalStateException x) { no = true; } eq(no, true); t.release();
+        });
+        s.test("films with the colours of HDR", () -> {
+            // four fields: a red and a grey sheet of paper, a lamp, a green one. Once with PQ in H.265, once with HLG in VP9, whose stream says nothing of it: only the file does
+            int[] want = { 0xe55959, 0x7b7b7b, 0xffffff, 0x59c859 }, at = { 16, 12, 48, 12, 16, 36, 48, 36 };
+            for (int clip : new int[] { R.raw.hdr_pq, R.raw.hdr_hlg }) {
+                boolean pq = clip == R.raw.hdr_pq; Uri u = Uri.parse("android.resource://" + s.getPackageName() + "/" + clip);
+                MediaExtractor e = new MediaExtractor(); e.setDataSource(s, u, null); MediaFormat f = e.getTrackFormat(0); e.selectTrack(0);
+                String three = MediaFormat.COLOR_STANDARD_BT2020 + " " + (pq ? MediaFormat.COLOR_TRANSFER_ST2084 : MediaFormat.COLOR_TRANSFER_HLG) + " " + MediaFormat.COLOR_RANGE_LIMITED, normal = MediaFormat.COLOR_STANDARD_BT709 + " " + MediaFormat.COLOR_TRANSFER_SDR_VIDEO + " " + MediaFormat.COLOR_RANGE_LIMITED;
+                java.util.function.Function<MediaFormat, String> says = m -> m.getInteger(MediaFormat.KEY_COLOR_STANDARD) + " " + m.getInteger(MediaFormat.KEY_COLOR_TRANSFER) + " " + m.getInteger(MediaFormat.KEY_COLOR_RANGE);
+                eq(says.apply(f), three); eq(f.getInteger(MediaFormat.KEY_PROFILE), pq ? MediaCodecInfo.CodecProfileLevel.HEVCProfileMain10 : MediaCodecInfo.CodecProfileLevel.VP9Profile2);
+                java.nio.ByteBuffer i = f.getByteBuffer(MediaFormat.KEY_HDR_STATIC_INFO); eq(i != null, pq);
+                // red, green, blue, white, the brightest and the darkest of the screen, and of the film
+                if (pq) { i = i.duplicate().order(java.nio.ByteOrder.LITTLE_ENDIAN); eq(i.remaining() + " " + i.get(), "25 0"); StringBuilder o = new StringBuilder(); while (i.hasRemaining()) o.append(i.getShort() & 65535).append(' '); eq(o.toString(), "35400 14600 8500 39850 6550 2300 15635 16450 1000 50 1000 400 "); }
+                // into memory: the samples of the stream, and what they mean; onto a surface: what a normal screen can show, and that it is this
+                Gl.open(2); android.graphics.SurfaceTexture x = new android.graphics.SurfaceTexture(Gl.texture(android.opengl.GLES11Ext.GL_TEXTURE_EXTERNAL_OES)); android.view.Surface v = new android.view.Surface(x);
+                for (boolean seen : new boolean[] { false, true }) {
+                    e.seekTo(0, MediaExtractor.SEEK_TO_CLOSEST_SYNC); MediaCodec c = MediaCodec.createDecoderByType(f.getString(MediaFormat.KEY_MIME)); c.configure(f, seen ? v : null, null, 0); c.start(); MediaCodec.BufferInfo b = new MediaCodec.BufferInfo(); boolean in = true; int got = 0;
+                    for (long till = System.nanoTime() + 5_000_000_000L; System.nanoTime() < till; ) {
+                        int k = in ? c.dequeueInputBuffer(1000) : -1; if (k >= 0) { int n = e.readSampleData(c.getInputBuffer(k), 0); in = n >= 0; c.queueInputBuffer(k, 0, Math.max(n, 0), Math.max(e.getSampleTime(), 0), in ? 0 : MediaCodec.BUFFER_FLAG_END_OF_STREAM); e.advance(); }
+                        k = c.dequeueOutputBuffer(b, 1000); if (k < 0) continue;
+                        if (b.size > 0) { got++; eq(says.apply(c.getOutputFormat()), seen ? normal : three); if (!seen) { java.nio.ByteBuffer y = c.getOutputBuffer(k); int[] raw = pq ? new int[] { 109, 108, 181, 124 } : new int[] { 116, 116, 235, 147 }; for (int j = 0; j < 4; j++) near(y.get(at[2 * j + 1] * 64 + at[2 * j]) & 255, raw[j], 2); } }
+                        c.releaseOutputBuffer(k, seen); if ((b.flags & MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0) break;
+                    }
+                    eq(got, 8); c.release();
+                }
+                x.updateTexImage(); Gl.outer(x); for (int j = 0; j < 4; j++) Gl.near(Gl.pixel(at[2 * j] * Gl.W / 64, Gl.H - 1 - at[2 * j + 1] * Gl.H / 48), want[j] << 8 | 255, 8);
+                e.release();
+                // the player
+                MediaPlayer p = new MediaPlayer(); CountDownLatch end = new CountDownLatch(1); p.setOnCompletionListener(q -> end.countDown()); p.setDataSource(s, u); p.setSurface(v); p.prepare(); p.start(); eq(end.await(8, TimeUnit.SECONDS), true); p.release();
+                x.updateTexImage(); Gl.outer(x); for (int j = 0; j < 4; j++) Gl.near(Gl.pixel(at[2 * j] * Gl.W / 64, Gl.H - 1 - at[2 * j + 1] * Gl.H / 48), want[j] << 8 | 255, 8);
+                v.release(); x.release(); Gl.close();
+                // and a picture of it
+                MediaMetadataRetriever r = new MediaMetadataRetriever(); r.setDataSource(s, u); android.graphics.Bitmap m = r.getFrameAtTime(0); r.release();
+                for (int j = 0; j < 4; j++) Gl.near(m.getPixel(at[2 * j], at[2 * j + 1]) << 8 | 255, want[j] << 8 | 255, 8);
+            }
         });
         s.test("a codec that is flushed while somebody waits for it", () -> {
             MediaCodec c = MediaCodec.createDecoderByType("video/avc"); c.configure(MediaFormat.createVideoFormat("video/avc", 64, 48), null, null, 0); c.start();

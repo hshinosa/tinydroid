@@ -32,6 +32,7 @@ pub mod front;
 pub mod gl;
 pub mod h264;
 pub mod h265;
+pub mod light;
 pub mod video;
 pub mod vp9;
 pub mod av1;

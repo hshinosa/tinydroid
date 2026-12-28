@@ -1,6 +1,7 @@
 //! What stands before the pictures: sequence and picture parameter sets, and the headers of slices.
 use super::tables::*;
 use super::Weight;
+use crate::light::Colours;
 
 /// Bits of a unit without its escape bytes
 pub struct Bits(crate::h264::entropy::Bits);
@@ -32,11 +33,9 @@ pub struct Sps {
     /// logarithms of sizes: smallest coding block, coding tree unit, smallest and biggest transform; how often a transform is divided, inter and intra
     pub cb: u32, pub ctb: u32, pub tb: u32, pub tb_max: u32, pub depth: [u32; 2],
     pub lists: Option<Box<Lists>>, pub amp: bool, pub sao: bool, /* bits of luma and chroma, smallest and biggest size, are they filtered */ pub pcm: Option<(u32, u32, u32, u32, bool)>,
-    pub rps: Vec<Rps>, pub long: Option<Vec<(i32, bool)>>, pub tmvp: bool, pub strong: bool, pub full: bool, pub bt709: bool,
+    pub rps: Vec<Rps>, pub long: Option<Vec<(i32, bool)>>, pub tmvp: bool, pub strong: bool, pub says: Colours,
 }
 impl Sps {
-    /// Do samples need more room than a byte?
-    pub fn wide(&self) -> bool { self.bits > 8 }
     /// The quantiser of a stream with more bits begins that much below zero.
     pub fn below(&self) -> i32 { 6 * (self.bits as i32 - 8) }
 }
@@ -194,11 +193,10 @@ pub fn sps(b: &mut Bits) -> Option<(usize, Sps)> {
     if b.flag() { let n = b.ue(); if n > 32 { return None; } s.long = Some((0..n).map(|_| (b.u(s.poc_bits) as i32, b.flag())).collect()); }
     s.tmvp = b.flag();
     s.strong = b.flag();
-    s.bt709 = crate::video::wide(s.w, s.h);
     if b.flag() {
         if b.flag() && b.u(8) == 255 { b.u(32); }
         if b.flag() { b.u(1); }
-        if b.flag() { b.u(3); s.full = b.flag(); if b.flag() { b.u(16); match b.u(8) { 1 => s.bt709 = true, 2 => {} _ => s.bt709 = false } } }
+        if b.flag() { b.u(3); s.says.full = Some(b.flag()); if b.flag() { s.says = Colours { primaries: b.u(8) as u8, transfer: b.u(8) as u8, matrix: b.u(8) as u8, ..s.says }; } }
         if b.flag() { b.ue(); b.ue(); }
         b.u(3);
         // a window for the display; it lies in the other one, and nobody follows it
@@ -212,6 +210,27 @@ pub fn sps(b: &mut Bits) -> Option<(usize, Sps)> {
     if l + r >= s.w || t + u >= s.h { return None; }
     s.crop = [l, t, s.w - l - r, s.h - t - u];
     Some((id, s))
+}
+/// What messages say about the brightness of a film (SEI): the brightest of all its pictures, that of the screen on which it was made, and a transfer that is meant instead of the one
+/// in the parameters, which old receivers can make something of
+#[derive(Default, Clone, Copy)]
+pub struct Notes { pub all: u16, pub screen: u32, pub transfer: u8 }
+impl Notes {
+    pub fn read(&mut self, d: &[u8]) {
+        let Some((d, mut o)) = Bits::new(d).rest() else { return };
+        let long = |o: &mut usize| -> Option<usize> { let mut n = 0; loop { let b = *d.get(*o)? as usize; *o += 1; n += b; if b < 255 { return Some(n); } } };
+        while o + 2 < d.len() {
+            let (Some(kind), Some(n)) = (long(&mut o), long(&mut o)) else { return };
+            let Some(m) = d.get(o..o.saturating_add(n)) else { return };
+            match (kind, n) {
+                (137, 24..) => self.screen = u32::from_be_bytes(m[16..20].try_into().unwrap()) / 10000,
+                (144, 4..) => self.all = u16::from_be_bytes([m[0], m[1]]),
+                (147, 1..) => self.transfer = m[0],
+                _ => {}
+            }
+            o += n;
+        }
+    }
 }
 pub fn pps(b: &mut Bits) -> Option<(usize, Pps)> {
     let id = b.ue() as usize;

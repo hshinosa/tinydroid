@@ -314,7 +314,7 @@ mod tests {
         use plain::more as slow;
         let mut r = Dice(88172645463325252);
         for round in 0..3000 {
-            let bits = [9, 10, 12][round % 3];
+            let bits = [8, 10, 12][round % 3];
             let top = (1u16 << bits) - 1;
             let far = round % 4 == 0;
             let s: Vec<u16> = (0..96 * 90).map(|_| if far { if r.next() & 1024 != 0 { top } else { 0 } } else { r.next() as u16 & top }).collect();

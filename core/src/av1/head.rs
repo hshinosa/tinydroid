@@ -1,6 +1,7 @@
 //! The headers: what a stream is made of, and what each picture is like. The names are those of the specification, made shorter.
 use super::tables::DIV_MULT;
 use super::{Info, Slot};
+use crate::light::Colours;
 
 pub struct Bits<'a> { d: &'a [u8], pub at: usize }
 impl<'a> Bits<'a> {
@@ -25,7 +26,7 @@ pub struct Seq {
     pub still: bool, /* a still picture with a short header */ brief: bool, /* timing in every header: so many bits */ decoder: Option<[u32; 2]>, steady: bool, points: Vec<(u32, bool)>, wbits: u32, hbits: u32, pub w: usize, pub h: usize,
     /// numbers of the pictures: bits of the difference, and of the number
     ids: Option<(u32, u32)>, pub big: bool, pub fi: bool, pub edge: bool, pub ii: bool, pub masked: bool, warp: bool, pub dual: bool, pub dist: bool, mfmv: bool, screen: u32, integer: u32, /* how many bits the order of the pictures has */ pub order: u32,
-    superres: bool, cdef: bool, lr: bool, pub bits: u32, pub mono: bool, pub full: bool, pub bt709: Option<bool>, /* red, green and blue */ pub rgb: bool, split: bool, grain: bool,
+    superres: bool, cdef: bool, lr: bool, pub bits: u32, pub mono: bool, pub says: Colours, /* red, green and blue */ pub rgb: bool, split: bool, grain: bool,
 }
 impl Seq {
     pub fn read(d: &[u8]) -> Option<Seq> {
@@ -70,10 +71,11 @@ impl Seq {
         s.mono = b.bit();
         let mut c = (2, 2, 2);
         if b.bit() { c = (b.num(8), b.num(8), b.num(8)); }
-        s.bt709 = match c.2 { 2 => None, m => Some(m == 1) };
-        if s.mono { s.full = b.bit(); } else {
+        // (red, green and blue without colours are nothing but brightness)
+        s.says = Colours { primaries: c.0 as u8, transfer: c.1 as u8, matrix: c.2 as u8, ..Default::default() };
+        if s.mono { s.says.full = Some(b.bit()); } else {
             if c == (1, 13, 0) { return None; }
-            s.full = b.bit();
+            s.says.full = Some(b.bit());
             b.num(2);
             s.split = b.bit();
         }

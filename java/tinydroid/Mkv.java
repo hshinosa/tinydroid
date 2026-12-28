@@ -77,18 +77,22 @@ final class Mkv {
         }
         // nothing says how long it is: up to the last packet
         if (us == 0) { while (more()); if (known > 0) { us = when[known - 1]; for (Extract.Track t : tracks) us = Math.max(us, ((Packets) t).last()); } }
-        for (Extract.Track t : tracks) { t.format.put(MediaFormat.KEY_DURATION, us); ((Packets) t).go(0); ((Packets) t).profile(); }
+        for (Extract.Track t : tracks) { t.format.put(MediaFormat.KEY_DURATION, us); ((Packets) t).go(0); ((Packets) t).profile(); if (((Packets) t).tint != null) Codec.paint(t.format, ((Packets) t).tint, ((Packets) t).on); }
     }
     private void track(long p, long to) throws IOException {
         long num = 0, kind = 0, w = 0, hi = 0, ch = 1, bits = 0, each = 0, delay = 0, roll = 0; double rate = 8000; String codec = "", lang = "eng"; byte[] own = { }, strip = { };
+        // the colours, and the screen on which it was made; 2 and -1: nobody has said it
+        int[] tint = { 2, 2, 2, -1 }; double[] on = new double[12]; boolean lit = false;
         ArrayList<Long> ends = new ArrayList<>();
         // what is in it lies flat enough to be read in one go: an element that holds others is entered
         for (; p < to && at(p); ) {
-            if (id == 0xE0 || id == 0xE1 || id == 0x6D80 || id == 0x6240 || id == 0x5034) { p = body; continue; }
+            if (id == 0xE0 || id == 0xE1 || id == 0x6D80 || id == 0x6240 || id == 0x5034 || id == 0x55B0 || id == 0x55D0) { p = body; continue; }
             if (id == 0xD7) num = number(); else if (id == 0x83) kind = number(); else if (id == 0x86) codec = new String(bytes(), StandardCharsets.US_ASCII).trim(); else if (id == 0x63A2) own = bytes();
             else if (id == 0xB0) w = number(); else if (id == 0xBA) hi = number(); else if (id == 0xB5) rate = real(); else if (id == 0x9F) ch = number(); else if (id == 0x6264) bits = number();
             else if (id == 0x23E383) each = number(); else if (id == 0x56AA) delay = number(); else if (id == 0x56BB) roll = number(); else if (id == 0x22B59C) lang = new String(bytes(), StandardCharsets.US_ASCII).trim();
             else if (id == 0x4254) { if (number() != 3) return; } else if (id == 0x4255) strip = bytes(); else if (id == 0x5033 && number() == 1) return;
+            else if (id == 0x55BB) tint[0] = (int) number(); else if (id == 0x55BA) tint[1] = (int) number(); else if (id == 0x55B1) tint[2] = (int) number(); else if (id == 0x55B9) { long r = number(); if (r == 1 || r == 2) tint[3] = (int) r - 1; }
+            else if (id == 0x55BC) { on[10] = number(); lit = true; } else if (id == 0x55BD) on[11] = number(); else if (id >= 0x55D1 && id <= 0x55DA) { on[(int) id - 0x55D1] = real(); lit = true; }
             if (len < 0) return;
             p = body + len;
         }
@@ -117,6 +121,8 @@ final class Mkv {
         if (kind == 1) {
             if (w < 1 || hi < 1 || w > 16384 || hi > 16384) return;
             t.format.put(MediaFormat.KEY_WIDTH, (int) w); t.format.put(MediaFormat.KEY_HEIGHT, (int) hi); t.format.put(MediaFormat.KEY_MAX_INPUT_SIZE, (int) Math.max(65536, w * hi * 3 / 2));
+            t.tint = tint; if (lit) t.on = on;
+            if (own.length > 22 && codec.equals("V_MPEGH/ISO/HEVC") && (own[1] & 31) - 1 < 2) t.format.put(MediaFormat.KEY_PROFILE, own[1] & 31);
             if (each > 0) t.format.put(MediaFormat.KEY_FRAME_RATE, (int) Math.round(1e9 / each));
         } else { t.format.put(MediaFormat.KEY_SAMPLE_RATE, (int) rate); t.format.put(MediaFormat.KEY_CHANNEL_COUNT, (int) ch); t.format.put(MediaFormat.KEY_MAX_INPUT_SIZE, 65536); }
         tracks.add(t);
@@ -161,6 +167,8 @@ final class Mkv {
     }
 
     final class Packets extends Extract.Track {
+        /** What the file says about the colours of a film (Codec.paint) */
+        int[] tint; double[] on;
         final long num, each; final byte[] strip; int wide, /* behind each packet of Vorbis Android has how many samples are to be heard, -1: all */ tail;
         /** Of the cluster `k`: where the packets of this track are, how long, when, and whether one can begin there */
         private long[] place = new long[64], time = new long[64]; private int[] size = new int[64]; private boolean[] key = new boolean[64];

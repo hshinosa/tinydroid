@@ -97,6 +97,7 @@ final class Meta {
         boolean near = option == MediaMetadataRetriever.OPTION_CLOSEST;
         t.seek(us, near ? MediaExtractor.SEEK_TO_PREVIOUS_SYNC : option);
         long d = Codec.open(sort), before = 0;
+        Codec.say(d, t.format);
         ByteBuffer b = ByteBuffer.allocateDirect((Integer) t.format.get(MediaFormat.KEY_MAX_INPUT_SIZE));
         long at = ((sun.nio.ch.DirectBuffer) b).address();
         try {
