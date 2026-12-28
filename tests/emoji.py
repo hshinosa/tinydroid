@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """emoji.py [--check] [file]: makes tests/suite/res/raw/emoji.ttc, a small font with the tables that the emoji font of macOS has
-(sbix with several sizes and mirrored pictures, morx with every kind of machine, a collection of two). All of it is drawn and written here; nothing is Apple's.
+(sbix with several sizes and mirrored pictures, morx with every kind of machine, two halves of a picture that stand on each other, a collection of two). All of it is drawn and written here; nothing is Apple's.
 --check: is the file what this would make?"""
 import struct, sys, zlib
 from pathlib import Path
@@ -10,9 +10,9 @@ GONE = 0xffff
 GLYPHS = [('notdef', None, 'o'), ('space', 0x20, '-'), ('hash', 0x23, 'o'), ('one', 0x31, 'o'), ('zwj', 0x200d, '0'), ('vs16', 0xfe0f, '0'), ('key', 0x20e3, 'o'), ('alef', 0x5d0, 'o'), ('bet', 0x5d1, 'o'), ('alefbet', None, 'o')]
 GLYPHS += [(f'ri{c}', 0x1f1e6 + i, 'o') for i, c in enumerate('ABCDEFGHIJKLMNOPQRSTUVWXYZ')]
 GLYPHS += [(f'tag{c}', 0xe0000 + ord(c), '0') for c in 'begn'] + [('tagend', 0xe007f, '0')]
-P = [('copyright', 0xa9), ('heart', 0x2764), ('skin1', 0x1f3fb), ('skin5', 0x1f3ff), ('girl', 0x1f467), ('man', 0x1f468), ('woman', 0x1f469), ('twins', 0x1f46f), ('thumb', 0x1f44d), ('fire', 0x1f525), ('grin', 0x1f600), ('hands', 0x1f91d), ('flag', 0x1f3f4),
-     ('thumb1', None), ('thumb5', None), ('family', None), ('indonesia', None), ('malaysia', None), ('england', None), ('keyone', None), ('keyhash', None), ('burning', None), ('left', None)]
-GLYPHS += [(n, c, 'p') for n, c in P] + [('right', None, 'left'), ('twin', None, 'twins')]
+P = [('copyright', 0xa9), ('heart', 0x2764), ('skin1', 0x1f3fb), ('skin5', 0x1f3ff), ('girl', 0x1f467), ('man', 0x1f468), ('woman', 0x1f469), ('twins', 0x1f46f), ('thumb', 0x1f44d), ('fire', 0x1f525), ('grin', 0x1f600), ('hands', 0x1f91d), ('flag', 0x1f3f4), ('handl', 0x1faf1), ('handr', 0x1faf2),
+     ('thumb1', None), ('thumb5', None), ('family', None), ('indonesia', None), ('malaysia', None), ('england', None), ('keyone', None), ('keyhash', None), ('burning', None), ('left', None), ('halfl', None)]
+GLYPHS += [(n, c, 'p') for n, c in P] + [('right', None, 'left'), ('twin', None, 'twins'), ('halfr', None, 'halfl')]
 N = {g[0]: i for i, g in enumerate(GLYPHS)}
 be = lambda f, *v: struct.pack('>' + f, *v)
 
@@ -98,7 +98,9 @@ def ligatures(kind, seqs):
 
 def morx():
     no = GONE
-    couple = [be('III', 12, 12 + len(a), 12 + len(a) + len(b)) + a + b + c for a, b, c in [(lookup({N['zwj']: GONE, N['hands']: GONE}, 6), lookup({N['woman']: N['left']}, 2), lookup({N['man']: N['right']}, 8))]][0]
+    three = lambda a, b, c: be('III', 12, 12 + len(a), 12 + len(a) + len(b)) + a + b + c
+    couple = three(lookup({N['zwj']: GONE, N['hands']: GONE}, 6), lookup({N['woman']: N['left']}, 2), lookup({N['man']: N['right']}, 8))
+    shake = three(lookup({N['zwj']: GONE}, 6), lookup({N['handl']: N['halfl']}, 6), lookup({N['handr']: N['halfr']}, 6))
     subs = [
         (0x20000004, 1, lookup({N['vs16']: GONE}, 6)),
         # what is not wanted always: were it applied, there would be no thumb
@@ -107,6 +109,7 @@ def morx():
         (0x80000004, 1, lookup({N['thumb']: N['space']}, 8)),
         (0x30000000, 1, machine(2, ['heart', 'zwj', 'fire'], [{'heart': (2, 0x8000)}] * 2 + [{'zwj': (3, 0), 'heart': (2, 0x8000)}, {'fire': (0, 0x2003), 'heart': (2, 0x8000)}], (0, 0))),
         (0x30000001, 1, machine(4, ['woman', 'zwj', 'hands', 'man'], [{'woman': (2, 0x8000, no, no)}] * 2 + [{'zwj': (3, 0, no, no), 'woman': (2, 0x8000, no, no)}, {'hands': (4, 0, 1, 0)}, {'zwj': (5, 0, no, 0)}, {'man': (0, 0, no, 2)}], (0, 0, no, no), [couple])),
+        (0x30000001, 1, machine(6, ['handl', 'zwj', 'handr'], [{'handl': (2, 0x8000, no, no)}] * 2 + [{'zwj': (3, 0, no, no)}, {'handr': (0, 0, 1, 2)}], (0, 0, no, no), [shake])),
         (0x20000002, 1, ligatures(0, [('riI riD'.split(), 'indonesia'), ('riM riY'.split(), 'malaysia')])),
         (0x30000002, 1, ligatures(2, [('thumb skin1'.split(), 'thumb1'), ('thumb skin5'.split(), 'thumb5'), ('man zwj woman zwj girl'.split(), 'family'), ('fire zwj heart'.split(), 'burning'), ('flag tagg tagb tage tagn tagg tagend'.split(), 'england')])),
         # from the last glyph to the first
@@ -119,18 +122,28 @@ def morx():
     chain = be('HHII', 27, 2, 2, 0xffffffff) + b''.join(subs) + b'\xff' * 4 * len(subs)
     return be('HHI', 3, 0, 1) + be('IIII', 1, 16 + len(chain), 1, len(subs)) + chain
 
+def halves():
+    """GDEF and GPOS, which say in two ways that halves stand on each other: `left` is a sign, which takes no room, and `right` comes after it; `halfr` is a sign that hangs on `halfl`"""
+    marks = (N['left'], N['halfr'])
+    gdef = be('IHHHH', 0x10000, 12, 0, 0, 0) + be('HH', 2, 3) + be('HHH', 1, marks[0] - 1, 1) + be('HHH', marks[0], marks[0], 3) + be('HHH', marks[1], marks[1], 3)
+    cover = lambda g: be('HHH', 1, 1, g); anchor = be('Hhh', 1, 300, 0)
+    # the sign with its point, then the glyph under it with its one
+    place = be('HHHHHH', 1, 12, 18, 1, 24, 36) + cover(N['halfr']) + cover(N['halfl']) + be('HHH', 1, 0, 6) + anchor + be('HH', 1, 4) + anchor
+    scripts = be('H4sH', 1, b'DFLT', 8) + be('HH', 4, 0) + be('HHHH', 0, 0xffff, 1, 0); features = be('H4sH', 1, b'mark', 8) + be('HHH', 0, 1, 0)
+    return {b'GDEF': gdef, b'GPOS': be('IHHH', 0x10000, 10, 10 + len(scripts), 10 + len(scripts) + len(features)) + scripts + features + be('HH', 1, 4) + be('HHHH', 4, 0, 1, 8) + place}
+
 def tables():
     def box(l, b, r, t): return be('hhhhh', 1, l, b, r, t) + be('HH', 3, 0) + bytes([1, 1, 1, 1]) + be('hhhh', l, 0, r - l, 0) + be('hhhh', b, t - b, 0, b - t)
     glyf, loca = b'', [0]
     for i, (n, c, k) in enumerate(GLYPHS):
-        if k not in '-0': glyf += box(1, 0, 801, 800) if k in ('p', 'left', 'twins') else box(100, 0, 500 + i * 3, 700)
+        if k not in '-0': glyf += box(1, 0, 801, 800) if k == 'p' or k in N else box(100, 0, 500 + i * 3, 700)
         glyf += bytes(-len(glyf) % 4); loca.append(len(glyf))
     wide = [0 if k == '0' else {'alefbet': 1000}.get(n, 800) for n, c, k in GLYPHS]
     runs = sorted((c, i) for i, (_, c, _) in enumerate(GLYPHS) if c)
     f12 = be('HHIII', 12, 0, 16 + 12 * len(runs), 0, len(runs)) + b''.join(be('III', c, c, g) for c, g in runs)
     head = be('IIIIHHQQhhhhHHhhh', 0x10000, 0x10000, 0, 0x5f0f3cf5, 3, 800, 0, 0, 0, 0, 801, 800, 0, 8, 2, 1, 0)
     hhea = lambda a, d: be('IhhhHhhhhhhhhhhhH', 0x10000, a, d, 0, 800, 0, 0, 801, 1, 0, 0, 0, 0, 0, 0, 0, len(GLYPHS))
-    t = {b'cmap': be('HHHHI', 0, 1, 3, 10, 12) + f12, b'glyf': glyf, b'head': head, b'hhea': hhea(800, -250), b'hmtx': b''.join(be('Hh', w, 1) for w in wide), b'loca': b''.join(be('I', o) for o in loca), b'maxp': be('IH', 0x10000, len(GLYPHS)) + be('13H', 4, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0), b'morx': morx(), b'sbix': sbix()}
+    t = {b'cmap': be('HHHHI', 0, 1, 3, 10, 12) + f12, b'glyf': glyf, b'head': head, b'hhea': hhea(800, -250), b'hmtx': b''.join(be('Hh', w, 1) for w in wide), b'loca': b''.join(be('I', o) for o in loca), b'maxp': be('IH', 0x10000, len(GLYPHS)) + be('13H', 4, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0), b'morx': morx(), b'sbix': sbix(), **halves()}
     # (the first of a collection need not be the ordinary one)
     os2 = lambda w: be('HhHH', 4, 800, w, 5) + bytes(54) + be('H', 64) + bytes(32)
     return [{**t, b'OS/2': os2(900)}, {**t, b'hhea': hhea(773, -169), b'OS/2': os2(400)}]

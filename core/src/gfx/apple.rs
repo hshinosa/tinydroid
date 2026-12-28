@@ -209,8 +209,8 @@ mod tests {
     #[test]
     fn machines() {
         let f = font();
-        for (t, g) in [("😀", &[51][..]), ("1️⃣", &[60]), ("1⃣", &[60]), ("#️⃣", &[61]), ("👍🏻", &[54]), ("👍🏿", &[55]), ("👨‍👩‍👧", &[56]), ("🇮🇩", &[57]), ("🇲🇾", &[58]), ("🇮🇲", &[18, 22]), ("🏴󠁧󠁢󠁥󠁮󠁧󠁿", &[59]),
-            ("❤‍🔥", &[62]), ("❤️‍🔥", &[42, 50]), ("👩‍🤝‍👨", &[63, 64]), ("👯👍", &[48, 65, 49]), ("👍‍😀", &[49, 51]), ("אב", &[9]), ("❤️", &[42]), ("", &[])] { assert_eq!(all(&f, t), g, "{t}"); }
+        for (t, g) in [("😀", &[51][..]), ("1️⃣", &[62]), ("1⃣", &[62]), ("#️⃣", &[63]), ("👍🏻", &[56]), ("👍🏿", &[57]), ("👨‍👩‍👧", &[58]), ("🇮🇩", &[59]), ("🇲🇾", &[60]), ("🇮🇲", &[18, 22]), ("🏴󠁧󠁢󠁥󠁮󠁧󠁿", &[61]),
+            ("❤‍🔥", &[64]), ("❤️‍🔥", &[42, 50]), ("👩‍🤝‍👨", &[65, 67]), ("🫱‍🫲", &[66, 69]), ("👯👍", &[48, 68, 49]), ("👍‍😀", &[49, 51]), ("אב", &[9]), ("❤️", &[42]), ("", &[])] { assert_eq!(all(&f, t), g, "{t}"); }
         // the ways to write a table that the font does not use
         let p = |d: &'static [u8]| Part { d, at: 0, end: d.len(), ng: 3, left: 0, most: 0 };
         assert_eq!([4, 5, 6, 7].map(|g| p(&[0, 10, 0, 1, 0, 5, 0, 2, 7, 9]).value(0, g)), [None, Some(7), Some(9), None]);
@@ -226,9 +226,19 @@ mod tests {
             assert_eq!((r.gs.len(), r.width, w[0], w[1..].iter().sum::<f32>()), (1, 40., 40., 0.), "{t}");
             assert_eq!(shape(&f, &format!("{t}{t} {t}")).0.gs.len(), 3, "{t}");
         }
-        // two people beside each other
-        let (r, w) = shape(&f, "👩‍🤝‍👨");
-        assert_eq!((r.gs.iter().map(|g| (g.g, g.x)).collect::<Vec<_>>(), w[0], r.width), (vec![(63, 0.), (64, 40.)], 80., 80.));
+        // two halves that stand on each other, because the first or the second one is a sign; and two pictures beside each other
+        let mut own = font();
+        own.emoji();
+        let own = face(own);
+        for (t, g, wide) in [("👩‍🤝‍👨", [65, 67], 1.), ("🫱‍🫲", [66, 69], 1.), ("👯", [48, 68], 2.)] {
+            for (f, one) in [(&f, 40.), (&own, 2550. / 2048. * 40.)] {
+                let (r, w) = shape(f, t);
+                assert_eq!(r.gs.iter().map(|g| g.g).collect::<Vec<_>>(), g);
+                for (a, b) in [(r.gs[0].x, 0.), (r.gs[1].x, one * (wide - 1.)), (r.width, one * wide), (w[0], r.width)] { assert!((a - b).abs() < 0.1, "{t} {a} {b}"); }
+                let r = shape(f, &format!("{t}👍{t}")).0;
+                assert!((r.gs[2].x - one * wide).abs() < 0.1 && (r.width - one * (wide * 2. + 1.)).abs() < 0.2, "{t}");
+            }
+        }
         // a digit is no picture, not even if somebody asks
         assert_eq!(shape(&f, "1\u{fe0f}").0.gs[0].g, 3);
     }
@@ -240,9 +250,9 @@ mod tests {
         // one that is not there in this size, or in a way that nobody knows
         assert_eq!([size(&f, '🏴', 90.), size(&f, '❤', 90.), size(&f, '1', 90.)], [Some((40., 40.)), Some((40., 40.)), None]);
         // the picture of another glyph, as it is and mirrored
-        let (a, b) = (f.color(63, 20., 0).unwrap(), f.color(64, 20., 0).unwrap());
+        let (a, b) = (f.color(65, 20., 0).unwrap(), f.color(67, 20., 0).unwrap());
         assert_eq!((a.d.as_ptr(), a.flip, b.flip), (b.d.as_ptr(), false, true));
-        assert_eq!(f.color(60, 40., 0).unwrap().d.as_ptr(), f.color(61, 40., 0).unwrap().d.as_ptr());
+        assert_eq!(f.color(62, 40., 0).unwrap().d.as_ptr(), f.color(63, 40., 0).unwrap().d.as_ptr());
         assert_eq!((f.color(51, 40., 0).unwrap().ppem, f.color(51, 40., 1).unwrap().ppem), (40., 96.));
         assert_eq!((regular(FILE), regular(&FILE[..50]), regular(&[])), (1, 0, 0));
         assert!(f.outline(51).p.is_empty() && !f.outline(3).p.is_empty());
@@ -258,16 +268,17 @@ mod tests {
         let f = face(font());
         let mut left = vec![];
         // (40 has a damaged picture of the third one: the next size is taken)
-        for t in ["👩‍🤝‍👨", "👯", "😀"] {
+        for t in ["👯", "😀", "👩‍🤝‍👨"] {
             let mut px = vec![0u32; 100 * 60];
             Ren::new(Target { p: px.as_mut_ptr() as *mut u8, w: 100, h: 60, stride: 400, fmt: Fmt::Rgba }, IRect::new(0, 0, 100, 60)).text(&shape(&f, t).0, 5., 50., &Paint { color: 0xff00_0000, ..Default::default() });
             let at = |x: usize, y: usize| px[y * 100 + x];
             // a part of each picture is on the left only
             assert!(at(15, 22) != at(35, 22) && at(25, 5) == 0 && at(25, 53) == 0, "{t} {:x?}", [at(15, 22), at(35, 22), at(25, 5), at(25, 53)]);
-            if t != "😀" { let (a, b): (Vec<u32>, Vec<u32>) = (0..40).map(|x| (at(5 + x, 22), at(84 - x, 22))).unzip(); assert_eq!(a, b, "{t}"); }
+            if t == "👩‍🤝‍👨" { assert!((45..100).all(|x| at(x, 22) == 0)); }
+            if t == "👯" { let (a, b): (Vec<u32>, Vec<u32>) = (0..40).map(|x| (at(5 + x, 22), at(84 - x, 22))).unzip(); assert_eq!(a, b, "{t}"); }
             left.push(at(15, 22));
         }
-        assert_ne!(left[0], left[2]);
+        assert_ne!(left[0], left[1]);
     }
     /// What is wrong in a font takes no more than some time.
     #[test]
@@ -279,7 +290,7 @@ mod tests {
         let (morx, sbix) = (f.table(b"morx"), f.table(b"sbix"));
         for i in 0..3000 {
             let mut d = FILE.to_vec();
-            for _ in 0..1 + next(6) { let o = match next(8) { 0 => next(400), 1 => sbix + next(1000), _ => morx + next(2800) }; d[o] = [0, 1, 0xff, 0x80, next(256) as u8][next(5)]; }
+            for _ in 0..1 + next(6) { let o = match next(8) { 0 => next(400), 1 => sbix + next(1000), 2 => next(FILE.len() - 1), _ => morx + next(3000) }; d[o] = [0, 1, 0xff, 0x80, next(256) as u8][next(5)]; }
             if i % 10 == 0 { d.truncate(next(FILE.len())); }
             // (nobody keeps the font beyond this turn)
             if let Some(mut f) = Font::open(unsafe { std::slice::from_raw_parts(d.as_ptr(), d.len()) }, 0, "", 7) {
