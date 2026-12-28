@@ -52,7 +52,7 @@ mod linux {
     pub const GP: [usize; 16] = [13, 14, 12, 11, 15, 10, 9, 8, 0, 1, 2, 3, 4, 5, 6, 7];
     pub unsafe fn registers(ctx: *mut c_void) -> (*mut u64, *const [u64; 2]) { let g = (ctx as usize + 40) as *mut u64; (g, (*g.add(23) as *const u8).wrapping_add(160) as *const _) }
 }
-/// Nobody has run this on a Mac yet (mac/mod.rs).
+/// How far this has been tried: mac/mod.rs
 #[cfg(target_os = "macos")]
 mod macos {
     use super::*;

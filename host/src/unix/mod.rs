@@ -72,14 +72,20 @@ pub fn java_code() -> Result<tinydroid_core::dj::Space, &'static str> { page::ca
 pub fn parts() -> String { String::new() }
 /// KiB in memory, and what of it is pages of files
 #[cfg(target_os = "macos")]
-pub fn resident() -> (u64, u64) { (mac::resident(), 0) }
+pub fn resident() -> (u64, u64) { let u = mac::usage(); (u.0, u.3) }
 #[cfg(not(target_os = "macos"))]
 pub fn resident() -> (u64, u64) { let s = std::fs::read_to_string("/proc/self/statm").unwrap_or_default(); let mut w = s.split(' ').skip(1).map(|v| v.parse::<u64>().unwrap_or(0) * 4); let (r, f) = (w.next().unwrap_or(0), w.next().unwrap_or(0)); (r, f.saturating_sub((tinydroid_core::a64::jit::held() + tinydroid_core::dj::held()) as u64 >> 10)) }
 /// What the process has for itself, and pages of files; in KiB
 pub fn shown() -> (u64, u64) { let (r, f) = resident(); (r.saturating_sub(f), f) }
 /// The most that was resident at any time, in KiB
+#[cfg(target_os = "macos")]
+pub use mac::most;
+#[cfg(not(target_os = "macos"))]
 pub fn most() -> u64 { std::fs::read_to_string("/proc/self/status").ok().and_then(|s| s.lines().find_map(|l| l.strip_prefix("VmHWM:")?.trim().split(' ').next()?.parse().ok())).unwrap_or(0) }
 /// Resident, proportional, private and written, of files; in KiB
+#[cfg(target_os = "macos")]
+pub use mac::usage;
+#[cfg(not(target_os = "macos"))]
 pub fn usage() -> (u64, u64, u64, u64) {
     let s = std::fs::read_to_string("/proc/self/smaps_rollup").unwrap_or_default();
     let g = |k: &str| s.lines().find(|l| l.starts_with(k)).and_then(|l| l.split_whitespace().nth(1)).and_then(|v| v.parse().ok()).unwrap_or(0);

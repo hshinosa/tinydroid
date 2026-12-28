@@ -49,19 +49,29 @@ Apps have no network unless you say `--net`.
 
 ## macOS
 
-There is no tried program for macOS itself yet ([an untried one](building.md#macos) can be built). `tools/mac.sh` sets up a small Linux machine, builds Tinydroid in there, and opens its screen in the browser of the Mac. In the folder with the source code, in Terminal:
+`tools/mac.sh` starts Tinydroid and opens its screen in the browser of the Mac. There are two ways.
+
+**On an Intel Mac, with the program for macOS itself.** It needs macOS 11 or newer and no Linux. There is no finished package to download so far; [it is built on Linux](building.md#macos). Then, in the folder with the source code, in Terminal:
+
+    tools/mac.sh --package tinydroid-macos-x86_64.tar.xz     # the first time, and for a newer package
+    tools/mac.sh                                             # start it
+    tools/mac.sh stop                                        # end it
+
+Program, apps and data are in `.tinydroid` in your home folder; `tools/mac.sh remove` deletes them. It has run on one Intel Mac so far, with macOS 15.7, for the tests in `tests/macos.sh`. Nobody has used it for longer. Compared with the program for Linux it does not pack unused memory, does not draw OpenGL with the graphics card, and web pages cannot lead back to apps by a name of their own (`example://`). Emoji are boxes until there is a font that it can read, as that of Apple is of another kind: `brew install --cask font-noto-color-emoji`, then start it again (not tried). For web pages inside apps it takes Chrome, Chromium, Edge or Brave from `Applications`. If it does not work on your Mac, there is the other way:
+
+**On every Mac, in a small Linux machine**, in which the script builds Tinydroid:
 
     tools/mac.sh                 # the first time it sets everything up, later it only starts it
     tools/mac.sh stop            # ends it, and gives the memory of the machine back
     tools/mac.sh update          # after git pull; apps and data stay
 
-It needs macOS 13 or newer, an Intel processor or Apple silicon, 8 GB of RAM and 10 GB on the disk. An administrator is not needed. Before it fetches anything it says what, and asks. Google asks by itself about the licence for the build tools and Android's system image; read it, and answer that yourself. With `--package FILE` it takes a finished package for Linux and builds nothing.
+It needs macOS 13 or newer, an Intel processor or Apple silicon, 8 GB of RAM and 10 GB on the disk. An administrator is not needed. Before it fetches anything it says what, and asks. Google asks by itself about the licence for the build tools and Android's system image; read it, and answer that yourself. With `--package FILE` it takes a finished package for Linux and builds nothing. What is installed in the one way is not seen in the other.
 
-**It has not been tried on a real Mac so far.** The script and the same version of Lima have run on Linux, with a real machine that was emulated: from nothing to the home screen in the browser, an app dropped onto the page, `adb`, stopping and starting again. Building was tried in Debian 13, too. Not tried are the parts that only a Mac has: Apple's virtualization, the shared folder, and Rosetta. If it fails, please send what it prints.
+**This way has not been tried on a real Mac so far.** The script and the same version of Lima have run on Linux, with a real machine that was emulated: from nothing to the home screen in the browser, an app dropped onto the page, `adb`, stopping and starting again. Building was tried in Debian 13, too. Not tried are the parts that only a Mac has: Apple's virtualization, the shared folder, and Rosetta. If it fails, please send what it prints.
 
 - **Install an app**: drop the APK onto the page. Or start it with `tools/mac.sh -- --adb`, and on the Mac `adb connect localhost:5555`.
 - **Files**: what lies in the folder `Tinydroid` in your home folder is `/sdcard/Computer` for apps, in both directions. Files that you drop on the page go to the Download folder of the device. Nothing else of the Mac can be seen from the machine.
-- **Apps and their data** are on the disk of the machine and not in a folder of the Mac, because databases want a file system that is their own, and a shared one is slower. `tools/mac.sh remove` deletes them.
+- **Apps and their data** are on the disk of the machine, if there is one, and not in a folder of the Mac, because databases want a file system that is their own, and a shared one is slower. `tools/mac.sh remove` deletes them.
 - **Camera, microphone and place** come from the browser, which gives them only to `https` and to `localhost`, so open the page under exactly that name. Tests run in Chromium, so Chrome is the safest choice. Safari and Firefox have not been tried.
 - **Web pages inside apps** and the letters of other scripts: `tools/mac.sh extras` installs Chromium and fonts in the machine.
 - **If apps crash**, try `tools/mac.sh stop`, then `tools/mac.sh -- --no-jit`. That interprets everything, which is slow, and shows whether translated code is to blame.
