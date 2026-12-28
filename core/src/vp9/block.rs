@@ -1,6 +1,6 @@
 //! The blocks of a picture: how it is divided, what each one is made from, and what is added to that.
 use super::entropy::{self as e, Bool, Counts, Packed, Probs};
-use super::pixels::{self, Plane};
+use super::pixels::{self, Plane, Sample};
 use super::tables as t;
 use super::{uv_tx, Head, H8, W8};
 
@@ -20,7 +20,7 @@ pub struct Mi {
 pub struct Motion { pub mv: [Mv; 2], pub refs: [i8; 2] }
 /// Another picture, and by how much its size differs: 1 << 14 if it does not
 #[derive(Clone, Copy)]
-pub struct From<'a> { pub planes: [Plane<'a>; 3], pub scale: (i64, i64) }
+pub struct From<'a, S> { pub planes: [Plane<'a, S>; 3], pub scale: (i64, i64) }
 /// A tile: a part of the picture that is packed on its own
 #[derive(Clone, Default)]
 pub struct Tile { pub b: Bool, pub from: usize, pub to: usize, /* what the blocks to the left have left behind */ pub nz: [[u8; 16]; 3], pub part: [u8; 8], pub pred: [u8; 8] }
@@ -40,7 +40,13 @@ pub struct Work {
     pub quant: [[[i32; 2]; 2]; 8],
     pub planes: [(usize, usize); 3],
     pub co: Vec<i32>,
+    /// room for the transforms, and for the size of the coefficients that were read
+    pub room: Box<Room>,
+    /// of a sample; and have the colours half the size?
+    pub bits: u32, pub half: bool,
 }
+pub struct Room { t: [[i32; 1024]; 2], was: [u8; 1024] }
+impl Default for Room { fn default() -> Room { Room { t: [[0; 1024]; 2], was: [0; 1024] } } }
 /// Partitions, the four ways to divide a square
 const DIV: [[u8; 4]; 4] = [[3, 2, 1, 0], [6, 5, 4, 3], [9, 8, 7, 6], [12, 11, 10, 9]];
 const W4: [u8; 13] = [1, 1, 2, 2, 2, 4, 4, 4, 8, 8, 8, 16, 16];
@@ -63,9 +69,9 @@ impl Work {
         for t in tiles { t.line(); }
     }
     /// 64x64 samples
-    pub fn square(&mut self, d: &[u8], px: &mut [u8], from: &[Option<From>; 4], t: &mut Tile, r: usize, c: usize) -> Option<()> { self.divide(d, px, from, t, r, c, 3) }
+    pub fn square<S: Sample>(&mut self, d: &[u8], px: &mut [S], from: &[Option<From<S>>; 4], t: &mut Tile, r: usize, c: usize) -> Option<()> { self.divide(d, px, from, t, r, c, 3) }
     #[allow(clippy::too_many_arguments)]
-    fn divide(&mut self, d: &[u8], px: &mut [u8], from: &[Option<From>; 4], t: &mut Tile, r: usize, c: usize, n: usize) -> Option<()> {
+    fn divide<S: Sample>(&mut self, d: &[u8], px: &mut [S], from: &[Option<From<S>>; 4], t: &mut Tile, r: usize, c: usize, n: usize) -> Option<()> {
         if r >= self.rows || c >= self.cols { return Some(()); }
         let (w, half) = (1 << n, 1 << n >> 1);
         let (down, side) = (r + half < self.rows, c + half < self.cols);
@@ -88,7 +94,7 @@ impl Work {
     }
     fn feature(&self, m: &Mi, k: usize) -> Option<i16> { if self.h.seg.on { self.h.seg.data[m.seg as usize][k] } else { None } }
     #[allow(clippy::too_many_arguments)]
-    fn block(&mut self, d: &[u8], px: &mut [u8], from: &[Option<From>; 4], t: &mut Tile, r: usize, c: usize, size: u8) -> Option<()> {
+    fn block<S: Sample>(&mut self, d: &[u8], px: &mut [S], from: &[Option<From<S>>; 4], t: &mut Tile, r: usize, c: usize, size: u8) -> Option<()> {
         let s = size as usize;
         let (w, h) = (W8[s] as usize, H8[s] as usize);
         let (vw, vh) = (w.min(self.cols - c), h.min(self.rows - r));
@@ -367,12 +373,12 @@ impl Work {
 
     /// The samples of a block. Is anything added to the guess?
     #[allow(clippy::too_many_arguments)]
-    fn fill(&mut self, d: &[u8], px: &mut [u8], from: &[Option<From>; 4], t: &mut Tile, m: &Mi, uv: u8, r: usize, c: usize, above: bool, left: bool) -> Option<bool> {
+    fn fill<S: Sample>(&mut self, d: &[u8], px: &mut [S], from: &[Option<From<S>>; 4], t: &mut Tile, m: &Mi, uv: u8, r: usize, c: usize, above: bool, left: bool) -> Option<bool> {
         let inter = m.refs[0] > 0;
         let (w8, h8) = (W8[m.size as usize] as usize, H8[m.size as usize] as usize);
         let mut some = false;
         for p in 0..3 {
-            let ss = (p > 0) as usize;
+            let ss = (p > 0 && (!S::WIDE || self.half)) as usize;
             let (o, st) = self.planes[p];
             let (x0, y0) = (c * 8 >> ss, r * 8 >> ss);
             // how much of the block is in the picture, in samples
@@ -380,14 +386,14 @@ impl Work {
             if inter { for j in 0..1 + (m.refs[1] > 0) as usize {
                 let f = from[m.refs[j] as usize & 3].as_ref()?;
                 if m.size >= 3 { self.take(px, f, m, m.mv[j][0], p, r, c, (x0, y0), (vw, vh), j > 0); continue; }
-                if p > 0 { let v = std::array::from_fn(|i| { let v: i32 = m.mv[j].iter().map(|v| v[i] as i32).sum(); ((if v < 0 { v - 2 } else { v + 2 }) / 4) as i16 }); self.take(px, f, m, v, p, r, c, (x0, y0), (4, 4), j > 0); continue; }
+                if ss > 0 { let v = std::array::from_fn(|i| { let v: i32 = m.mv[j].iter().map(|v| v[i] as i32).sum(); ((if v < 0 { v - 2 } else { v + 2 }) / 4) as i16 }); self.take(px, f, m, v, p, r, c, (x0, y0), (4, 4), j > 0); continue; }
                 for k in 0..4 { self.take(px, f, m, m.mv[j][k], p, r, c, (x0 + (k & 1) * 4, y0 + (k >> 1) * 4), (4, 4), j > 0); }
             } }
-            let tx = if p > 0 { uv_tx(m.size, m.tx) } else { m.tx } as usize;
+            let tx = if ss > 0 { uv_tx(m.size, m.tx) } else { m.tx } as usize;
             let (w4, h4, step) = (w8 * 2 >> ss, h8 * 2 >> ss, 1 << tx);
             let (ax, ly) = (x0 >> 2, y0 >> 2 & (15 >> ss));
             if m.skip { self.nz[p][ax..ax + w4].fill(0); t.nz[p][ly..ly + h4].fill(0); if inter { continue; } }
-            let q = self.quant[m.seg as usize][ss];
+            let q = self.quant[m.seg as usize][(p > 0) as usize];
             let mut k = 0;
             // where the picture ends, from here
             let (nx, ny) = ((self.cols * 8 >> ss) - x0, (self.rows * 8 >> ss) - y0);
@@ -395,15 +401,15 @@ impl Work {
                 let at = o + (y0 + y) * st + x0 + x;
                 let mode = if p > 0 { uv } else { m.sub[if m.size < 3 { k & 3 } else { 0 }] };
                 k += 1;
-                if !inter { pixels::intra(px, at, st, 4 * step, mode, left || x > 0, above || y > 0, tx == 0 && x / 4 + 1 < w4, nx - x, ny - y); }
+                if !inter { pixels::intra(px, at, st, 4 * step, mode, left || x > 0, above || y > 0, tx == 0 && x / 4 + 1 < w4, nx - x, ny - y, self.bits); }
                 if m.skip { continue; }
                 let kind = if p > 0 || tx == 3 || inter || self.h.lossless { 0 } else { KIND[mode as usize] };
                 let (a, l) = (ax + x / 4, ly + y / 4);
                 // behind the border there is nothing
                 let (na, nl) = (step.min((nx - x) / 4), step.min((ny - y) / 4));
                 let ctx = self.nz[p][a..a + na].iter().any(|v| *v != 0) as usize + t.nz[p][l..l + nl].iter().any(|v| *v != 0) as usize;
-                let (n, seen) = tokens(&mut t.b, d, &self.p.coef[tx][ss][inter as usize], &mut self.c, (tx, ss, inter as usize), kind, ctx, q, (&mut self.co[..]).try_into().unwrap());
-                if n > 0 { some = true; pixels::residue(px, at, st, (&mut self.co[..]).try_into().unwrap(), tx + 2, if self.h.lossless { 4 } else { kind }, seen); }
+                let (n, seen) = tokens(&mut t.b, d, &self.p.coef[tx][(p > 0) as usize][inter as usize], &mut self.c, (tx, (p > 0) as usize, inter as usize), kind, ctx, q, S::more(self.bits), &mut self.room.was, (&mut self.co[..]).try_into().unwrap());
+                if n > 0 { some = true; pixels::residue(px, at, st, (&mut self.co[..]).try_into().unwrap(), &mut self.room.t, tx + 2, if self.h.lossless { 4 } else { kind }, seen, self.bits); }
                 self.nz[p][a..a + step].fill((n > 0) as u8);
                 t.nz[p][l..l + step].fill((n > 0) as u8);
             } }
@@ -418,8 +424,8 @@ impl Work {
     }
     /// Make a part of a block from another picture.
     #[allow(clippy::too_many_arguments)]
-    fn take(&self, px: &mut [u8], f: &From, m: &Mi, v: Mv, p: usize, r: usize, c: usize, (x, y): (usize, usize), (w, h): (usize, usize), second: bool) {
-        let ss = (p > 0) as i32;
+    fn take<S: Sample>(&self, px: &mut [S], f: &From<S>, m: &Mi, v: Mv, p: usize, r: usize, c: usize, (x, y): (usize, usize), (w, h): (usize, usize), second: bool) {
+        let ss = (p > 0 && (!S::WIDE || self.half)) as i32;
         let one = |v: i16, at: usize, all: usize, n: u8| {
             let far = (4 + (n as i32 * 8 >> ss)) << 4;
             (2 * v as i32 >> ss).min(((all as i32 - n as i32 - at as i32) * 128 >> ss) + far - 16).max((-(at as i32 * 128) >> ss) - far)
@@ -433,8 +439,8 @@ impl Work {
         }
         let (o, st) = self.planes[p];
         let d = &mut px[o + y * st + x..];
-        if second { let mut t = [0; 4096]; pixels::fetch(&mut t, 64, &f.planes[p], at.0, at.1, step, w, h, m.filter); pixels::mean(d, st, &t, w, h); }
-        else { pixels::fetch(d, st, &f.planes[p], at.0, at.1, step, w, h, m.filter); }
+        if second { let mut t = [S::default(); 4096]; pixels::fetch(&mut t, 64, &f.planes[p], at.0, at.1, step, w, h, m.filter, self.bits); pixels::mean(d, st, &t, w, h); }
+        else { pixels::fetch(d, st, &f.planes[p], at.0, at.1, step, w, h, m.filter, self.bits); }
     }
 }
 impl Tile { pub fn line(&mut self) { self.nz = Default::default(); self.part = [0; 8]; self.pred = [0; 8]; } }
@@ -443,11 +449,12 @@ fn small(v: Mv) -> bool { v.iter().all(|v| (*v as i32).abs() >> 3 < 8) }
 
 /// Read the coefficients of a transform. How many places there are up to the last one, and all bits of the numbers of these places (line * width + column)
 #[allow(clippy::too_many_arguments)]
-fn tokens(b: &mut Bool, d: &[u8], p: &[[[u8; 3]; 6]; 6], c: &mut Counts, (tx, ss, inter): (usize, usize, usize), kind: u8, mut ctx: usize, q: [i32; 2], co: &mut [i32; 1024]) -> (usize, usize) {
+#[inline(always)]
+fn tokens(b: &mut Bool, d: &[u8], p: &[[[u8; 3]; 6]; 6], c: &mut Counts, (tx, uv, inter): (usize, usize, usize), kind: u8, mut ctx: usize, q: [i32; 2], more_bits: u32, was: &mut [u8; 1024], co: &mut [i32; 1024]) -> (usize, usize) {
     let (l, n) = (tx + 2, 4 << tx);
     let scan: &[u16] = match (tx, kind) { (0, 1) => &t::R4, (0, 2) => &t::C4, (0, _) => &t::S4, (1, 1) => &t::R8, (1, 2) => &t::C8, (1, _) => &t::S8, (2, 1) => &t::R16, (2, 2) => &t::C16, (2, _) => &t::S16, _ => &t::S32 };
-    let (counts, more) = (&mut c.coef[tx][ss][inter], &mut c.more[tx][ss][inter]);
-    let mut was = [0u8; 1024];
+    let (counts, more) = (&mut c.coef[tx][uv][inter], &mut c.more[tx][uv][inter]);
+    was[..n * n].fill(0);
     let (mut i, mut seen, mut ask) = (0, 0, true);
     while i < scan.len() {
         let pos = scan[i] as usize & 1023;
@@ -471,12 +478,13 @@ fn tokens(b: &mut Bool, d: &[u8], p: &[[[u8; 3]; 6]; 6], c: &mut Counts, (tx, ss
             // two to four, or a range that the bits after it tell exactly
             if !b.bit(d, q(0)) { if !b.bit(d, q(1)) { (2, 2) } else { (3 + b.bit(d, q(2)) as i32, 3) } } else {
                 let k = if !b.bit(d, q(3)) { 1 + b.bit(d, q(4)) as usize } else if !b.bit(d, q(5)) { 3 + b.bit(d, q(6)) as usize } else { 5 + b.bit(d, q(7)) as usize };
-                let v = t::CAT[k][..[0, 1, 2, 3, 4, 5, 14][k]].iter().fold(0, |a, p| a << 1 | b.bit(d, *p) as i32);
+                let v = if k == 6 { (0..more_bits).fold(0, |a, _| a << 1 | b.bit(d, 255) as i32) } else { 0 };
+                let v = t::CAT[k][..[0, 1, 2, 3, 4, 5, 14][k]].iter().fold(v, |a, p| a << 1 | b.bit(d, *p) as i32);
                 (v + [0, 5, 7, 11, 19, 35, 67][k], 4 + k)
             }
         };
         was[pos] = CLASS[k];
-        let v = v * q[(i > 1) as usize] >> (tx == 3) as i32;
+        let v = v.wrapping_mul(q[(i > 1) as usize]) >> (tx == 3) as i32;
         // the transform wants them by columns
         co[(pos & (4 << tx) - 1) << l | pos >> l] = if b.bit(d, 128) { -v } else { v };
         seen |= pos;

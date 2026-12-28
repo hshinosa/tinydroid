@@ -1,11 +1,9 @@
-//! What a player needs apart from pictures: the tables of an MP4 file and AAC sound. The
+//! What a player needs apart from pictures: the tables of an MP4 file, and its sound (sound/lc.rs). The
 //! player itself is java/tinydroid/Player.java.
 use crate::{h264, h265};
 use crate::video::{start_codes, Decoder};
 use crate::vm::*;
-use symphonia_core::audio::{AudioBufferRef, Signal};
-use symphonia_core::codecs::{CodecParameters, Decoder as _, DecoderOptions, CODEC_TYPE_AAC};
-use symphonia_core::formats::Packet;
+pub use crate::sound::lc::Aac;
 
 // ---- MP4 ----
 struct Sample { at: u64, size: u32, late: i32, time: i64, key: bool }
@@ -56,7 +54,7 @@ fn track(d: &[u8], scale: u32) -> Option<Track> {
     let mut t = Track { video, codec: codec.try_into().unwrap(), w: 0, h: 0, turn: 0, rate: 0, ch: 0, config: vec![], s: vec![] };
     if video {
         t.w = be16(e, 24); t.h = be16(e, 26);
-        for c in [b"avcC", b"hvcC", b"bvcC", b"vpcC"] { if let Some(c) = e.get(78..).and_then(|x| find(x, &[c])) { t.config = c.to_vec(); } }
+        for c in [b"avcC", b"hvcC", b"bvcC", b"vpcC", b"av1C"] { if let Some(c) = e.get(78..).and_then(|x| find(x, &[c])) { t.config = c.to_vec(); } }
         let th = find(d, &[b"tkhd"])?;
         let m = if *th.first()? == 1 { 52 } else { 40 };
         t.turn = match (be32(th, m) as i32 >> 16, be32(th, m + 4) as i32 >> 16) { (0, 1) => 90, (-1, 0) => 180, (0, -1) => 270, _ => 0 };
@@ -67,6 +65,8 @@ fn track(d: &[u8], scale: u32) -> Option<Track> {
         let x = e.get(skip..)?;
         t.config = find(x, &[b"esds"]).or_else(|| find(x, &[b"wave", b"esds"])).and_then(esds).unwrap_or_default();
     }
+    // the box in front of that says what somebody else has made of it: 22050 or 44100 for the same file
+    if let Some(a) = Aac::new(&t.config) { (t.rate, t.ch) = a.plain(); }
     // where time starts
     let mut shift = 0;
     if let Some(l) = find(d, &[b"edts", b"elst"]) {
@@ -110,37 +110,6 @@ fn movie(d: &[u8]) -> Option<Movie> {
     Some(Movie { tracks, us: us(n, scale) })
 }
 
-// ---- AAC ----
-pub struct Aac { d: symphonia_codec_aac::AacDecoder, pub rate: u32, pub ch: u32 }
-const RATES: [u32; 13] = [96000, 88200, 64000, 48000, 44100, 32000, 24000, 22050, 16000, 12000, 11025, 8000, 7350];
-impl Aac {
-    /// `c`: AudioSpecificConfig. Of the high efficiency kinds only the base layer is decoded: the
-    /// same sound at half the rate, without the highest tones.
-    pub fn new(c: &[u8]) -> Option<Aac> {
-        let v = c.iter().chain([0u8; 8].iter()).take(8).fold(0u64, |a, b| a << 8 | *b as u64);
-        let mut at = 0;
-        let mut u = |n: u32| { at += n; (v >> (64 - at) & ((1 << n) - 1)) as u32 };
-        let kind = u(5);
-        let i = u(4);
-        let rate = if i == 15 { u(24) } else { *RATES.get(i as usize)? };
-        let ch = u(4);
-        if !matches!(kind, 2 | 5 | 29) || !(1..=7).contains(&ch) { return None; }
-        let i = RATES.iter().position(|r| *r == rate).unwrap_or(4) as u16;
-        let plain = (2u16 << 11 | i << 7 | (ch as u16) << 3).to_be_bytes();
-        let mut p = CodecParameters::new();
-        p.for_codec(CODEC_TYPE_AAC).with_sample_rate(rate).with_extra_data(plain.to_vec().into_boxed_slice());
-        Some(Aac { d: symphonia_codec_aac::AacDecoder::try_new(&p, &DecoderOptions::default()).ok()?, rate, ch: ch.min(2) })
-    }
-    pub fn reset(&mut self) { self.d.reset(); }
-    pub fn decode(&mut self, p: &[u8], out: &mut [i16]) -> usize {
-        let b = match self.d.decode(&Packet::new_from_slice(0, 0, 1024, p)) { Ok(AudioBufferRef::F32(b)) => b, _ => return 0 };
-        let n = b.frames().min(out.len() / self.ch as usize);
-        let k = b.spec().channels.count();
-        for c in 0..self.ch as usize { let s = b.chan(c.min(k - 1)); for i in 0..n { out[i * self.ch as usize + c] = (s[i] * 32768.).round().clamp(-32768., 32767.) as i16; } }
-        n * self.ch as usize
-    }
-}
-
 fn mv(h: i64) -> &'static Movie { unsafe { &*(h as usize as *const Movie) } }
 fn aac(h: i64) -> &'static mut Aac { unsafe { &mut *(h as usize as *mut Aac) } }
 fn vid(h: i64) -> &'static mut Decoder { unsafe { &mut *(h as usize as *mut Decoder) } }
@@ -148,10 +117,14 @@ impl Track {
     /// H.265; some files call it `bvc1`
     fn hevc(&self) -> bool { matches!(&self.codec, b"hvc1" | b"hev1" | b"bvc1") && self.config.len() > 22 }
     fn vp9(&self) -> bool { &self.codec == b"vp09" && self.config.len() > 6 }
-    /// Is there a decoder for these pictures? For H.265 and VP9 only with 8 bits, and colours for every second sample.
-    fn known(&self) -> bool { matches!(&self.codec, b"avc1" | b"avc3") && self.config.len() > 6 || self.vp9() && self.config[4] == 0 || self.hevc() && self.config[16] & 3 == 1 && (self.config[17] | self.config[18]) & 7 == 0 }
+    fn av1(&self) -> bool { &self.codec == b"av01" && self.config.len() > 3 }
+    /// Its packets go to the decoder as they are, without start codes.
+    fn whole(&self) -> bool { self.vp9() || self.av1() }
+    fn sort(&self) -> u64 { if self.av1() { 3 } else if self.vp9() { 2 } else { self.hevc() as u64 } }
+    /// Is there a decoder for these pictures? For H.265 only with 8 bits, for AV1 only the main profile, and colours for every second sample.
+    fn known(&self) -> bool { matches!(&self.codec, b"avc1" | b"avc3") && self.config.len() > 6 || self.vp9() && self.config[4] < 4 && self.config[6] >> 1 & 7 != 2 || self.av1() && self.config[1] >> 5 == 0 || self.hevc() && self.config[16] & 3 == 1 && (self.config[17] | self.config[18]) & 7 == 0 }
     /// Bytes that hold the length of a unit, and the parameter sets with start codes
-    fn sets(&self) -> (usize, Vec<u8>) { if self.vp9() { (0, vec![]) } else if self.hevc() { h265::config(&self.config) } else { h264::config(&self.config) } }
+    fn sets(&self) -> (usize, Vec<u8>) { if self.vp9() { (0, vec![]) } else if self.av1() { (0, self.config.clone()) } else if self.hevc() { h265::config(&self.config) } else { h264::config(&self.config) } }
 }
 fn bytes(vm: &Vm, r: u32, n: usize) -> &'static [u8] { let b = vm.heap.bytes(r); &b[..n.min(b.len())] }
 pub fn register(n: &mut Nats) {
@@ -185,24 +158,32 @@ pub fn register(n: &mut Nats) {
     n.n("picture", |vm, a| {
         let t = &mv(a.j(2)).tracks[a.u(4) as usize];
         let b = bytes(vm, a.r(5), a.u(6) as usize);
-        if t.vp9() { vid(a.j(0)).push(b, a.j(7)); return Ok(0); }
+        if t.whole() { vid(a.j(0)).push(b, a.j(7)); return Ok(0); }
         vid(a.j(0)).push(&start_codes(b, (t.config[if t.hevc() { 21 } else { 4 }] & 3) as usize + 1), a.j(7));
         Ok(0)
     });
     n.n("config", |vm, a| { let c = &mv(a.j(0)).tracks[a.u(2) as usize].config; Ok(vm.arr_bytes(c) as u64) });
-    n.n("sort", |_, a| { let t = &mv(a.j(0)).tracks[a.u(2) as usize]; Ok(if t.vp9() { 2 } else { t.hevc() as u64 }) });
+    n.n("sort", |_, a| Ok(mv(a.j(0)).tracks[a.u(2) as usize].sort()));
     n.n("sets", |vm, a| { let c = mv(a.j(0)).tracks[a.u(2) as usize].sets().1; Ok(vm.arr_bytes(&c) as u64) });
     n.n("sound", |_, a| Ok(Aac::new(&mv(a.j(0)).tracks[a.u(2) as usize].config).map_or(0, crate::handle)));
+    n.n("sure", |_, a| Ok(aac(a.j(0)).sure() as u64));
+    n.n("settle", |_, a| { aac(a.j(0)).pin(); aac(a.j(0)).reset(); Ok(0) });
     n.n("rate", |_, a| Ok(aac(a.j(0)).rate as u64));
     n.n("channels", |_, a| Ok(aac(a.j(0)).ch as u64));
     n.n("closeSound", |_, a| { unsafe { drop(Box::from_raw(a.j(0) as usize as *mut Aac)) } Ok(0) });
-    n.n("resetSound", |_, a| { aac(a.j(0)).d.reset(); Ok(0) });
+    n.n("resetSound", |_, a| { aac(a.j(0)).reset(); Ok(0) });
     n.n("decode", |vm, a| {
         let p = bytes(vm, a.r(2), a.u(3) as usize);
         let o = vm.heap.bytes(a.r(4));
         let o = unsafe { std::slice::from_raw_parts_mut(o.as_mut_ptr() as *mut i16, o.len() / 2) };
         Ok(aac(a.j(0)).decode(p, o) as u64)
     });
+}
+
+/// For programs that test the decoders: the track with sound or pictures of an MP4 file, what it says about how to decode it, and its packets
+pub fn packets(d: &[u8], video: bool) -> Option<([u8; 4], Vec<u8>, Vec<&[u8]>)> {
+    let t = movie(find(d, &[b"moov"])?)?.tracks.into_iter().find(|t| t.video == video)?;
+    Some((t.codec, t.config, t.s.iter().filter_map(|s| d.get(s.at as usize..)?.get(..s.size as usize)).collect()))
 }
 
 #[cfg(test)]
@@ -230,9 +211,9 @@ mod tests {
         let m = movie(find(&d, &[b"moov"]).unwrap()).unwrap();
         let t = m.tracks.iter().find(|t| t.video).unwrap();
         assert!(t.known());
-        let mut v = if t.vp9() { Decoder::vp9() } else if t.hevc() { Decoder::hevc() } else { Decoder::new() };
+        let mut v = match t.sort() { 3 => Decoder::av1(), 2 => Decoder::vp9(), 1 => Decoder::hevc(), _ => Decoder::new() };
         v.push(&t.sets().1, 0);
-        for s in &t.s { let b = &d[s.at as usize..][..s.size as usize]; if t.vp9() { v.push(b, s.time) } else { v.push(&start_codes(b, (t.config[if t.hevc() { 21 } else { 4 }] & 3) as usize + 1), s.time) } }
+        for s in &t.s { let b = &d[s.at as usize..][..s.size as usize]; if t.whole() { v.push(b, s.time) } else { v.push(&start_codes(b, (t.config[if t.hevc() { 21 } else { 4 }] & 3) as usize + 1), s.time) } }
         v.drain();
         while !v.work(500) {}
         let mut all = vec![];

@@ -351,9 +351,9 @@ To measure yourself, build Tinydroid and run `python3 tests/memori.py`, or `tool
 - Bluetooth is that of the browser that shows the page of `--serve`, or of the Mac in Tinydroid.app, and only as a central device for Bluetooth Low Energy. [What that means](#bluetooth)
 - The camera is one of the browser which shows the page of `--serve`; without such a page there is none. An app sees two, one at the back and one in front. Both are whatever camera the browser hands out: a computer with one has the same picture in both, and the browser may ask you first. It has no flash and a fixed focus. The camera for native code (`ACameraManager`) is not there; an app hears that there is none.
 - The microphone is that of the browser which shows the page of `--serve`; without such a page there is none. Recordings are AAC-LC: an app that asks for AMR in an MP4 or 3GP file gets AAC, and AMR files or Opus do not work.
-- Video: H.264, H.265 and VP9 with 8 bits. AV1 and others only if the app brings a decoder. Recordings are H.264 without B pictures (Constrained Baseline) with up to 1920 x 1080 pixels at 30 pictures a second: an app that asks for H.265 finds no encoder, and one that asks MediaRecorder for H.263 or MPEG-4 gets H.264.
+- Video: H.264 and H.265 with 8 bits, VP9 with 8, 10 and 12 bits, AV1 in its main profile (8 and 10 bits). More than 8 bits are shown as 8, and the colours of HDR as if they were not HDR. Others only if the app brings a decoder. Recordings are H.264 without B pictures (Constrained Baseline) with up to 1920 x 1080 pixels at 30 pictures a second: an app that asks for H.265 finds no encoder, and one that asks MediaRecorder for H.263 or MPEG-4 gets H.264.
 - Apps can record the screen, but not the sound that the device plays.
-- Sound: AAC, MP3, Ogg Vorbis, Opus, FLAC and WAV. HE-AAC plays without its high frequencies.
+- Sound: AAC (LC, and HE-AAC in both versions), MP3, Ogg Vorbis, Opus, FLAC and WAV. Not AAC Main, LTP, LD, ELD and xHE-AAC.
 - Without a graphics card OpenGL ES 1.1 to 3.0 is drawn by the processor. That is fine for 2D games and too slow for heavy 3D games.
 - Chinese, Japanese, Arabic, Hindi and other scripts are drawn with the fonts of the computer. Where it has none for a script, boxes stand in for the letters.
 - A debugger for Java and Kotlin, but none for native code.
@@ -364,4 +364,4 @@ To measure yourself, build Tinydroid and run `python3 tests/memori.py`, or `tool
 
 ## Patents
 
-Tinydroid contains decoders for H.264, H.265, VP9 and AAC, and encoders for H.264 and AAC. In some countries patents of others may cover these standards. The AGPL grants rights only to patents of the contributors. Whoever distributes or sells Tinydroid has to find out for themselves whether a licence is needed.
+Tinydroid contains decoders for H.264, H.265, VP9, AV1 and AAC, and encoders for H.264 and AAC. In some countries patents of others may cover these standards. The AGPL grants rights only to patents of the contributors. Whoever distributes or sells Tinydroid has to find out for themselves whether a licence is needed.

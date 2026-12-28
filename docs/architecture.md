@@ -321,13 +321,31 @@ Games may use the graphics card of the PC: `--gl gpu`, or the settings. Without 
 
 ## Video and sound
 
-H.264, H.265 (8 bits, progressive) and VP9 (8 bits) are decoded in `core/src/h264`, `core/src/h265` and `core/src/vp9`, with common parts in `video.rs`. They are announced as codecs of the device (`Codec.java`). For AV1, apps have to bring a decoder of their own, which runs through the translator. Video with 10 bits is refused when the codec starts, so that the app can choose another decoder; for VP9 that takes an app or a file that says which profile it is.
+H.264, H.265 (8 bits, progressive), VP9 and AV1 (main profile) are decoded in `core/src/h264`, `core/src/h265`, `core/src/vp9` and `core/src/av1`, with common parts in `video.rs`. They are announced as codecs of the device (`Codec.java`). H.265 with 10 bits is refused when the codec starts, so that the app can choose another decoder.
+
+Everything that shows pictures here takes 8 bits and colours of half the size. For VP9 and AV1 with more bits, or with colours in full size, the decoder keeps the samples as they are beside such a picture (`Raw` in `video.rs`), because the next pictures are made from them. The code for both is the same, written for any `Sample`; for 8 bits the compiler leaves out what only the others need. Nothing translates the colours of HDR.
+
+The decoder for AV1 is written after the standard, like the others, although there is a good one in Rust: rav1d, which began as dav1d. These were the reasons (December 2026, rav1d 1.1.0, one thread, milliseconds for a picture with 8 bits):
+
+| | 720p | 1080p | adds to the program |
+|---|---|---|---|
+| ours | 7 | 19 | 0.7 MB |
+| rav1d without machine code | 13 | 48 | 1.4 MB |
+| rav1d with it, which needs nasm for the build | 2.4 | 7 | 2.6 MB |
+
+- A damaged stream made it end the whole process, in every one of 180 tries, and here that is the device. With several threads it did not come back at all now and then.
+- It cannot be built for the browser: its interface is that of the C library, with pointers and `libc`, so whoever calls it has to be `unsafe` too.
+- It brings fourteen more crates.
+
+`tests/av1.sh` compares ours with dav1d. The tables come from the text of the standard through `tools/av1/tables.py`. A packet holds several pictures, and `pictures` in `av1/mod.rs` cuts it so that each part has one header; the filters come after all blocks of a picture, line by line, so that a long picture does not hold up the player. Film grain is laid over a copy: other pictures are made from the one without it.
 
 A frame is a promise. The decoder first reads only the headers, to know which frames there are and in what order, and makes the contents just before somebody looks. A player that asks for eleven frames in advance gets eleven promises, not nine megabytes.
 
 Video players often put the planes of a picture into textures and compute the colours in a shader, which costs more than one core without a graphics card. A texture that is filled from the planes of a decoded picture points to that picture instead of copying it. If the finished frame turns out to be one upright rectangle that covers everything, it is replaced by that picture (`only`, `planes` in `gl/show.rs`). What the shader means is found out by trying it on sixteen colours.
 
-Sound files are decoded in `core/src/sound` (MP3, Vorbis, Opus, FLAC, WAV; AAC by Symphonia), a piece at a time. `fw/audio.rs` mixes what all tracks have. OpenSL ES and AAudio are on top of the same mixer (`a64/sound.rs`).
+Sound files are decoded in `core/src/sound` (MP3, AAC, Vorbis, Opus, FLAC, WAV), a piece at a time. `fw/audio.rs` mixes what all tracks have. OpenSL ES and AAudio are on top of the same mixer (`a64/sound.rs`).
+
+`sound/lc.rs` decodes AAC. HE-AAC is a stream of AAC-LC at half the rate, with a few bytes in each packet that say how the upper half of the spectrum is made out of the lower one (`sbr.rs`), and two channels out of one (`ps.rs`). A file may say so in its setup, or only by these bytes. As in Android, MediaExtractor names what the setup says, and the format that MediaCodec announces with the first sound has the real rate and channels; one channel always becomes two then. Whoever cannot change its mind later, like MediaPlayer, decodes the first packets to find out (`sure`, `settle`). After a jump the upper half is missing until a packet says how loud it is without the packet before, so a player begins a little earlier.
 
 The way back begins at the microphone (`fw/senses.rs`), which has 48 kHz and one channel. `fw/record.rs` keeps for each one who records the samples as he wants them: AudioRecord, and below it OpenSL ES, AAudio and MediaRecorder. The rate changes through a table of sin(x) / x, so that tones which do not fit are left out and do not come back as others. As long as nothing comes, because the browser still asks or because the microphone is mute, there is silence that takes just as long. If the browser says no, `startRecording` fails as if another app had the microphone. Who records now is known to AudioManager (`Mic.java`).
 
@@ -335,7 +353,7 @@ The camera goes the same way (`Senses.look`). `Eye.java` is the lens that all wa
 
 A SurfaceView that is scaled does not know it: its position comes from the thread of the app, which knows only the layout. `gfx/damage.rs` finds out where its node is in the end and tells it (`Node::asks`), but only once something is scaled, because that comes one picture later.
 
-`sound/aac.rs` is the encoder for AAC-LC. A model of hearing says how much noise each band of the spectrum hides; from that follow the scale factors, and what does not fit into the bits of a packet makes the noise of all bands louder. Sudden sounds get short windows. `Encoder.java` is the side of MediaCodec that compresses, with one `Kind` for each format; `Recorder.java` is MediaRecorder, with one `Side` for sound and one for pictures, and writes through `Muxer.java`.
+`sound/aac.rs` is the encoder for AAC-LC. A model of hearing says how much noise each band of the spectrum hides; from that follow the scale factors, and what does not fit into the bits of a packet makes the noise of all bands louder. Sudden sounds get short windows. `Encoder.java` is the side of MediaCodec that compresses, with one `Kind` for each format; `Recorder.java` is MediaRecorder, with one `Side` for sound and one for pictures, and writes through `Muxer.java`. The codes and bands in `aactab.rs` are the same for it and for the decoder.
 
 `h264/encode.rs` is the encoder for H.264: Constrained Baseline, one slice for each picture, and only the picture before as a reference. It shares prediction, transforms and the deblocking filter with the decoder, so what it believes to have written is what a decoder shows. `measure.rs` compares blocks, eight or sixteen samples at a time, and `rate.rs` chooses the quantizer: a small copy of each picture says how much is new, where something scrolls and where another scene begins, and a debt of bits is paid back slowly, so that a cut does not empty the buffer. The work is done in pieces, so that other threads get their turn.
 

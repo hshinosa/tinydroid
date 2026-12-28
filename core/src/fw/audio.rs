@@ -61,6 +61,7 @@ impl Track {
     fn conv(&self, d: &[u8], out: &mut dyn FnMut([i16; 2])) {
         let (n, s) = (self.ch as usize, size(self.fmt));
         let get = |p: usize| -> i16 { match self.fmt { 3 => (d[p] as i16 - 128) << 8, 4 => (f32::from_le_bytes(d[p..p + 4].try_into().unwrap()).clamp(-1., 1.) * 32767.) as i16, _ => i16::from_le_bytes([d[p], d[p + 1]]) } };
+        if n > 2 { for f in 0..d.len() / (n * s) { out(crate::sound::two(n, |c| get((f * n + c) * s) as i32)); } return; }
         for f in 0..d.len() / (n * s) { let l = get(f * n * s); out([l, if n > 1 { get(f * n * s + s) } else { l }]); }
     }
     fn next(&mut self) -> Option<[i16; 2]> {

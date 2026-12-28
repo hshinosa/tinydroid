@@ -14,8 +14,6 @@ lazy = []
 miniz_oxide = "0.8"
 zune-jpeg = { version = "0.5", default-features = false, features = ["std", "x86", "scaled"] }
 image-webp = "0.2"
-symphonia-core = "0.5"
-symphonia-codec-aac = "0.5"
 
 [build-dependencies]
 cc = "1"

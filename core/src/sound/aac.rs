@@ -2,7 +2,6 @@
 //! into the bits for a packet makes the noise of all bands louder by the same factor.
 use super::aactab::*;
 use std::collections::VecDeque;
-use std::f32::consts::PI;
 
 const N: usize = 1024;
 /// Bits that one channel of one packet may have
@@ -71,7 +70,6 @@ impl Encoder {
         let each = bits / ch as f32;
         let cut = [(0., 3500.), (12e3, 5500.), (16e3, 7000.), (24e3, 9500.), (32e3, 12e3), (48e3, 15e3), (64e3, 17e3), (96e3, 20e3), (160e3, 24e3), (320e3, 48e3)].windows(2).fold(48e3, |c, w| if each >= w[0].0 && each < w[1].0 { w[0].1 + (w[1].1 - w[0].1) * (each - w[0].0) / (w[1].0 - w[0].0) } else { c });
         let (l, s) = bands(sr);
-        let sine = |n: usize| (0..n).map(|i| (PI * (i as f32 + 0.5) / (2 * n) as f32).sin()).collect();
         Some(Encoder { rate, ch, sr, mean: bits * N as f32 / rate as f32, left: 0., want: 0., pcm: vec![vec![0.; N]; ch], got: 0, done: 0, short: (false, false), last: vec![vec![]; ch], mdct: [Mdct::new(N), Mdct::new(N / 8)], sine: [sine(N), sine(N / 8)], shape: [Shape::new(l, rate, N, cut), Shape::new(s, rate, N / 8, cut)], out: VecDeque::new() })
     }
     /// AudioSpecificConfig

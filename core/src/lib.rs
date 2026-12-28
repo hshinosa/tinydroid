@@ -34,6 +34,7 @@ pub mod h264;
 pub mod h265;
 pub mod video;
 pub mod vp9;
+pub mod av1;
 pub mod heap;
 pub mod inflate;
 pub mod layouts;

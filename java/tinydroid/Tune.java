@@ -8,7 +8,7 @@ final class Tune {
     /** 0 if there is no decoder for it. The file may be closed afterwards. */
     static native long open(FileDescriptor fd, long off, long len);
     static native void close(long t);
-    /** {samples a second, channels (1 or 2), length in samples or 0, bits} */
+    /** {samples a second, channels (1 or 2), length in samples or 0, bits, and what the file says about the first two} */
     static native long[] info(long t);
     static native String mime(long t);
     /** Up to b.length samples of all channels, taking turns; -1: that was all. */
@@ -34,6 +34,8 @@ final class Tune {
     static native void take(long p, long at);
     static native int rate(long p);
     static native int channels(long p);
+    /** What comes out stays as it is from now on, whatever the packets say. */
+    static native void settle(long p);
     static native void restart(long p);
     static native void stop(long p);
 }

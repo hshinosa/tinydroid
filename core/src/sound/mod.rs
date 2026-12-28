@@ -2,6 +2,11 @@
 //! it is, so a long piece of music takes no more memory than a short one.
 mod aactab;
 pub mod aac;
+mod codes;
+pub mod lc;
+mod ps;
+mod sbr;
+mod sbrtab;
 pub mod adts;
 pub mod flac;
 pub mod mp3;
@@ -30,6 +35,14 @@ pub trait Decoder {
     fn packet(&mut self, _s: &mut dyn Src, _out: &mut Vec<u8>) -> Option<u64> { None }
     /// What a decoder for these packets wants to know first; None: there are no packets, only samples
     fn setup(&self, _s: &mut dyn Src) -> Option<Vec<Vec<u8>>> { None }
+    /// Rate and channels that the file names. A decoder may make more out of it.
+    fn named(&self) -> (u32, u32) { (self.info().rate, self.info().ch) }
+}
+
+/// Two channels out of more, as Android has them: the middle on both sides, what is behind or beside a little less, no bass of its own. `x`: one of the `n` at this moment
+pub fn two(n: usize, x: impl Fn(usize) -> i32) -> [i16; 2] {
+    let far = |s: usize| match n { 3 => x(2), 4 => x(2 + s), 5 => x(2) + x(3 + s), 7 => x(2) + x(4) + x(5 + s), 8 => x(2) + x(4 + s) + x(6 + s), _ => x(2) + x(4 + s) };
+    [0, 1].map(|s| ((x(s) + far(s) * 7 / 10) * 6 / 10).clamp(-32768, 32767) as i16)
 }
 
 pub fn le16(b: &[u8], o: usize) -> u32 { b.get(o..o + 2).map_or(0, |b| u16::from_le_bytes([b[0], b[1]]) as u32) }
