@@ -11,6 +11,7 @@ pub mod effects;
 pub mod gl;
 pub mod glmath;
 pub mod media;
+pub mod motion;
 pub mod graphics;
 pub mod ledger;
 pub mod input;
@@ -120,5 +121,6 @@ pub fn register(n: &mut Nats) {
     media::register(n);
     device::register(n);
     senses::register(n);
+    motion::register(n);
     bits::register(n);
 }

@@ -113,6 +113,17 @@ public final class Setelan {
     /** "": that of the computer */
     public static String zone() { return get("zone", ""); }
     public static void zone(String v) { put("zone", v.isEmpty() ? null : v); Settings.get().put("global", "auto_time_zone", v.isEmpty() ? "1" : "0"); Boot.stands(v.isEmpty() ? android.os.SystemProperties.get("tinydroid.zone") : v); }
+    /** Latitude and longitude with a comma between them, "": wherever the computer is (Place) */
+    public static String where() { return get("where", ""); }
+    public static void where(String v) { put("where", v.isEmpty() ? null : v); }
+    /** Does the computer say where it is? */
+    public static boolean lent() { return Senses.there(); }
+    /** What somebody has written, as two numbers; null if it is no place */
+    public static double[] point(String s) {
+        String[] w = s.trim().split("[\\s,;]+");
+        if (w.length != 2) return null;
+        try { double a = Double.parseDouble(w[0]), b = Double.parseDouble(w[1]); return Math.abs(a) <= 90 && Math.abs(b) <= 180 ? new double[] { a, b } : null; } catch (NumberFormatException e) { return null; }
+    }
     /** An app that starts hears what has changed since it was here, as it would have on a phone. */
     static void moved() {
         String now = android.os.SystemProperties.get("persist.sys.locale") + " " + android.os.SystemProperties.get("persist.sys.timezone"), first = get("place", "");

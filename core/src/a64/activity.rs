@@ -1,5 +1,5 @@
 //! Applications without Java: android.app.NativeActivity, its input queue, and what else native code asks libandroid for:
-//! the events, the configuration, and sensors, of which there are none.
+//! the events, and the configuration.
 use super::hle::*;
 use super::jni::{global, lookup};
 use super::proc::*;
@@ -244,12 +244,6 @@ pub fn functions(r: &mut dyn Table) {
     macro_rules! cs { ($($n:expr, $c:ident, $v:ident => $e:expr;)*) => { $(r.f(concat!("AConfiguration_set", $n), |_, c| { let $c = config(x!(c, 0)); let $v = x!(c, 1); $e; Ok(0) });)* } }
     cs! { "Mcc", c, v => c.mcc = v as u16; "Mnc", c, v => c.mnc = v as u16; "Orientation", c, v => c.orient = v as u8; "Touchscreen", c, v => c.touch = v as u8; "Density", c, v => c.density = v as u16; "Keyboard", c, v => c.kbd = v as u8; "Navigation", c, v => c.nav = v as u8;
         "SdkVersion", c, v => c.sdk = v as u16; "ScreenWidthDp", c, v => c.wdp = v as u16; "ScreenHeightDp", c, v => c.hdp = v as u16; "SmallestScreenWidthDp", c, v => c.smallest = v as u16; }
-
-    // ---- sensors: a manager without any ----
-    for n in ["ASensorManager_getInstance", "ASensorManager_getInstanceForPackage", "ASensorManager_createEventQueue"] { r.f(n, |_, _| Ok(4096)); }
-    r.f("ASensorManager_getSensorList", |_, c| { if x!(c, 1) != 0 { static NONE: u64 = 0; unsafe { *(x!(c, 1) as usize as *mut u64) = &NONE as *const u64 as usize as u64; } } Ok(0) });
-    for n in ["ASensorManager_getDefaultSensor", "ASensorManager_getDefaultSensorEx", "ASensorManager_destroyEventQueue", "ASensorEventQueue_hasEvents", "ASensorEventQueue_getEvents", "ASensor_getName", "ASensor_getVendor", "ASensor_getType", "ASensor_getMinDelay", "ASensor_getStringType"] { r.f(n, |_, _| Ok(0)); }
-    for n in ["ASensorEventQueue_enableSensor", "ASensorEventQueue_disableSensor", "ASensorEventQueue_setEventRate", "ASensorEventQueue_registerSensor"] { r.f(n, |_, _| Ok(-22i32 as u32 as u64)); }
 
     // ---- the beat: a timer at the thread's looper, which calls one waiting function after the other ----
     r.f("AChoreographer_getInstance", |vm, _| Ok(if looper_of(vm) == 0 { 0 } else { 4096 }));

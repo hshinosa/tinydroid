@@ -56,6 +56,7 @@ public abstract class Ops extends IAppOpsService.Stub {
         String s = AppOpsManager.opToPermission(op);
         // whoever may not use the camera at all may not do so here either; all the rest is up to who asks
         if (s != null && Pm.dangerous(s) && a.requestedPermissions.contains(s) && m.perm(s, p) != 0) return AppOpsManager.MODE_IGNORED;
+        if (op == AppOpsManager.OP_MOCK_LOCATION && Place.tries(a.applicationInfo, a.requestedPermissions)) return AppOpsManager.MODE_ALLOWED;
         int d = AppOpsManager.opToDefaultMode(op);
         return op == AppOpsManager.OP_MANAGE_EXTERNAL_STORAGE && d == AppOpsManager.MODE_DEFAULT ? m.perm(s, p) == 0 ? AppOpsManager.MODE_ALLOWED : AppOpsManager.MODE_ERRORED : d;
     }

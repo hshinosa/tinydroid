@@ -159,6 +159,8 @@ fn poll_once(vm: &mut Vm, a: A) -> NRes {
         (l.late, l.early) = (true, 0);
         let (mut at, r) = l.timers.swap_remove(i);
         t.wake_at = u64::MAX;
+        // a sensor speaks
+        if r & super::motion::TIMER != 0 { return super::motion::fire(vm, r); }
         if main { at = vm.ext.fw.pulse.begin(at, now); } else { (l.beat, l.spent) = (at, t.ns + now.saturating_sub(vm.since)); }
         if r == 0 { super::view::rt_frame(vm); return Ok(0); }
         vm.ext.fw.frames += 1;

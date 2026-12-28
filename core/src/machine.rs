@@ -460,7 +460,7 @@ impl Machine {
     /// What the computer lends (fw/senses.rs): sound of its microphone, 48 kHz and one channel; a picture of its camera; and what there is to say about these and others
     pub fn heard(&mut self, pcm: &[i16]) { crate::fw::senses::hear(&mut self.vm, pcm) }
     pub fn saw(&mut self, w: usize, h: usize, d: &[u8]) { crate::fw::senses::see(&mut self.vm, w, h, d) }
-    pub fn sensed(&mut self, line: &str) { crate::fw::senses::say(&mut self.vm, line); self.tell("Ltinydroid/Senses;", "said(Ljava/lang/String;)V", line) }
+    pub fn sensed(&mut self, line: &str) { if crate::fw::motion::told(&mut self.vm, line) { return; } crate::fw::senses::say(&mut self.vm, line); self.tell("Ltinydroid/Senses;", "said(Ljava/lang/String;)V", line) }
     /// Width and height of the screen as the device is held now
     pub fn size(&self) -> (i32, i32) { let s = &self.vm.ext.fw.screen; (s.w, s.h) }
     /// Hold the device another way: 0 to 3 quarters of a turn; "" for the other one of upright and lying. It counts for apps that do not ask for

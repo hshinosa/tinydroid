@@ -68,6 +68,8 @@ public class Atur extends Activity {
         l.addView(t);
         section(l, tr("Device"));
         row(l, tr("Language and time"), tr("Language, region, time zone and clock. Until you choose something, they are the same as on this computer."), false, null, () -> startActivity(new android.content.Intent().setClassName("android", "tinydroid.Tempat")));
+        TextView[] at = { null };
+        at[0] = row(l, tr("Location"), where(), false, null, () -> locate(at[0]));
         section(l, tr("Status bar"));
         row(l, tr("Show FPS"), tr("How many frames were really shown in the last second."), false, Setelan::meter, () -> Setelan.meter(!Setelan.meter()));
         // a device in a browser has no disk
@@ -85,14 +87,15 @@ public class Atur extends Activity {
     private void section(LinearLayout l, String s) { TextView t = text(s, 14, Browse.BLUE, "sans-serif-medium"); t.setPadding(dp(20), dp(16), dp(20), dp(4)); l.addView(t); }
     private interface Is { boolean on(); }
     /** A line to tap: a circle for one of several, a square for on and off. */
-    private void row(LinearLayout l, String name, String about, boolean one, Is is, Runnable set) {
+    private TextView row(LinearLayout l, String name, String about, boolean one, Is is, Runnable set) {
         LinearLayout r = new LinearLayout(this);
         r.setGravity(Gravity.CENTER_VERTICAL); r.setPadding(dp(20), dp(10), dp(20), dp(10));
         r.setBackground(new RippleDrawable(ColorStateList.valueOf(0x1f1f57c3), null, new ColorDrawable(-1)));
         LinearLayout c = new LinearLayout(this);
         c.setOrientation(LinearLayout.VERTICAL);
         c.addView(text(name, 16, Browse.INK, "sans-serif"));
-        c.addView(text(about, 13, 0xff5b6b8a, "sans-serif"));
+        TextView a = text(about, 13, 0xff5b6b8a, "sans-serif");
+        c.addView(a);
         r.addView(c, new LinearLayout.LayoutParams(0, -2, 1));
         View m = new View(this) {
             final Paint p = new Paint(1);
@@ -112,6 +115,24 @@ public class Atur extends Activity {
         r.setContentDescription(name);
         r.setOnClickListener(v -> { set.run(); for (Runnable q : marks) q.run(); });
         l.addView(r);
+        return a;
+    }
+    private static String where() { String s = Setelan.where(); return !s.isEmpty() ? tr("Always {0}. Apps are told that it was entered by hand.", s) : Setelan.lent() ? tr("The same as this computer.") : tr("None. Enter one here if an app needs it."); }
+    private void locate(TextView about) {
+        EditText e = new EditText(this);
+        e.setSingleLine(); e.setHint("-6.2, 106.8"); e.setText(Setelan.where());
+        FrameLayout f = new FrameLayout(this);
+        f.setPadding(dp(20), 0, dp(20), 0); f.addView(e);
+        android.app.AlertDialog d = new android.app.AlertDialog.Builder(this).setTitle(tr("Location")).setView(f)
+            .setMessage(Setelan.lent() ? tr("Latitude and longitude. If this is empty, apps get the location of this computer. Applies from the next app you open.") : tr("Latitude and longitude. If this is empty, apps get no location. Applies from the next app you open."))
+            .setPositiveButton(tr("OK"), null).setNegativeButton(tr("Cancel"), null).create();
+        d.show(); e.requestFocus();
+        // whoever has mistyped something stays here
+        d.getButton(-1).setOnClickListener(v -> {
+            String s = e.getText().toString().trim(); double[] p = Setelan.point(s);
+            if (p == null && !s.isEmpty()) { e.setError(tr("Latitude, then longitude, such as {0}", "-6.2, 106.8")); return; }
+            Setelan.where(p == null ? "" : p[0] + ", " + p[1]); about.setText(where()); d.dismiss();
+        });
     }
 
     /** Something that moves all the time at the same speed: whoever looks at it sees the difference. */

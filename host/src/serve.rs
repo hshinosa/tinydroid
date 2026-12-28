@@ -130,7 +130,7 @@ impl Serve {
     }
     pub fn tell(&mut self, s: &str) { if let Some(c) = &mut self.c { if c.up { c.send(1, s.as_bytes()); } } }
     /// A line for its camera, its microphone and so on (core/src/fw/senses.rs)
-    pub fn sense(&mut self, s: &str) { let known = |l: &String| l.split(' ').next() == s.split(' ').next(); self.asked.retain(|l| !known(l)); if !s.ends_with(" off") { self.asked.push(s.into()); } self.tell(&format!("sense {s}")); }
+    pub fn sense(&mut self, s: &str) { let known = |l: &String| l.split(' ').next() == s.split(' ').next(); self.asked.retain(|l| !known(l)); if !s.ends_with(" off") && /* that is over soon */ !s.starts_with("buzz ") { self.asked.push(s.into()); } self.tell(&format!("sense {s}")); }
     /// Does somebody want to hear it? Browsers make no sound before the first click.
     pub fn listening(&self) -> bool { self.c.as_ref().map_or(false, |c| c.up && c.sound) }
     /// 48 kHz stereo. Pictures start with their width, sound starts with 0.

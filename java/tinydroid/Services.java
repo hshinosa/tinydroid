@@ -21,7 +21,7 @@ public final class Services {
         "connectivity", "android.net.IConnectivityManager", "content", "android.content.IContentService", "content_capture", "", "country_detector", "android.location.ICountryDetector",
         "device_policy", "android.app.admin.IDevicePolicyManager", "deviceidle", "android.os.IDeviceIdleController", "dropbox", "com.android.internal.os.IDropBoxManagerService", "graphicsstats", "",
         "input_method", "com.android.internal.view.IInputMethodManager", "iphonesubinfo", "com.android.internal.telephony.IPhoneSubInfo",
-        "jobscheduler", "android.app.job.IJobScheduler", "location", "android.location.ILocationManager",
+        "jobscheduler", "android.app.job.IJobScheduler",
         "media.camera", "", "media.audio_policy", "",
         "mount", "android.os.storage.IStorageManager", "netpolicy", "android.net.INetworkPolicyManager",
         "nfc", "", "permissionmgr", "android.permission.IPermissionManager", "phone", "com.android.internal.telephony.ITelephony",
@@ -91,6 +91,7 @@ public final class Services {
             case "usagestats": return Sys.implement(Small.Usage.class);
             case "autofill": return Sys.implement(Small.Fill.class);
             case "restrictions": return Sys.implement(Small.Rules.class);
+            case "location": return Sys.implement(Place.class);
             case "vibrator": return Sys.implement(Small.Shake.class);
             case "launcherapps": return Sys.implement(Pm.Starters.class);
             case "print": return Sys.implement(Paper.Manager.class);

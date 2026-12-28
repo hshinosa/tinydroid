@@ -5,6 +5,10 @@
 //!   eye <number> <width> <height> <pictures a second> <turn>   a camera is to look: 0 the one at the back, 1 the one in front. Whoever turns such a picture clockwise by `turn` degrees sees it
 //!                                                      upright. "eye off": no longer. The answer: "eye ok <number>", "eye no <why>"
 //!   ear on, ear off                                    the microphone: "ear ok", "ear no <why>"
+//!   motion on, motion off                              how the device is held and moved: motion.rs
+//!   place on <1: as exactly as it can, 0: not>, place off   where the device is: "place at <latitude> <longitude> <accuracy> <altitude> <speed> <bearing> <when>" again and again (metres, degrees and ms since 1970,
+//!                                                      - for what is not known), "place no <why>"
+//!   buzz <from> <ms> <ms> .., buzz off                 it is to vibrate for so long, then to be still for so long, and so on; then again from the one with this number on, -1: no
 //! and others for others.
 use crate::video::{Frame, Shot};
 use crate::vm::*;
@@ -22,6 +26,7 @@ pub struct Senses {
     ear: VecDeque<i16>, gone: u64, /* who listens */ ears: u32,
     /// the last line about each thing
     said: Vec<(String, String)>,
+    pub motion: super::motion::Motion,
 }
 /// Is there somebody who has a camera and so on to lend?
 pub fn there(vm: &mut Vm) -> bool { vm.host.sense("") }

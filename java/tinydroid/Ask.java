@@ -12,7 +12,7 @@ import static tinydroid.Sys.tr;
 
 /**
  * Asks whether an app may see the contacts, the calendar, the messages or the calls of this device, whether it is to be the one for messages, and which account it means. Camera,
- * microphone and place are asked for only where the computer has them to lend (Senses), and refused without a question otherwise, as the phone always is.
+ * microphone and place are asked for only where the computer has them to lend (Senses; Place knows more places than that), and refused without a question otherwise, as the phone always is.
  */
 public final class Ask extends Activity {
     static final class Group {
@@ -51,9 +51,10 @@ public final class Ask extends Activity {
     }, LENT = {
         new Group("CAMERA", "CAMERA"),
         new Group("MICROPHONE", "RECORD_AUDIO"),
+    }, PLACE = {
         new Group("LOCATION", "ACCESS_FINE_LOCATION", "ACCESS_COARSE_LOCATION", "ACCESS_BACKGROUND_LOCATION"),
     };
-    static final Group[] GROUPS = Senses.there() ? java.util.stream.Stream.of(ALWAYS, LENT).flatMap(Arrays::stream).toArray(Group[]::new) : ALWAYS;
+    static final Group[] GROUPS = java.util.stream.Stream.of(ALWAYS, Senses.there() ? LENT : new Group[0], Place.able() ? PLACE : new Group[0]).flatMap(Arrays::stream).toArray(Group[]::new);
     /** Comes with a role only */
     static final Group PHONE = new Group("PHONE", "READ_PHONE_STATE", "READ_PHONE_NUMBERS", "CALL_PHONE", "ANSWER_PHONE_CALLS");
     static final String PERMS = "android.content.pm.action.REQUEST_PERMISSIONS", NAMES = "android.content.pm.extra.REQUEST_PERMISSIONS_NAMES", RESULTS = "android.content.pm.extra.REQUEST_PERMISSIONS_RESULTS";
