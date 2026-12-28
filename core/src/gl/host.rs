@@ -189,7 +189,7 @@ impl Card {
     /// Vertices start anew at this index (only in the big OpenGL).
     fn restart_at(&mut self, n: u32) { static AT: std::sync::OnceLock<usize> = std::sync::OnceLock::new(); let f = *AT.get_or_init(|| self.drv.address(c"glPrimitiveRestartIndex")); if f != 0 { unsafe { std::mem::transmute::<usize, unsafe extern "system" fn(u32)>(f)(n) } } }
     /// Is it a program that draws with the processor and only looks like a card?
-    fn soft(&self) -> bool { ["llvmpipe", "softpipe", "swrast", "SwiftShader", "GDI Generic", "Basic Render"].iter().any(|n| self.name.contains(n)) }
+    fn soft(&self) -> bool { ["llvmpipe", "softpipe", "swrast", "SwiftShader", "GDI Generic", "Basic Render", "Apple Software Renderer"].iter().any(|n| self.name.contains(n)) }
     /// How the pixels of the application lie while we fetch or store some of our own
     fn plain(&self, pack: bool, s: &Store, buf: u32, back: bool) {
         let (d, t) = (Store::default(), if pack { 0x88eb } else { 0x88ec });
