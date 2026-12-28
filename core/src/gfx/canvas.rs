@@ -718,7 +718,7 @@ impl Ren {
         for g in &r.gs {
             let (f, bold, slant) = &r.fonts[g.f()];
             let gx = x + g.x;
-            if f.is_color() { if let Some(c) = f.color(g.g) { self.emoji(f, g.g, c, gx, y, r.size, pt); continue; } if self.painted(f, g.g, gx, y, r.size, pt) { continue; } }
+            if f.is_color() { if self.emoji(f, g.g, gx, y, r.size, pt) { continue; } if self.painted(f, g.g, gx, y, r.size, pt) { continue; } }
             let skew = r.skew + if *slant { -0.25 } else { 0. };
             let gm = Matrix([r.size * r.sx, -skew.abs() * r.size * if skew > 0. { -1. } else { 1. }, 0., 0., r.size, 0., 0., 0., 1.]);
             let gy = y + g.y() * r.size;
@@ -746,15 +746,39 @@ impl Ren {
             if pt.flags & F_STRIKE != 0 { self.rect(&Rect::new(x, y - 0.28 * r.size, x + r.width, y - 0.23 * r.size), &q); }
         }
     }
-    fn emoji(&mut self, f: &Rc<Font>, g: u16, c: (&'static [u8], f32, f32, f32), x: f32, y: f32, size: f32, pt: &Paint) {
-        thread_local! { static E: RefCell<Vec<((u32, u16), Rc<Bmp>)>> = const { RefCell::new(vec![]) }; }
-        let b = E.with(|e| { let mut e = e.borrow_mut(); if let Some(i) = e.iter().position(|k| k.0 == (f.id, g)) { return Some(e[i].1.clone()); } let b = Rc::new(super::image::png(c.0, 1, false)?); if e.len() > 24 { e.remove(0); } e.push(((f.id, g), b.clone())); Some(b) });
-        if let Some(b) = b {
-            let k = size / c.3 * 0.98;
+    /// A glyph that is a picture in its font. False: it is none
+    fn emoji(&mut self, f: &Rc<Font>, g: u16, x: f32, y: f32, size: f32, pt: &Paint) -> bool {
+        type Kept = Vec<((u32, u16, u16), Option<Rc<Bmp>>)>;
+        thread_local! { static E: RefCell<Kept> = const { RefCell::new(vec![]) }; }
+        let px = size * self.matrix().mean_scale();
+        let mut skip = 0;
+        while let Some(c) = f.color(g, px, skip) {
+            skip += 1;
+            let key = (f.id, g, c.ppem as u16);
+            let b = E.with(|e| {
+                let mut e = e.borrow_mut();
+                if let Some(i) = e.iter().position(|k| k.0 == key) { return e[i].1.clone(); }
+                let b = super::image::png(c.d, 1, false).filter(|b| b.px.borrow().iter().skip(3).step_by(4).any(|a| *a != 0)).map(Rc::new);
+                if let Some(b) = b.as_ref().filter(|_| c.flip) { for r in b.px.borrow_mut().chunks_exact_mut(b.stride()) { let mut p: Vec<[u8; 4]> = r.chunks_exact(4).map(|p| p.try_into().unwrap()).collect(); p.reverse(); r.copy_from_slice(p.as_flattened()); } }
+                let large = |b: &Option<Rc<Bmp>>| b.as_ref().map_or(0, |b| b.stride() * b.h as usize);
+                // as much as 25 pictures of Noto are
+                let mut all: usize = e.iter().map(|k| large(&k.1)).sum::<usize>() + large(&b);
+                while !e.is_empty() && (all > 25 * 136 * 128 * 4 || e.len() > 255) { all -= large(&e.remove(0).1); }
+                e.push((key, b.clone()));
+                b
+            });
+            // (a file that cannot be read, or that has nothing in it because it is cut off, may be there in another size)
+            let Some(b) = b else { continue };
+            let k = size / c.ppem * c.zoom;
             let p = Rc::new(Paint { color: pt.color & 0xff00_0000 | 0xff_ffff, flags: F_FILTER, ..Default::default() });
-            let (l, t) = (x + c.1 * k, y - c.2 * k);
+            let (mut l, mut t) = (x + c.x * k, y - c.y * k);
+            // (one that has the right size already stays as sharp as it is on whole pixels)
+            let m = self.matrix();
+            if f.is_apple() && m.axis() { let (dx, dy) = m.map(l, t); l += (dx.round() - dx) / m.0[0]; t += (dy.round() - dy) / m.0[4]; }
             self.image(&b, &Rect::new(0., 0., b.w as f32, b.h as f32), &Rect::new(l, t, l + b.w as f32 * k, t + b.h as f32 * k), Some(&p));
+            return true;
         }
+        skip > 0
     }
     /// A glyph in colours that is made of outlines: a picture of it is kept for each size
     fn painted(&mut self, f: &Rc<Font>, g: u16, x: f32, y: f32, size: f32, pt: &Paint) -> bool {
