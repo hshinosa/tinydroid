@@ -76,6 +76,10 @@ public class Atur extends Activity {
         row(l, tr("Language and time"), tr("Language, region, time zone and clock. Until you choose something, they are the same as on this computer."), false, null, () -> startActivity(new android.content.Intent().setClassName("android", "tinydroid.Tempat")));
         TextView[] at = { null };
         at[0] = row(l, tr("Location"), where(), false, null, () -> locate(at[0]));
+        if (Setelan.desk()) {
+            section(l, tr("Notifications"));
+            news = row(l, tr("Notifications on the desktop"), news(), false, Setelan::desktop, () -> Setelan.desktop(!Setelan.desktop()));
+        }
         section(l, tr("Status bar"));
         row(l, tr("Show FPS"), tr("How many frames were really shown in the last second."), false, Setelan::meter, () -> Setelan.meter(!Setelan.meter()));
         // a device in a browser has no disk
@@ -124,6 +128,18 @@ public class Atur extends Activity {
         return a;
     }
     private static String where() { String s = Setelan.where(); return !s.isEmpty() ? tr("Always {0}. Apps are told that it was entered by hand.", s) : Setelan.lent() ? tr("The same as this computer.") : tr("None. Enter one here if an app needs it."); }
+    // what macOS says to it may change while this page is open, and it answers later
+    private TextView news;
+    @Override protected void onResume() { super.onResume(); if (news != null) Setelan.deskState(() -> news.setText(news())); }
+    @Override protected void onPause() { super.onPause(); Setelan.deskState(null); }
+    private static String news() {
+        switch (Setelan.deskState()) {
+            case "no": return tr("macOS does not let Tinydroid show the notifications of apps. That can be changed in System Settings, Notifications.");
+            case "sign": return tr("macOS refuses the notifications of apps, because Tinydroid.app is not signed as a whole. This command in Terminal does that: codesign --force -s - Tinydroid.app. Until then the icon in the Dock counts them.");
+            case "never": return tr("macOS refuses the notifications of apps and does not say why. The icon in the Dock counts them instead.");
+            default: return tr("Notifications of apps also appear among those of this computer. A click on one opens its app here.");
+        }
+    }
     private void locate(TextView about) {
         EditText e = new EditText(this);
         e.setSingleLine(); e.setHint("-6.2, 106.8"); e.setText(Setelan.where());

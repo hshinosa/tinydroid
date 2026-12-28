@@ -25,6 +25,7 @@ fn reg() -> &'static Reg {
         super::ndk::functions(&mut r);
         super::parts::functions(&mut r);
         super::mediandk::functions(&mut r);
+        super::camera::functions(&mut r);
         super::pict::functions(&mut r);
         super::activity::functions(&mut r);
         super::sensor::functions(&mut r);

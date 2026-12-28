@@ -61,6 +61,17 @@ public final class Setelan {
     /** May microG, if somebody has installed it, stand in for Google's Play services? (Micro) */
     public static boolean microg() { return get("microg", "0").equals("1"); }
     public static void microg(boolean on) { put("microg", on ? "1" : null); }
+    /** Do notifications of apps appear on the desktop of the computer, too? (Notes) */
+    public static boolean desktop() { return !get("desktop", "1").equals("0"); }
+    public static void desktop(boolean on) { put("desktop", on ? null : "0"); Notes.desktop(); }
+    /** What the desktop says to that (Notes.state). `then` is called when it has said something. */
+    public static String deskState() { return Notes.state; }
+    public static void deskState(Runnable then) { Notes.said = then; if (then != null && desk()) Senses.ask("note state"); }
+    /** Is there such a desktop? */
+    public static boolean desk() { return Notes.desk(); }
+    /** May this app have notifications at all? */
+    public static boolean says(String pkg) { return Notes.may(pkg); }
+    public static void says(String pkg, boolean on) { Notes.may(pkg, on); }
     /** From the host: the other one of on and off */
     static void meter(String s) { meter(!meter()); }
 
@@ -69,6 +80,9 @@ public final class Setelan {
     /** May this app go on in the background? (PowerManager.isIgnoringBatteryOptimizations) */
     static boolean stays(String pkg) { return get("background." + pkg, "0").equals("1"); }
     static void stays(boolean on) { put(own("background"), on ? "1" : null); }
+    /** May it do anything at all while it is not open? Yes, as long as nobody says no. */
+    public static boolean works(String pkg) { return !get("background." + pkg, "").equals("0"); }
+    public static void works(String pkg, boolean on) { if (on != works(pkg)) put("background." + pkg, on ? null : "0"); if (!on) Later.end(pkg); else { Later.get().wake(0); Jobs.wake(); } }
     static void held(int r) { put(own("rotate"), r == 0 ? null : "" + r); }
     /** From the window. The first time it says how one gets out again. */
     static void full(String v) {

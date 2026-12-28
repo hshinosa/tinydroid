@@ -33,6 +33,8 @@ public final class Boot {
                 android.util.Log.e("AndroidRuntime", "FATAL EXCEPTION: " + t.getName() + "\n" + all);
             } catch (Throwable x) { }
             try { Am.fell(e.getClass().getName()); } catch (Throwable x) { }
+            // (it was the app itself, and nobody beside it)
+            try { Later.leave(); } catch (Throwable x) { }
             if (Atm.get().returning) try {
                 android.util.Log.w("tinydroid", "it fell while it was brought back, so it opens anew");
                 Atm.get().crashed = true; // nothing is kept of this
@@ -64,6 +66,8 @@ public final class Boot {
         thread = k.newInstance();
         java.lang.reflect.Method m = ActivityThread.class.getDeclaredMethod("attach", boolean.class, long.class);
         m.setAccessible(true);
+        // (the app may be opened because of one of them)
+        Notes.begin();
         m.invoke(thread, false, 0L);
         // what ActivityThread.main would do now: others post to the main thread through this
         java.lang.reflect.Method g = ActivityThread.class.getDeclaredMethod("getHandler");
@@ -72,6 +76,7 @@ public final class Boot {
         f.setAccessible(true);
         f.set(null, g.invoke(thread));
         Sync.begin();
+        Later.begin();
         // the main thread is that of the guests, too: if one of them falls, the app goes on
         for (;;) try { Looper.loop(); break; } catch (Throwable e) { if (!Guest.fell(e)) throw e; }
     }

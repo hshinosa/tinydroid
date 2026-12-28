@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="id.tinydroid.bangun" android:versionCode="1" android:versionName="1.0">
+    <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="30" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <application android:name=".Bangun" android:label="Bangun">
+        <activity android:name=".Bangun$Layar" android:exported="true"><intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter></activity>
+        <activity android:name=".Bangun$Dering" android:exported="false" />
+        <receiver android:name=".Bangun$Telinga" android:exported="false" />
+        <service android:name=".Bangun$Kerja" android:exported="true" android:permission="android.permission.BIND_JOB_SERVICE" />
+        <service android:name=".Bangun$Bunyi" android:exported="false" />
+        <service android:name=".Bangun$Diam" android:exported="false" />
+    </application>
+</manifest>

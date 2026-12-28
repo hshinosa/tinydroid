@@ -125,6 +125,7 @@ pub fn register(n: &mut Nats) {
     script::register(n);
     effects::register(n);
     crate::a64::mediandk::register(n);
+    crate::a64::camera::register(n);
     gl::register(n); glmath::register(n); crate::a64::activity::register(n);
     media::register(n);
     device::register(n);

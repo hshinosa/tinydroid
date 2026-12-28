@@ -634,8 +634,26 @@ Izinkan {0} memasang aplikasi lain?
 Let {0} always run in the background?
 Izinkan {0} selalu berjalan di latar belakang?
 
-Always run in the background
-Selalu berjalan di latar belakang
+Work in the background
+Bekerja di latar belakang
+
+Let it work in the background
+Izinkan bekerja di latar belakang
+
+Don't let it work in the background
+Jangan bekerja di latar belakang
+
+{0} does nothing while it is not open
+{0} tidak melakukan apa-apa selama tidak dibuka
+
+Alarms and syncs of {0} go on while it is not open, as long as Tinydroid is
+Alarm dan sinkronisasi {0} tetap berjalan saat tidak dibuka, selama Tinydroid terbuka
+
+An alarm is set for {0}. Quit anyway?
+Ada alarm untuk {0}. Tetap keluar?
+
+Alarms only go off while Tinydroid is open and the Mac is awake.
+Alarm hanya berbunyi selama Tinydroid terbuka dan Mac tidak tidur.
 
 Set {0} as your default SMS app?
 Tetapkan {0} sebagai aplikasi SMS default Anda?
@@ -1267,6 +1285,33 @@ Bluetooth mati, atau komputer ini tidak punya.
 
 macOS does not let Tinydroid use Bluetooth. That can be changed in System Settings, Privacy and Security, Bluetooth.
 macOS tidak mengizinkan Tinydroid memakai Bluetooth. Itu bisa diubah di Pengaturan Sistem, Privasi dan Keamanan, Bluetooth.
+
+New notification
+Notifikasi baru
+
+Notifications
+Notifikasi
+
+Notifications on the desktop
+Notifikasi di desktop
+
+Notifications of apps also appear among those of this computer. A click on one opens its app here.
+Notifikasi aplikasi juga muncul di antara notifikasi komputer ini. Klik salah satunya untuk membuka aplikasinya di sini.
+
+Turn off notifications
+Matikan notifikasi
+
+Turn on notifications
+Nyalakan notifikasi
+
+macOS does not let Tinydroid show the notifications of apps. That can be changed in System Settings, Notifications.
+macOS tidak mengizinkan Tinydroid menampilkan notifikasi aplikasi. Ini bisa diubah di Pengaturan Sistem, Notifikasi.
+
+macOS refuses the notifications of apps, because Tinydroid.app is not signed as a whole. This command in Terminal does that: codesign --force -s - Tinydroid.app. Until then the icon in the Dock counts them.
+macOS menolak notifikasi aplikasi karena Tinydroid.app belum ditandatangani secara utuh. Perintah ini di Terminal melakukannya: codesign --force -s - Tinydroid.app. Sampai saat itu ikon di Dock menghitungnya.
+
+macOS refuses the notifications of apps and does not say why. The icon in the Dock counts them instead.
+macOS menolak notifikasi aplikasi tanpa menyebutkan alasannya. Sebagai gantinya, ikon di Dock menghitungnya.
 
 macOS does not let Tinydroid know the location. That can be changed in System Settings, Privacy and Security, Location Services.
 macOS tidak mengizinkan Tinydroid mengetahui lokasi. Itu bisa diubah di Pengaturan Sistem, Privasi dan Keamanan, Layanan Lokasi.

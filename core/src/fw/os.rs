@@ -364,13 +364,18 @@ pub fn register(n: &mut Nats) {
     n.n("screen", |vm, _| match super::view::grab(vm) { Some(p) => { let v: Vec<i32> = p.iter().map(|c| (c & 0xff00_ff00 | (c & 0xff) << 16 | c >> 16 & 0xff) as i32).collect(); Ok(vm.arr_ints(&v) as u64) } None => Ok(0) });
     n.n("caller", |vm, a| { let t = vm.t().id; let l = &mut vm.ext.fw.callers; l.retain(|x| x.0 != t); if a.i(0) != 0 { l.push((t, a.i(0))); } Ok(0) });
     n.n("memory", |vm, _| { let (r, p) = vm.host.rss_kb(); let p = match vm.host.shown() { (0, _) => p, own => own.0 }; Ok(vm.arr_longs(&[r as i64, p as i64, (vm.heap.used_bytes() >> 10) as i64, vm.nloaded as i64]) as u64) });
-    // a parcel that goes to a file: its live objects are taken out, each leaves its place in the list there
+    // a parcel that goes to a file: its live objects are taken out, each leaves its place in the list there. With `pictures` bitmaps are among them, as files (byte[])
     n.n("seal", |vm, a| {
         let p = pc(vm.get_field(a.r(0), "mNativePtr") as i64);
-        if !p.fds.is_empty() || !p.anys.is_empty() { return Ok(0); }
+        let pics: Option<Vec<Vec<u8>>> = if a.z(1) { p.anys.iter().map(super::pict::packed).collect() } else { p.anys.is_empty().then(Vec::new) };
+        let Some(pics) = pics.filter(|_| p.fds.is_empty()) else { return Ok(0) };
+        p.anys.clear();
         let objs = std::mem::take(&mut p.objs);
         let mut v = vec![];
         renumber(&mut p.d, BINDER, &mut |g| objs.contains(&g).then(|| { v.push(vm.globals[g as usize]); v.len() as u32 }));
+        let live = v.len() as u32;
+        if !pics.is_empty() { renumber(&mut p.d, ANY, &mut |i| ((i as usize) < pics.len()).then_some(live + i + 1)); }
+        for b in pics { v.push(vm.arr_bytes(&b)); }
         let c = vm.boot("Ljava/lang/Object;");
         let c = vm.array_of(c);
         let r = vm.arr_refs(c, &v);
@@ -383,6 +388,16 @@ pub fn register(n: &mut Nats) {
         let mut objs = vec![];
         renumber(&mut p.d, BINDER, &mut |k| (k != 0 && k <= n).then(|| match vm.heap.r32(a.r(1), 4 + k * 4) { 0 => 0, r => { let g = vm.global(r); objs.push(g); g } }));
         p.objs.append(&mut objs);
+        // (one that cannot be read leaves its place empty, and whoever comes to it hears that)
+        let was = p.anys.len() as u32;
+        let mut pics = vec![];
+        renumber(&mut p.d, ANY, &mut |k| if k == 0 || k > n { None } else {
+            let r = vm.heap.r32(a.r(1), 4 + k * 4);
+            if r == 0 || vm.heap.class_of(r) != vm.k.b_arr { return None; }
+            let b = vm.heap.bytes(r).to_vec();
+            pics.push(super::pict::unpacked(&b)?); Some(was + pics.len() as u32 - 1)
+        });
+        p.anys.append(&mut pics);
         Ok(0)
     });
     n.n("display", |vm, _| { let s = &vm.ext.fw.screen; let mut v = [s.w, s.h, s.dpi, 0, s.turn]; v[3] = super::pulse::speed(vm) as i32; Ok(vm.arr_ints(&v) as u64) });
@@ -526,8 +541,8 @@ pub fn register(n: &mut Nats) {
     n.n("write_non_chained", |_, _| Ok(0));
     n.class("Landroid/os/SystemClock;");
     n.n("uptimeMillis", |vm, _| Ok(vm.host.now() / 1_000_000));
-    n.n("elapsedRealtime", |vm, _| Ok(vm.host.now() / 1_000_000));
-    n.n("elapsedRealtimeNanos", |vm, _| Ok(vm.host.now()));
+    n.n("elapsedRealtime", |vm, _| Ok((vm.host.now() + guests::slept()) / 1_000_000));
+    n.n("elapsedRealtimeNanos", |vm, _| Ok(vm.host.now() + guests::slept()));
     fn busy(vm: &Vm) -> u64 { vm.t().ns + vm.host.now().saturating_sub(vm.since) }
     n.n("currentThreadTimeMillis", |vm, _| Ok(busy(vm) / 1_000_000));
     n.n("currentThreadTimeMicro", |vm, _| Ok(busy(vm) / 1000));

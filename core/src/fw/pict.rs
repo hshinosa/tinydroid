@@ -139,6 +139,24 @@ fn movie(vm: &mut Vm, d: Vec<u8>) -> NRes {
 /// A bitmap that a parcel carries: the pixels themselves, for they do not leave this process
 #[derive(Clone)]
 struct Sent { b: Rc<Bmp>, density: i32 }
+/// The same for a file: density, whether it is solid, whether somebody may draw on it, and a PNG, or a JPEG for a big one that is solid. None: it is no bitmap, or an empty one
+pub fn packed(x: &Rc<dyn std::any::Any>) -> Option<Vec<u8>> {
+    let s = x.downcast_ref::<Sent>()?;
+    if s.b.w <= 0 || s.b.h <= 0 { return None; }
+    let (b, solid, free) = (convert(&s.b, Fmt::Rgba), s.b.opaque.get(), !s.b.immutable.get());
+    let (w, h) = (b.w as usize, b.h as usize);
+    let d = b.px.borrow();
+    let get = |x: usize, y: usize| b.get(&d, x as i32, y as i32);
+    let mut v = s.density.to_le_bytes().to_vec();
+    v.extend([solid as u8, free as u8]);
+    v.extend(if solid && w * h > 256 * 256 && w.max(h) < 65536 { crate::gfx::jpeg::encode(w, h, 92, &get) } else { crate::gfx::image::encode_png(w, h, solid, &get) });
+    Some(v)
+}
+pub fn unpacked(v: &[u8]) -> Option<Rc<dyn std::any::Any>> {
+    let b = crate::gfx::image::decode(v.get(6..)?, 1)?;
+    b.opaque.set(v[4] != 0); b.immutable.set(v[5] == 0);
+    Some(Rc::new(Sent { b: Rc::new(b), density: i32::from_le_bytes(v[..4].try_into().unwrap()) }))
+}
 
 pub fn register(n: &mut Nats) {
     n.class("Landroid/graphics/Bitmap;");
@@ -170,7 +188,7 @@ pub fn register(n: &mut Nats) {
         let p = vm.get_field(a.r(0), "mNativePtr") as i64;
         let Some(s) = parcel_get::<Sent>(p) else { return err("Ljava/lang/RuntimeException;", "Could not read bitmap from parcel blob.") };
         let free = !s.b.immutable.get();
-        let b = if free { let c = convert(&s.b, s.b.fmt); number(vm, &c); Rc::new(c) } else { s.b };
+        let b = if free { let c = convert(&s.b, s.b.fmt); number(vm, &c); Rc::new(c) } else { /* (it comes from a file) */ if s.b.gen.get() == 0 { number(vm, &s.b); } s.b };
         wrap_bitmap(vm, b, s.density, None, free)
     });
     n.n("nativeCopyAshmem", |vm, a| { let s = bmp(a.j(0)); let b = convert(s, s.fmt); number(vm, &b); new_bitmap(vm, b, -1, None, false) });
@@ -331,4 +349,26 @@ pub fn post_process(vm: &mut Vm, decoder: Ref, cvh: u64, st: &[u32], then: fn(&m
     let mut s = vec![decoder, o, f as u32, (f >> 32) as u32];
     s.extend(st);
     Err(Trap::call(m, &[o, cvh as u32, (cvh >> 32) as u32]).then(call, &s, 0b11))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    /// A picture goes into a file and comes back with the same pixels, half transparent ones too; a big solid one nearly
+    #[test]
+    fn a_picture_in_a_file() {
+        let pass = |w: i32, h: i32, solid: bool, px: Vec<u8>| {
+            let b = Bmp::with(w, h, Fmt::Rgba, px); b.opaque.set(solid); b.immutable.set(solid);
+            let x: Rc<dyn std::any::Any> = Rc::new(Sent { b: Rc::new(b), density: 240 });
+            let v = packed(&x).unwrap(); let y = unpacked(&v).unwrap(); let y = y.downcast_ref::<Sent>().unwrap();
+            assert_eq!((y.b.w, y.b.h, y.density, y.b.opaque.get(), y.b.immutable.get()), (w, h, 240, solid, solid));
+            let r = convert(&y.b, Fmt::Rgba).px.borrow().to_vec(); (v, r)
+        };
+        let small: Vec<u8> = [[255, 0, 0, 255], [0, 128, 0, 128], [0, 0, 0, 0], [10, 20, 30, 255]].concat();
+        assert_eq!(pass(2, 2, false, small.clone()).1, small);
+        let big = [200, 40, 0, 255].repeat(400 * 300); let (v, r) = pass(400, 300, true, big.clone());
+        assert!(v[6..].starts_with(&[0xff, 0xd8]) && r.iter().zip(&big).all(|(a, b)| a.abs_diff(*b) < 6));
+        assert!(unpacked(&v[..5]).is_none() && unpacked(&[0; 20]).is_none());
+        let none: Rc<dyn std::any::Any> = Rc::new(1i32); assert!(packed(&none).is_none());
+    }
 }

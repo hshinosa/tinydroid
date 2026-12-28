@@ -1,6 +1,6 @@
 //! Sounds of files: decoders for java/tinydroid/Tune.java, which MediaPlayer and MediaExtractor use, and
 //! SoundPool and ToneGenerator, which are here altogether.
-use super::audio::{Pcm, Voice};
+use super::audio::{From, Pcm, Voice};
 use super::os::{wake_looper, Cb};
 use crate::heap::Ref;
 use crate::natives::io::fd_int;
@@ -112,7 +112,7 @@ fn tune(h: i64) -> &'static mut Tune { unsafe { &mut *(h as usize as *mut Tune) 
 // ---- SoundPool ----
 struct Stream { id: i32, sample: i32, v: Voice, prio: i32, vol: (f32, f32), rate: u32, paused: bool, auto: bool }
 #[derive(Default)]
-struct Pool { most: usize, samples: Vec<(i32, Rc<Pcm>, u32)>, streams: Vec<Stream>, ids: (i32, i32), me: u32, mute: bool }
+struct Pool { most: usize, samples: Vec<(i32, Rc<Pcm>, u32)>, streams: Vec<Stream>, ids: (i32, i32), me: u32, mute: bool, from: From }
 /// Samples of one sound: a phone has a megabyte for each.
 const MOST: usize = 1 << 19;
 fn pool(vm: &Vm, a: A) -> Option<&'static mut Pool> { let h = vm.get_field(a.r(0), "mNativeContext"); if h == 0 { None } else { Some(unsafe { &mut *(h as usize as *mut Pool) }) } }
@@ -144,7 +144,7 @@ fn tone(kind: i32) -> (Vec<f32>, u32, u32, u32) {
         _ => (vec![1000.], 200, 0, 1),
     }
 }
-struct Tones { vol: f32, v: Option<Voice> }
+struct Tones { stream: i32, vol: f32, v: Option<Voice> }
 
 pub fn register(n: &mut Nats) {
     n.class("Ltinydroid/Tune;");
@@ -207,7 +207,7 @@ pub fn register(n: &mut Nats) {
 
     n.class("Landroid/media/SoundPool;");
     n.n("native_setup", |vm, a| {
-        let p = Pool { most: a.i(2).clamp(1, 32) as usize, me: vm.global(a.r(1)), ..Default::default() };
+        let p = Pool { most: a.i(2).clamp(1, 32) as usize, me: vm.global(a.r(1)), from: From::of(vm, a.r(3)), ..Default::default() };
         vm.set_field(a.r(0), "mNativeContext", crate::handle(p));
         Ok(0)
     });
@@ -260,7 +260,7 @@ pub fn register(n: &mut Nats) {
             if p.streams[i].prio > prio { return Ok(0); }
             p.streams.remove(i).v.close(vm);
         }
-        let v = Voice::of(vm, pcm, rate, loops);
+        let v = Voice::of(vm, pcm, rate, loops, p.from.clone());
         let v0 = if p.mute { (0., 0.) } else { (l, r) };
         v.volume(v0.0.clamp(0., 1.), v0.1.clamp(0., 1.));
         v.rate(vm, (rate as f32 * speed.clamp(0.125, 8.)) as u32);
@@ -283,7 +283,7 @@ pub fn register(n: &mut Nats) {
     n.class("Landroid/media/ToneGenerator;");
     fn tones(vm: &Vm, a: A) -> Option<&'static mut Tones> { let h = vm.get_field(a.r(0), "mNativeContext"); if h == 0 { None } else { Some(unsafe { &mut *(h as usize as *mut Tones) }) } }
     fn quiet(vm: &mut Vm, a: A) { if let Some(v) = tones(vm, a).and_then(|t| t.v.take()) { v.close(vm); } }
-    n.n("native_setup", |vm, a| { let h = crate::handle(Tones { vol: a.i(2).clamp(0, 100) as f32 / 100., v: None }); vm.set_field(a.r(0), "mNativeContext", h); Ok(0) });
+    n.n("native_setup", |vm, a| { let h = crate::handle(Tones { stream: a.i(1), vol: a.i(2).clamp(0, 100) as f32 / 100., v: None }); vm.set_field(a.r(0), "mNativeContext", h); Ok(0) });
     fn end(vm: &mut Vm, a: A) -> NRes { quiet(vm, a); let h = vm.get_field(a.r(0), "mNativeContext"); if h != 0 { vm.set_field(a.r(0), "mNativeContext", 0); unsafe { drop(Box::from_raw(h as usize as *mut Tones)) } } Ok(0) }
     n.n("release", end);
     n.n("native_finalize", end);
@@ -303,7 +303,8 @@ pub fn register(n: &mut Nats) {
         v.resize(v.len() + long(off), 0);
         let round = on + off;
         let n = if round == 0 { 0 } else if ms == u32::MAX { if times == 0 { -1 } else { times as i32 - 1 } } else { let k = (ms.div_ceil(round)) as i32 - 1; if times == 0 { k } else { k.min(times as i32 - 1) } };
-        let voice = Voice::of(vm, Rc::new(Pcm { ch: 1, v }), R, n);
+        let from = From::stream(vm, t.stream);
+        let voice = Voice::of(vm, Rc::new(Pcm { ch: 1, v }), R, n, from);
         voice.volume(t.vol, t.vol);
         voice.run(vm, true);
         t.v = Some(voice);

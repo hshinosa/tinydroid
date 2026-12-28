@@ -39,6 +39,29 @@ pub trait Decoder {
     fn named(&self) -> (u32, u32) { (self.info().rate, self.info().ch) }
 }
 
+/// An encoder: samples go in, 32768 is full, and packets come out.
+pub trait Packs {
+    /// `end`: what is left over comes out, too.
+    fn push(&mut self, s: &mut dyn Iterator<Item = f32>, end: bool);
+    /// How many packets wait, how long the next one is, and that one
+    fn waiting(&self) -> usize;
+    fn next(&self) -> usize;
+    fn pop(&mut self) -> Option<Vec<u8>>;
+    fn flush(&mut self);
+    /// What a decoder has to know first
+    fn setup(&self) -> Vec<u8>;
+}
+macro_rules! packs { ($t:ty) => { impl Packs for $t {
+    fn push(&mut self, s: &mut dyn Iterator<Item = f32>, end: bool) { <$t>::push(self, s, end) }
+    fn waiting(&self) -> usize { <$t>::waiting(self) }
+    fn next(&self) -> usize { <$t>::next(self).map_or(0, |p| p.len()) }
+    fn pop(&mut self) -> Option<Vec<u8>> { <$t>::pop(self) }
+    fn flush(&mut self) { <$t>::flush(self) }
+    fn setup(&self) -> Vec<u8> { <$t>::setup(self).to_vec() }
+} } }
+packs!(aac::Encoder);
+packs!(opus::encode::Encoder);
+
 /// Two channels out of more, as Android has them: the middle on both sides, what is behind or beside a little less, no bass of its own. `x`: one of the `n` at this moment
 pub fn two(n: usize, x: impl Fn(usize) -> i32) -> [i16; 2] {
     let far = |s: usize| match n { 3 => x(2), 4 => x(2 + s), 5 => x(2) + x(3 + s), 7 => x(2) + x(4) + x(5 + s), 8 => x(2) + x(4 + s) + x(6 + s), _ => x(2) + x(4 + s) };

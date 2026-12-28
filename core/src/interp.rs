@@ -30,6 +30,8 @@ pub fn run(vm: &mut Vm, t: &mut Thread, budget: i32) {
         }
         match fl & FK_MASK {
             FK_BASE => { t.dead = true; return; }
+            // a guest that was ended (fw/guests.rs)
+            FK_DEX if vm.falling && crate::fw::guests::falls(vm, t) => on_trap(vm, t, Trap::New("Ljava/lang/Error;", "its process was ended".into())),
             FK_DEX => {
                 let b0 = budget;
                 #[cfg(target_arch = "x86_64")]

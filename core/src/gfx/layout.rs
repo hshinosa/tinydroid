@@ -32,6 +32,14 @@ pub struct Tables { pub subst: usize, pub place: usize, classes: usize, attach: 
 /// The text of one font and one script while its lookups are applied
 pub struct Work<'a> { pub f: &'a Font, pub t: Tables, pub v: Vec<Glyph>, pub p: Vec<Place>, pub back: bool, i: usize, now: Look, props: u32, pos: bool, deep: u32, /* a broken font could go on for ever: so many lookups may still be tried, and so many glyphs may there be */ left: usize, most: usize, serial: u8 }
 
+/// All that are from one part of the text become one cluster.
+pub fn merge(v: &mut [Glyph], mut a: usize, mut b: usize) {
+    if b < a + 2 { return; }
+    let c = v[a..b].iter().map(|g| g.cl).min().unwrap();
+    while b < v.len() && v[b - 1].cl == v[b].cl { b += 1; }
+    while a > 0 && v[a - 1].cl == v[a].cl { a -= 1; }
+    for g in &mut v[a..b] { g.cl = c; }
+}
 fn bits(v: u16) -> usize { v.count_ones() as usize * 2 }
 impl<'a> Work<'a> {
     pub fn new(f: &'a Font, t: Tables, v: Vec<Glyph>, back: bool) -> Work<'a> { let n = v.len().max(16); Work { f, t, v, p: vec![], back, i: 0, now: Look { at: 0, mask: 0, zwnj: true, zwj: true, syllable: false }, props: 0, pos: false, deep: 0, left: n.saturating_mul(1024), most: n.saturating_mul(8).max(1 << 14), serial: 0 } }
@@ -45,15 +53,7 @@ impl<'a> Work<'a> {
         }
     }
     fn kind(&self, g: u16) -> (u8, u8) { match self.f.class(self.t.classes, g) { 1 => (BASE, 0), 2 => (LIGATURE, 0), 3 => (MARK, if self.t.attach != 0 { self.f.class(self.t.attach, g) as u8 } else { 0 }), _ => (0, 0) } }
-    /// All that are from one part of the text become one cluster.
-    pub fn merge(&mut self, mut a: usize, mut b: usize) {
-        if b < a + 2 { return; }
-        let v = &mut self.v;
-        let c = v[a..b].iter().map(|g| g.cl).min().unwrap();
-        while b < v.len() && v[b - 1].cl == v[b].cl { b += 1; }
-        while a > 0 && v[a - 1].cl == v[a].cl { a -= 1; }
-        for g in &mut v[a..b] { g.cl = c; }
-    }
+    pub fn merge(&mut self, a: usize, b: usize) { merge(&mut self.v, a, b) }
 
     // ---- which glyphs count ----
     fn counts(&self, g: &Glyph, props: u32) -> bool {

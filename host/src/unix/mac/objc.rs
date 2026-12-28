@@ -75,6 +75,14 @@ pub fn block(code: *const ()) -> Id {
     let about = Box::leak(Box::new([0, size_of::<Block>()]));
     Box::leak(Box::new(Block { isa: unsafe { _NSConcreteGlobalBlock.as_ptr() as *const _ }, flags: 1 << 28, more: 0, code, about })) as *mut _ as Id
 }
+/// One with something of ours in it, for what the system says once, on whichever thread: up to two things, a yes being one as well (`as u8`). The few bytes of the block itself stay, as nobody knows when the
+/// system has looked at it for the last time.
+pub fn once(f: impl FnOnce(Id, Id) + Send + 'static) -> Id {
+    #[repr(C)] struct Once { b: Block, f: Option<Box<dyn FnOnce(Id, Id) + Send>> }
+    unsafe extern "C" fn run(b: Id, x: Id, y: Id) { if let Some(f) = (*(b as *mut Once)).f.take() { f(x, y) } }
+    let about = Box::leak(Box::new([0, size_of::<Once>()]));
+    Box::leak(Box::new(Once { b: Block { isa: unsafe { _NSConcreteGlobalBlock.as_ptr() as *const _ }, flags: 1 << 28, more: 0, code: run as *const (), about }, f: Some(Box::new(f)) })) as *mut _ as Id
+}
 /// Call one that the system has given us, with a number (or a yes, which is one)
 pub unsafe fn answer(b: Id, n: isize) { let f: unsafe extern "C" fn(Id, isize) = transmute((*(b as *const Block)).code); f(b, n) }
 

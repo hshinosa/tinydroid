@@ -11,7 +11,9 @@ pub enum Gl { Mesa(HashMap<String, Any>, Box<dyn Fn(&str) -> Any>, Box<dyn Fn()>
 static ALONE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 pub fn sym(h: *mut c_void, n: &str) -> *mut c_void { let n = CString::new(n).unwrap(); unsafe { dlsym(h, n.as_ptr()) } }
 impl Gl {
+    /// (BASE=mine, and on a Mac, which has none: our own renderer in the place of Mesa)
     pub fn mesa(ver: i32, w: i32, h: i32) -> Gl {
+        if cfg!(target_os = "macos") || std::env::var("BASE").is_ok_and(|v| v == "mine") { return Gl::mine(ver as u8, w, h); }
         unsafe {
             std::env::set_var("EGL_PLATFORM", "surfaceless");
             std::env::set_var("GALLIVM_PERF", "no_brilinear,no_rho_approx");

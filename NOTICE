@@ -153,7 +153,7 @@ that begin with java, host, lang, apps or tools are complete.
   Android Open Source Project, the camera: the tags of its metadata with their names, types and numbers, and the order of
     a packet of them in a parcel (fw/eye.rs, after libcamera_metadata and android_hardware_camera2_CameraMetadata.cpp);
     what the service, the device and the older interface say and in which order (Eye, Lens and Shutter in java/tinydroid,
-    after libcameraservice)
+    after libcameraservice); what native code calls (a64/camera.rs and NdkCamera, after libcamera2ndk)
       Copyright (C) 2009-2020 The Android Open Source Project
     Licence: [Apache-2.0]
 
@@ -185,7 +185,7 @@ that begin with java, host, lang, apps or tools are complete.
     Licence: [Unicode]; parts from before ICU 58: [ICU]
 
   HarfBuzz: gfx/forms.rs and gfx/layout.rs (the patterns of syllables, the order of features and
-    signs, what lookups pass over)
+    signs, what lookups pass over), gfx/apple.rs (the machines of the table morx)
       Copyright (c) 2010-2019 Google, Inc.
       Copyright (c) 2019 Facebook, Inc.
       Copyright (c) 2012 Mozilla Foundation

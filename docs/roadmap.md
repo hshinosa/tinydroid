@@ -7,7 +7,7 @@ Nothing here has a date.
 ## Where help is needed most
 
 - Apps. Try the ones that you use or write, and report what does not work.
-- Real graphics cards. The path from OpenGL straight into the window has been tried with Mesa's software drivers, hardly with cards of Intel, AMD and NVIDIA (`core/src/gl/host.rs`, `host/src/win/gl.rs`).
+- Real graphics cards. The path from OpenGL straight into the window has been tried with Mesa's software drivers, hardly with cards of Intel, AMD and NVIDIA (`core/src/gl/host.rs`, `host/src/win/gl.rs`). On macOS neither the cards nor the way into the window have been tried at all (`host/src/unix/mac/gl.rs`, `glass.rs`).
 - Windows. Most tests run on Linux and under Wine.
 - The browser version. It is built with every change, and hardly anybody tries it (`web/`).
 
@@ -15,18 +15,15 @@ Nothing here has a date.
 
 | What | Where to begin |
 |---|---|
-| Notifications outside of the window of their app: on the home screen, or on the desktop of the computer | `java/tinydroid/Notes.java`, `Shade.java` |
-| Alarms and jobs run only while their app is open, because one app is alive at a time | `java/tinydroid/Misc.java`, `Jobs.java` |
+| Notifications on the desktop of Windows and Linux; Tinydroid.app has them | `java/tinydroid/Notes.java`, `host/src/unix/mac/note.rs` |
+| Work in the background: a `SyncAdapter` runs only while its app is open; ringing ends when another app is opened; `BOOT_COMPLETED` is never sent; jobs that wait for a change of a content address run only while their app is open; the computer is not woken | `java/tinydroid/Later.java`, `Sync.java` |
 | Processes of an app besides its main one ([why there are none](#more-than-one-process-for-an-app)): a service that a manifest puts into one is not started unless the app binds to it | `java/tinydroid/Am.java`, `Pm.aside` |
 | Another app beside the one that is open cannot ask for permissions, has services and receivers that an intent without a package does not find, and takes the whole process with it if its native code fails | `java/tinydroid/Guest.java`, `Atm.java`, `Pm.java` |
 | `<queries>` in a manifest is not looked at: an app for Android 11 without `QUERY_ALL_PACKAGES` does not see the others | `sees` in `java/tinydroid/Pm.java` |
 | The debugger cannot change code while it runs ("Apply Changes"), drop frames, count the objects of a class, or tell when threads wait for each other's locks; there is none for native code | `core/src/debug/jdwp.rs`, `core/src/a64/` |
 | Location for pages in a WebView (`onGeolocationPermissionsShowPrompt`) | `java/tinydroid/WebPage.java`, `java/tinydroid/Place.java` |
-| The camera for native code (`ACameraManager`) | `core/src/a64/parts.rs`, `java/tinydroid/Lens.java` |
-| Encoders for AMR and Opus: recordings are AAC | `core/src/sound/aac.rs` shows how one is built in, `java/tinydroid/Encoder.java` how it gets to the apps |
+| Encoder and decoder for AMR; recordings that ask for it are AAC. The half of Opus that is made for voices (SILK) at few bits, which the decoder knows and the encoder does not | `core/src/sound/opus/encode.rs` shows how one is built in, `java/tinydroid/Tones.java` how it gets to the apps |
 | Encoders for H.265 and VP9; H.264 is there | `core/src/h264/encode.rs` shows how one is built in, `java/tinydroid/Avc.java` how it gets to the apps |
-| `AMediaCodec_setAsyncNotifyCallback`: native code has to ask for its buffers | `java/tinydroid/Ndk.java` |
-| Recording what the device plays (`AudioPlaybackCaptureConfiguration`) | `java/tinydroid/Mirror.java`, `java/tinydroid/Mic.java` |
 | PDF files: JPEG 2000 pictures (nothing is drawn), ICC profiles (they count as the usual colours), groups that see through to what lies below them, transfer functions; changing a file (`PdfEditor`) | `core/src/pdf/` |
 | Printing on paper; now a page becomes a PDF file | `java/tinydroid/Paper.java` |
 | RenderScript that an app brings itself; the ready-made scripts work | `core/src/fw/script.rs` |
@@ -35,7 +32,7 @@ Nothing here has a date.
 | "Always" in the question which app opens something | `java/tinydroid/Atm.java` |
 | `window.opener` in a WebView, and input inside frames from other sites | `java/tinydroid/WebPage.java`, `host/src/web.rs` |
 | A window on Linux, instead of a page in the browser | `host/src/unix/` |
-| macOS without a Linux machine. The program for Intel Macs ([how](building.md#macos)) has run on one Mac, with a window of its own, and nobody has used it for longer. Missing: packed memory, which needs a way to locked pages (Mach exceptions, or a second address for the heaps), OpenGL by the graphics card, Apple's emoji (the tables `sbix` and `morx`), native programs with a fixed address below 4 GB (`ET_EXEC`, which Android 5 and later refuse for programs with a linker), a signature that Apple knows and its notarisation, the way back from the browser to an app | `host/src/unix/mac/`, `host/src/unix/code.rs`, `core/src/gfx/font.rs` |
+| macOS without a Linux machine. The program for Intel Macs ([how](building.md#macos)) has run on one Mac, with a window of its own, and nobody has used it for longer. Missing: packed memory, which needs a way to locked pages (Mach exceptions, or a second address for the heaps), emoji of Apple in packed form (`emjc`, which no font of macOS 15 has), its tables for the places of signs (`kerx`, in its Malayalam fonts), native programs with a fixed address below 4 GB (`ET_EXEC`, which Android 5 and later refuse for programs with a linker), a signature that Apple knows and its notarisation, the way back from the browser to an app | `host/src/unix/mac/`, `host/src/unix/code.rs`, `core/src/gfx/font.rs`, `core/src/gfx/apple.rs` |
 | `tools/mac.sh` with its Linux machine on a real Mac: Apple's virtualization, the shared folder, Rosetta | `tools/mac.sh` |
 | Computers with an ARM64 processor. The program has not been tried there, and it would interpret everything, although the code of apps could run as it is | `core/src/a64/` |
 | A system image that is built from the sources of AOSP ([why](building.md#licences)) | `tools/mkimage.py` |

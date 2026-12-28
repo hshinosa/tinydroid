@@ -3,10 +3,10 @@
 # Playwright and a program with the feature `trace`. O=<folder>: keep the pictures there
 B=$(realpath "$1"); I=$(realpath "$2"); cd "$(dirname "$0")/.."; T=$(mktemp -d); O=${O:-$T}; mkdir -p "$O"; export NODE_PATH=${NODE_PATH:-$(npm root -g 2> /dev/null)}
 node -e 'require("playwright")' 2> /dev/null || { echo "0 ok, 0 failed: no Playwright"; rm -rf $T; exit 0; }
-bash tests/apk.sh tests/biru $T/biru.apk && bash tests/apk.sh tests/hello $T/hello.apk || exit 1
+bash tests/apk.sh tests/biru $T/biru.apk && bash tests/apk.sh tests/hello $T/hello.apk && bash tests/apk.sh tests/kabar $T/kabar.apk || exit 1
 mkdir -p $T/d/data/system/grants; echo android.permission.ACCESS_FINE_LOCATION > $T/d/data/system/grants/id.tinydroid.biru
-timeout 110 node tests/jendela.js $B $I $T/biru.apk $T/hello.apk $T; r=$?
-[ $r = 0 ] || grep "Biru: \|Bluetooth: \|panick\|error" $T/log | cut -c1-200 | tail -40
+timeout 170 node tests/jendela.js $B $I $T/biru.apk $T/hello.apk $T/kabar.apk $T; r=$?
+[ $r = 0 ] || grep "Biru: \|Kabar: \|Open(\|tinydroid: \|Bluetooth: \|panick\|error" $T/log | cut -c1-200 | tail -40
 # whose window is gone without a word has no reason to go on
 python3 - "$B" "$I" "$T" <<'P' || r=1
 import os, subprocess, sys, time, socket

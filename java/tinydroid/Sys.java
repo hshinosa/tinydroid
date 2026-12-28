@@ -36,6 +36,12 @@ public final class Sys {
     static native void guest(String pkg, int uid, ClassLoader l);
     /** That one is no longer there: no sensor speaks to it any more. */
     static native void still(int uid);
+    /** And its threads do not go on, as soon as they would do the next thing in its own code. */
+    static native void end(int uid);
+    /** This guest has so many ms from now on for what it does in the background; then it is ended (Guest.late). 0: that is over */
+    static native void limit(int uid, int ms);
+    /** So many ms ago somebody has touched the screen or a key. */
+    static native long idle();
     /** From now on this thread deals with a message from one package to another, and until `near` it works for the latter. */
     static native void far(int from, int to);
     static native void near();
@@ -96,7 +102,8 @@ public final class Sys {
     /** Have these APKs (a:b:c) no native libraries, or some for our processor? */
     static native boolean fits(String apks);
     static native void loader(ClassLoader l);
-    /** Takes the live objects out of a parcel, so that its bytes can go to a file; null if there are open files in it. unseal puts others in their places. */
-    static native Object[] seal(android.os.Parcel p);
+    /** Takes the live objects out of a parcel, so that its bytes can go to a file; null if there are open files in it, or bitmaps that nobody wants. With `pictures` these are among the objects as byte[]. unseal puts all of
+     *  them, or others, in their places. */
+    static native Object[] seal(android.os.Parcel p, boolean pictures);
     static native void unseal(android.os.Parcel p, Object[] live);
 }

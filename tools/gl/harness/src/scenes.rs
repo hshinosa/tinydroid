@@ -175,7 +175,9 @@ fn scene(g: &mut Gl, s: &mut S, n: &str, r: &mut Rng) {
             g.i("glDrawArrays", &[5, 0, 4]);
         }
         "copytex" => { s.use_(g, FS_COL); let v: Vec<V> = (0..12).map(|_| rnd(r, 1.2)).collect(); arrays(g, &v); g.i("glDrawArrays", &[4, 0, 12]); let t = g.gen("glGenTextures"); g.i("glBindTexture", &[0x0de1, t]); g.i("glCopyTexImage2D", &[0x0de1, 0, 0x1908, 10, 20, 64, 64, 0]); for (k, v) in NEAREST { g.i("glTexParameteri", &[0x0de1, *k, *v]); } g.i("glCopyTexSubImage2D", &[0x0de1, 0, 5, 6, 100, 90, 20, 30]); s.use_(g, FS_TEX); let v = quad(px(100.), py(70.), px(164.), py(134.), 0., [1.; 4]); arrays(g, &v); g.i("glDrawArrays", &[5, 0, 4]); }
-        "subimage" => { s.use_(g, FS_TEX); texture(g, r, 40, 40, 0x1908, 0x1908, 0x1401, 4, NEAREST); let v = quad(-1., -1., 0., 0., 0., [1.; 4]); arrays(g, &v); g.i("glDrawArrays", &[5, 0, 4]); let d: Vec<u8> = (0..1600).map(|_| r.next() as u8).collect(); g.i("glTexSubImage2D", &[0x0de1, 0, 7, 9, 20, 20, 0x1908, 0x1401, d.as_ptr() as i64]); let w = quad(0., 0., 1., 1., 0., [1.; 4]); arrays(g, &w); g.i("glDrawArrays", &[5, 0, 4]); }
+        // (":b": no pixel lies on the edge between two texels, where everybody rounds as he likes)
+        "subimage" => { let by = if n.ends_with(":b") { 0.003 } else { 0. }; let quad = |x0, y0, x1, y1, z, c| { let mut q = quad(x0, y0, x1, y1, z, c); for v in q.iter_mut() { v[4] += by; v[5] += by; } q };
+            s.use_(g, FS_TEX); texture(g, r, 40, 40, 0x1908, 0x1908, 0x1401, 4, NEAREST); let v = quad(-1., -1., 0., 0., 0., [1.; 4]); arrays(g, &v); g.i("glDrawArrays", &[5, 0, 4]); let d: Vec<u8> = (0..1600).map(|_| r.next() as u8).collect(); g.i("glTexSubImage2D", &[0x0de1, 0, 7, 9, 20, 20, 0x1908, 0x1401, d.as_ptr() as i64]); let w = quad(0., 0., 1., 1., 0., [1.; 4]); arrays(g, &w); g.i("glDrawArrays", &[5, 0, 4]); }
         "cube" => {
             let p = s.use_(g, "precision highp float;varying vec4 v_col;varying vec2 v_uv;uniform samplerCube s_t;void main(){gl_FragColor=textureCube(s_t,v_col.rgb*2.0-1.0);}");
             let _ = p;
@@ -198,7 +200,7 @@ fn reset(g: &mut Gl) {
     g.i("glViewport", &[0, 0, W as i64, H as i64]);
     for b in [0x8892, 0x8893] { g.i("glBindBuffer", &[b, 0]); }
 }
-pub const ALL: &[&str] = &["clear", "scissorclear", "pixquad", "tris", "small", "over", "blend", "depth", "offset", "stencil", "cull", "strip", "sprite:n", "sprite:l", "sprite:nr", "sprite:lr", "sprite:nm", "sprite:lm", "sprite:n:g", "sprite:l:g", "sprite:lr:g", "formats", "formats:g", "mip", "mip:g", "persp", "persp:g", "clip", "discard", "fragcoord", "deriv", "vbo", "fbo:a", "fbo:b", "fbo:c", "copytex", "subimage", "cube", "points", "lines"];
+pub const ALL: &[&str] = &["clear", "scissorclear", "pixquad", "tris", "small", "over", "blend", "depth", "offset", "stencil", "cull", "strip", "sprite:n", "sprite:l", "sprite:nr", "sprite:lr", "sprite:nm", "sprite:lm", "sprite:n:g", "sprite:l:g", "sprite:lr:g", "formats", "formats:g", "mip", "mip:g", "persp", "persp:g", "clip", "discard", "fragcoord", "deriv", "vbo", "fbo:a", "fbo:b", "fbo:c", "copytex", "subimage", "subimage:b", "cube", "points", "lines"];
 pub fn run(a: &[String]) {
     let list: Vec<&str> = if a.is_empty() { ALL.to_vec() } else { a.iter().map(|s| s.as_str()).collect() };
     let mut gs = [Gl::mesa(2, W, H), Gl::other(2, W, H)];

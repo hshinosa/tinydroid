@@ -127,6 +127,23 @@ public class Letters {
                 float w = p.measureText("\ud83d\udc4d"); eq(p.measureText("\u05d0" + e) - p.measureText("\u05d0"), p.measureText(e));
             }
         });
+        s.test("letters: a font with the tables of macOS", () -> {
+            // tests/emoji.py makes it: pictures (sbix) and machines that change glyphs (morx)
+            java.io.File f = new java.io.File(s.getCacheDir(), "emoji.ttc"); try (java.io.InputStream i = s.getResources().openRawResource(R.raw.emoji)) { java.nio.file.Files.write(f.toPath(), Suite.all(i)); }
+            Paint p = paint("en"); p.setTypeface(Typeface.createFromFile(f)); if (p.getTypeface() == Typeface.DEFAULT) throw new AssertionError("no font");
+            for (String e : new String[] {"\ud83d\ude00", "\ud83d\udc4d\ud83c\udfff", "\ud83c\uddee\ud83c\udde9", "\ud83d\udc68\u200d\ud83d\udc69\u200d\ud83d\udc67", "1\ufe0f\u20e3", "1\u20e3", "\u2764\ufe0f\u200d\ud83d\udd25", "\u2764\ufe0f", "\ud83d\udc69\u200d\ud83e\udd1d\u200d\ud83d\udc68", "\ud83e\udef1\u200d\ud83e\udef2"}) {
+                eq(p.hasGlyph(e), true); eq(p.measureText(e), 40f); eq(p.measureText("\u05d0" + e) - p.measureText("\u05d0"), 40f);
+                float[] w = new float[e.length()]; p.getTextWidths(e, w); eq(w[0], 40f); eq(p.getTextRunCursor(e + "1", 0, e.length() + 1, false, 0, 0), e.length());
+                Rect r = new Rect(); p.getTextBounds(e, 0, e.length(), r); eq(r.toShortString(), new Rect(0, -40, 41, 0).toShortString());
+            }
+            // what is no picture there: two letters that are no country, and a sign that asks for a letter
+            eq(p.hasGlyph("\ud83c\uddee\ud83c\uddf2"), false); eq(p.hasGlyph("\u2764\ufe0e") && p.measureText("\u2764\ufe0e") == 40f, false);
+            Bitmap b = Bitmap.createBitmap(80, 40, Bitmap.Config.ARGB_8888); new Canvas(b).drawText("\ud83d\udc6f", 0, 40, p);
+            if (b.getPixel(10, 12) == b.getPixel(30, 12) || Color.alpha(b.getPixel(10, 12)) != 255) throw new AssertionError("no picture");
+            for (int x = 0; x < 40; x++) eq(b.getPixel(x, 12), b.getPixel(79 - x, 12));
+            // Hebrew goes through the same machines
+            eq(p.measureText("\u05d0\u05d1"), 50f); eq(p.measureText("\u05d1\u05d0"), 80f);
+        });
         s.test("letters: typing with an input method", () -> {
             Class<?> c = Class.forName("tinydroid.Wm"); java.lang.reflect.Method half = c.getDeclaredMethod("compose", String.class), type = c.getDeclaredMethod("type", String.class); half.setAccessible(true); type.setAccessible(true);
             EditText[] e = new EditText[1]; android.widget.PopupWindow[] w = new android.widget.PopupWindow[1];

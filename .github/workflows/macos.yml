@@ -28,7 +28,7 @@ jobs:
         run: bash tools/dev/siapkan.sh -y
       - run: bash tools/dev/java.sh
       - run: mkdir -p out && FOR=tests bash tools/dev/macos.sh out/mac.tar.xz
-      - run: bash tests/apk.sh tests/hello out/hello.apk && bash tests/apk.sh tests/suite out/suite.apk && cp ~/tinydroid-alat/android-15/lib/apksigner.jar out/
+      - run: bash tests/apk.sh tests/hello out/hello.apk && bash tests/apk.sh tests/suite out/suite.apk && bash tests/apk.sh tests/bangun out/bangun.apk && cp ~/tinydroid-alat/android-15/lib/apksigner.jar out/
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with: { name: program, path: out, retention-days: 1, compression-level: 0 }
       # the one to use, as somebody would build it for themselves

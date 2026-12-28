@@ -38,10 +38,12 @@ The [rule about automation](usage.md#what-tinydroid-does-not-do-and-why) holds f
 | `tests/adb.sh target/quick/tinydroid image` | the real `adb` against the device |
 | `P=quick tests/debug.sh` | a debugger over the real `adb`: breakpoints in translated code, steps, variables, exceptions, calls, an app that waits for it, the JDK's `jdb`, and that nobody gets at a released app. `tests/debug.sh looks events` runs only these parts |
 | `P=quick tests/bagian.sh` | apps that consist of several APKs, in all kinds of archives |
+| `tests/kabar.sh target/quick/tinydroid image` | notifications without their app: on the home screen, in another app, after a new start; touched, answered, swept away |
 | `P=quick tests/tamu.sh` | two apps in one process: services, providers, broadcasts and pages of an app that is not open, what happens when it falls, and who may show another signature than its own; with `MICROG=<file>` also with a real microG |
 | `tests/tautan.sh target/quick/tinydroid image` | an app that signs in through the browser of the computer |
 | `tests/biru.sh target/quick/tinydroid image` | Bluetooth from an app through the page of `--serve` to a device that Chromium plays; needs Node.js and Playwright, and is left out without them |
 | `tests/jendela.sh target/quick/tinydroid image` | the window of a Mac without a Mac: its page, Bluetooth and location with a made-up CoreBluetooth and CoreLocation, an app that is brought, and how the device ends; needs Node.js and Playwright |
+| `P=quick tests/bangun.sh` | alarms and jobs of an app that is not open: beside the home screen and another app, after an end of the program or a sleep of the computer, with a receiver that falls or takes too long, and what that costs in memory. Names behind it (`home other jobs missed wrong open clock memory`) choose parts |
 | `tests/pergi.sh target/quick/tinydroid image` | apps that go away, come back, or crash |
 | `tests/ulang.sh target/quick/tinydroid image` | an app that ends its process and starts itself again |
 | `P=quick tests/mati.sh 5` | what is on the disk after the process was killed |
@@ -53,6 +55,7 @@ The [rule about automation](usage.md#what-tinydroid-does-not-do-and-why) holds f
 | `tests/together.sh` | what only shows where several parts meet: packed photos that several threads draw, kept code while objects move, two versions of an app, finalizers that wait |
 | `tests/mac.sh` | `tools/mac.sh`, on a made-up Mac: other programs stand in for Lima, those of macOS and Tinydroid itself |
 | `tests/macos.sh` | the program for Intel Macs, on one |
+| `tests/macnote.sh Tinydroid.app` | why macOS refuses notifications, on a Mac of GitHub: signatures, places and ways to start, with its Notification Center off and on; it only prints |
 | `tests/services.sh` | system services that several threads use at the same time, with short turns and slow files |
 | `tests/acak.sh [first] [count]` | random Java programs: translated, interpreted, and on the JVM of the computer |
 | `tests/hdr.sh` | films in PQ, HLG and BT.2020, in H.265, AV1 and VP9, against the same way worked out in double precision (needs numpy) |
@@ -60,6 +63,7 @@ The [rule about automation](usage.md#what-tinydroid-does-not-do-and-why) holds f
 | `tests/pdf.sh [folder]` | pages of PDF files from LaTeX, cairo, Chromium, LibreOffice and others beside those of poppler (needs pdftoppm, numpy, Pillow and reportlab); with a folder, the files in it. `cargo test … pdf_fuzz -- --ignored` with `TINYDROID_PDFS=folder` damages them |
 | `tests/aac.sh` | AAC and HE-AAC against ffmpeg and against what the makers of the files say, in dB; the files are fetched and kept outside of the source code |
 | `tests/avcenc.sh` | what the encoder for H.264 writes: ffmpeg and our decoder have to show exactly the picture that it has in mind, the bit rate has to be right, and the quality near that of x264 with its quickest settings |
+| `tests/letters.sh` | emoji of all kinds and a word in each script on one page, with the fonts of this computer: a picture, and what is missing. Then the emoji with a font that has the tables of Apple's (`tests/emoji.py` makes it) |
 | `python3 tests/lang.py` | the texts that people see: each has its translation, none is left over, and both have the same places for names and numbers; `-v` lists what is missing |
 | `cargo test --profile quick -p tinydroid-core jit` | the ARM64 translator against the interpreter |
 | `cargo test --profile quick -p tinydroid-core -p tinydroid` | unit tests; with `TINYDROID_SYS=$PWD/image` also those that need fonts and ICU data from the image |
@@ -107,6 +111,8 @@ A development build takes a script, and shows no window then:
 |---|---|
 | `wait 1000` | let the device run for so many ms |
 | `idle 5000` | until there is nothing to do, or so many ms |
+| `asleep 3600000` | the time of day jumps by so many ms and the other clock does not, as after a computer has slept |
+| `shell am force-stop NAME` | a command for the services, as with adb |
 | `until NAME 20000` | until a window with this in its name has been drawn, or so many ms |
 | `tap X Y`, `swipe X Y X2 Y2 MS`, `text WORDS`, `key 4` | a finger and a keyboard; the numbers of keys are those of `KeyEvent`: 4 is Back, 3 is Home |
 | `app org.example.app` | open another app that is installed |
@@ -176,7 +182,9 @@ These print numbers. Run them alone, and compare them with an older program on t
 
 The first lines of each script say which scenes there are and what the numbers mean.
 
-For OpenGL without a graphics card, `TINYDROID_GL=gpu,direct,window,nodraw` leaves out the drawing and shows what everything else takes. `tools/gl/harness` runs our own renderer on scenes and recordings, and compares two versions of it.
+For OpenGL without a graphics card, `TINYDROID_GL=gpu,direct,window,nodraw` leaves out the drawing and shows what everything else takes. `tools/gl/harness` runs our own renderer on scenes and recordings, and compares two versions of it. `tools/gl/strict.sh` runs its comparisons with OpenGL as macOS has it, and `TINYDROID_GL=gpu,core` a whole device, both with Mesa.
+
+With the feature `trace`, `tinydroid --gl check` lets the graphics card draw some scenes, compares them with our own renderer, and says how long it takes to fetch a frame; on a Mac it also sends a surface through a port, as the window gets them. It ends with 1 if something is wrong. The harness compares with our own renderer on a Mac, too, as there is no Mesa: `sprite:n`, `mip`, `persp`, `subimage` and `unit 63` differ from that with Mesa as well, and `fbo:a` and `fbo:b` where a driver keeps eight bits of a colour that was to have five or four. On a Mac without a graphics card, as virtual ones are, `TINYDROID_GL=soft` takes Apple's renderer on the processor for that, and `soft,direct` also sends its frames straight into the window. `tests/putaran` is a small game that prints its frames per second.
 
 Memory is what this project is about. A change that takes more of it needs a reason, and `python3 tests/memori.py` before and after belongs into the pull request if it touches the runtime.
 

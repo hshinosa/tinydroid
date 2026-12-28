@@ -1,29 +1,29 @@
 // Parts follow libopus (BSD-3-Clause), see NOTICE
 //! The part of Opus for music: bands of a cosine transform, each a direction on a sphere and how loud it is. After the reference decoder of RFC 6716.
-use super::ec::Ec;
+use super::ec::{Coder, Ec};
 use super::tab::*;
 
-const NB: usize = 21;
-const OVER: usize = 120;
+pub const NB: usize = 21;
+pub const OVER: usize = 120;
 /// So much of what was heard is kept, for the filter that brings out the pitch
 const PAST: usize = 1088;
-const MEANS: [f32; 25] = [6.4375, 6.25, 5.75, 5.3125, 5.0625, 4.8125, 4.5, 4.375, 4.875, 4.6875, 4.5625, 4.4375, 4.875, 4.625, 4.3125, 4.5, 4.375, 4.625, 4.75, 4.4375, 3.75, 3.75, 3.75, 3.75, 3.75];
-const TF: [[i32; 8]; 4] = [[0, -1, 0, -1, 0, -1, 0, -1], [0, -1, 0, -2, 1, 0, 1, -1], [0, -2, 0, -3, 2, 0, 1, -1], [0, -2, 0, -3, 3, 0, 1, -1]];
-const TRIM: [u8; 11] = [126, 124, 119, 109, 87, 41, 19, 9, 4, 2, 0];
-const SPREAD: [u8; 4] = [25, 23, 2, 0];
+pub const MEANS: [f32; 25] = [6.4375, 6.25, 5.75, 5.3125, 5.0625, 4.8125, 4.5, 4.375, 4.875, 4.6875, 4.5625, 4.4375, 4.875, 4.625, 4.3125, 4.5, 4.375, 4.625, 4.75, 4.4375, 3.75, 3.75, 3.75, 3.75, 3.75];
+pub const TF: [[i32; 8]; 4] = [[0, -1, 0, -1, 0, -1, 0, -1], [0, -1, 0, -2, 1, 0, 1, -1], [0, -2, 0, -3, 2, 0, 1, -1], [0, -2, 0, -3, 3, 0, 1, -1]];
+pub const TRIM: [u8; 11] = [126, 124, 119, 109, 87, 41, 19, 9, 4, 2, 0];
+pub const SPREAD: [u8; 4] = [25, 23, 2, 0];
 const ORDER: [usize; 30] = [1, 0, 3, 0, 2, 1, 7, 0, 4, 3, 6, 1, 5, 2, 15, 0, 8, 7, 12, 3, 11, 4, 14, 1, 9, 6, 13, 2, 10, 5];
-fn band(i: usize) -> usize { BANDS[i] as usize }
+pub fn band(i: usize) -> usize { BANDS[i] as usize }
 fn lcg(s: u32) -> u32 { s.wrapping_mul(1664525).wrapping_add(1013904223) }
-fn mul16(a: i32, b: i32) -> i32 { (16384 + a as i16 as i32 * b as i16 as i32) >> 15 }
+pub fn mul16(a: i32, b: i32) -> i32 { (16384 + a as i16 as i32 * b as i16 as i32) >> 15 }
 /// Exact in every bit, as what follows is counted with it
-fn cosine(x: i32) -> i32 { let x2 = (4096 + x * x) >> 13; 1 + (32767 - x2) + mul16(x2, -7651 + mul16(x2, 8277 + mul16(-626, x2))) }
-fn log2tan(s: i32, c: i32) -> i32 { let l = |v: i32| 32 - (v as u32).leading_zeros() as i32; let (lc, ls) = (l(c), l(s)); let (c, s) = (c << (15 - lc), s << (15 - ls)); (ls - lc) * 2048 + mul16(s, mul16(s, -2597) + 7932) - mul16(c, mul16(c, -2597) + 7932) }
+pub fn cosine(x: i32) -> i32 { let x2 = (4096 + x * x) >> 13; 1 + (32767 - x2) + mul16(x2, -7651 + mul16(x2, 8277 + mul16(-626, x2))) }
+pub fn log2tan(s: i32, c: i32) -> i32 { let l = |v: i32| 32 - (v as u32).leading_zeros() as i32; let (lc, ls) = (l(c), l(s)); let (c, s) = (c << (15 - lc), s << (15 - ls)); (ls - lc) * 2048 + mul16(s, mul16(s, -2597) + 7932) - mul16(c, mul16(c, -2597) + 7932) }
 
 // ---- how many ways there are to put k pulses into n places ----
-struct Ways(Vec<[u32; 178]>);
+pub struct Ways(Vec<[u32; 178]>);
 impl Ways {
-    fn new() -> Ways { let mut u = vec![[0u32; 178]; 15]; u[0][0] = 1; for n in 1..15 { for k in 1..178 { u[n][k] = u[n - 1][k].wrapping_add(u[n][k - 1]).wrapping_add(u[n - 1][k - 1]); } } Ways(u) }
-    #[inline] fn u(&self, n: usize, k: usize) -> u32 { if n < k { self.0[n.min(14)][k.min(177)] } else { self.0[k.min(14)][n.min(177)] } }
+    pub fn new() -> Ways { let mut u = vec![[0u32; 178]; 15]; u[0][0] = 1; for n in 1..15 { for k in 1..178 { u[n][k] = u[n - 1][k].wrapping_add(u[n][k - 1]).wrapping_add(u[n - 1][k - 1]); } } Ways(u) }
+    #[inline] pub fn u(&self, n: usize, k: usize) -> u32 { if n < k { self.0[n.min(14)][k.min(177)] } else { self.0[k.min(14)][n.min(177)] } }
     /// Which of them it is; answers the sum of the squares
     fn pulses(&self, y: &mut [i32], k: usize, ec: &mut Ec) -> f32 {
         let (mut n, mut k) = (y.len(), k);
@@ -81,12 +81,27 @@ impl Fft {
         }
     }
 }
-struct Mdct { fft: Fft, trig: Vec<f32>, a: Vec<(f32, f32)>, b: Vec<(f32, f32)> }
+pub struct Mdct { fft: Fft, trig: Vec<f32>, a: Vec<(f32, f32)>, b: Vec<(f32, f32)> }
 impl Mdct {
     /// For `n2` numbers
-    fn new(n2: usize) -> Mdct { Mdct { fft: Fft::new(n2 / 2), trig: (0..n2).map(|i| (std::f64::consts::PI * (i as f64 + 0.125) / n2 as f64).cos() as f32).collect(), a: vec![(0., 0.); n2 / 2], b: vec![(0., 0.); n2 / 2] } }
+    pub fn new(n2: usize) -> Mdct { Mdct { fft: Fft::new(n2 / 2), trig: (0..n2).map(|i| (std::f64::consts::PI * (i as f64 + 0.125) / n2 as f64).cos() as f32).collect(), a: vec![(0., 0.); n2 / 2], b: vec![(0., 0.); n2 / 2] } }
+    /// The other way: `n2` + OVER samples become every `step`th number of `o`.
+    pub fn forth(&mut self, x: &[f32], o: &mut [f32], step: usize, win: &[f32]) {
+        let (n4, n2, h, q) = (self.fft.n, self.fft.n * 2, OVER / 2, OVER / 4);
+        let t = &self.trig;
+        for i in 0..n4 {
+            // folded: what lies at the ends comes into both neighbours
+            let (p, e) = (h + 2 * i, n2 - 1 + h - 2 * i);
+            let (a, b) = if i < q { let (w1, w2) = (win[h + 2 * i], win[h - 1 - 2 * i]); (w2 * x[p + n2] + w1 * x[e], w1 * x[p] - w2 * x[e - n2]) }
+                else if i < n4 - q { (x[e], x[p]) }
+                else { let k = 2 * (i - (n4 - q)); let (w1, w2) = (win[k], win[OVER - 1 - k]); (w2 * x[e] - w1 * x[p - n2], w2 * x[p] + w1 * x[e + n2]) };
+            self.a[i] = ((a * t[i] - b * t[n4 + i]) / n4 as f32, (b * t[i] + a * t[n4 + i]) / n4 as f32);
+        }
+        self.fft.run(&self.a, &mut self.b);
+        for i in 0..n4 { let (re, im) = self.b[i]; o[2 * i * step] = im * t[n4 + i] - re * t[i]; o[(n2 - 1 - 2 * i) * step] = re * t[n4 + i] + im * t[i]; }
+    }
     /// Every `step`th number of `x`; out[..OVER] holds the end of what came before.
-    fn back(&mut self, x: &[f32], step: usize, out: &mut [f32], win: &[f32]) {
+    pub fn back(&mut self, x: &[f32], step: usize, out: &mut [f32], win: &[f32]) {
         let (n4, n2) = (self.fft.n, self.fft.n * 2);
         let t = &self.trig;
         for i in 0..n4 { let (p, q) = (x[2 * i * step], x[(n2 - 1 - 2 * i) * step]); self.a[i] = (p * t[i] - q * t[n4 + i], q * t[i] + p * t[n4 + i]); }
@@ -101,8 +116,8 @@ impl Mdct {
 // ---- the bands ----
 struct Ctx<'a, 'b> { ec: &'a mut Ec<'b>, ways: &'a Ways, i: usize, intensity: usize, spread: usize, tf: i32, left: i32, seed: u32 }
 struct Theta { inv: bool, mid: i32, side: i32, delta: i32, theta: i32, used: i32 }
-fn haar(x: &mut [f32], n0: usize, stride: usize) { for i in 0..stride { for j in 0..n0 >> 1 { let (p, q) = (stride * 2 * j + i, stride * (2 * j + 1) + i); let (a, b) = (0.70710678 * x[p], 0.70710678 * x[q]); x[p] = a + b; x[q] = a - b; } } }
-fn weave(x: &mut [f32], n0: usize, stride: usize, hadamard: bool, back: bool) {
+pub fn haar(x: &mut [f32], n0: usize, stride: usize) { for i in 0..stride { for j in 0..n0 >> 1 { let (p, q) = (stride * 2 * j + i, stride * (2 * j + 1) + i); let (a, b) = (0.70710678 * x[p], 0.70710678 * x[q]); x[p] = a + b; x[q] = a - b; } } }
+pub fn weave(x: &mut [f32], n0: usize, stride: usize, hadamard: bool, back: bool) {
     let n = n0 * stride;
     let mut t = [0f32; 176];
     for i in 0..stride { let o = if hadamard { ORDER[stride - 2 + i] } else { i }; for j in 0..n0 { if back { t[j * stride + i] = x[o * n0 + j]; } else { t[o * n0 + j] = x[j * stride + i]; } } }
@@ -115,7 +130,8 @@ fn turn1(x: &mut [f32], stride: usize, c: f32, s: f32) {
     for i in 0..len.saturating_sub(stride) { at(i); }
     for i in (0..(len as i32 - 2 * stride as i32).max(0) as usize).rev() { at(i); }
 }
-fn unturn(x: &mut [f32], stride: usize, k: usize, spread: usize) {
+/// `back`: as a decoder does it, otherwise the other way round
+pub fn unturn(x: &mut [f32], stride: usize, k: usize, spread: usize, back: bool) {
     let len = x.len();
     if 2 * k >= len || spread == 0 { return; }
     let g = len as f32 / (len + [15, 10, 5][spread - 1] * k) as f32;
@@ -124,9 +140,9 @@ fn unturn(x: &mut [f32], stride: usize, k: usize, spread: usize) {
     let mut s2 = 0;
     if len >= 8 * stride { s2 = 1; while (s2 * s2 + s2) * stride + (stride >> 2) < len { s2 += 1; } }
     let n = len / stride;
-    for p in x.chunks_exact_mut(n).take(stride) { if s2 > 0 { turn1(p, s2, s, c); } turn1(p, 1, c, s); }
+    for p in x.chunks_exact_mut(n).take(stride) { if back { if s2 > 0 { turn1(p, s2, s, c); } turn1(p, 1, c, s); } else { turn1(p, 1, c, -s); if s2 > 0 { turn1(p, s2, s, -c); } } }
 }
-fn cache(lm: i32, i: usize) -> &'static [u8] { &CACHE_BITS[CACHE_INDEX[(lm + 1) as usize * NB + i] as usize..] }
+pub fn cache(lm: i32, i: usize) -> &'static [u8] { &CACHE_BITS[CACHE_INDEX[(lm + 1) as usize * NB + i] as usize..] }
 impl Ctx<'_, '_> {
     /// How the loudness is shared between two halves, or two sides
     fn theta(&mut self, n: usize, b: &mut i32, bb: usize, b0: usize, lm: i32, stereo: bool, fill: &mut u32) -> Theta {
@@ -221,7 +237,7 @@ impl Ctx<'_, '_> {
             let yy = self.ways.pulses(&mut y[..n], k, self.ec);
             let g = gain / yy.sqrt();
             for (x, y) in x.iter_mut().zip(&y) { *x = *y as f32 * g; }
-            unturn(x, bb, k, self.spread);
+            unturn(x, bb, k, self.spread, true);
             if bb <= 1 { return 1; }
             return y[..n].chunks_exact(n / bb).enumerate().fold(0, |m, (i, p)| m | (p.iter().any(|v| *v != 0) as u32) << i);
         }
@@ -307,8 +323,9 @@ impl Ctx<'_, '_> {
     }
 }
 /// How many bits each band gets
-struct Share { pulses: [i32; NB], fine: [i32; NB], prio: [bool; NB], coded: usize, balance: i32, intensity: usize, dual: bool }
-fn share(ec: &mut Ec, start: usize, end: usize, offs: &[i32; NB], cap: &[i32; NB], trim: i32, total: i32, c: usize, lm: usize) -> Share {
+pub struct Share { pub pulses: [i32; NB], pub fine: [i32; NB], pub prio: [bool; NB], pub coded: usize, pub balance: i32, pub intensity: usize, pub dual: bool }
+/// What is written about it is what an encoder wants: whether a band is the last one that gets anything (its number, its bits, those that nobody would hear), and from which on both sides are one
+pub fn share(ec: &mut impl Coder, want: (&dyn Fn(usize, i32) -> bool, usize), start: usize, end: usize, offs: &[i32; NB], cap: &[i32; NB], trim: i32, total: i32, c: usize, lm: usize) -> Share {
     let (ci, li) = (c as i32, lm as i32);
     let w = |j: usize| band(j + 1) as i32 - band(j) as i32;
     let mut total = total.max(0);
@@ -359,16 +376,16 @@ fn share(ec: &mut Ec, start: usize, end: usize, offs: &[i32; NB], cap: &[i32; NB
         let per = (left as u32 / span as u32) as i32;
         let rem = 0.max(left - span * per - (e(j) - e(start)));
         let mut b = bits[j] + per * w(j) + rem;
-        if b >= thresh[j].max(floor + 8) { if ec.logp(1) { break; } sum += 8; b -= 8; }
+        if b >= thresh[j].max(floor + 8) { if ec.flag(want.0(j, b), 1) { break; } sum += 8; b -= 8; }
         sum -= bits[j] + int_rsv;
         if int_rsv > 0 { int_rsv = LOG2_FRAC[j - start]; }
         sum += int_rsv;
         if b >= floor { sum += floor; bits[j] = floor; } else { bits[j] = 0; }
         coded -= 1;
     }
-    let intensity = if int_rsv > 0 { start + ec.uint((coded + 1 - start) as u32) as usize } else { 0 };
+    let intensity = if int_rsv > 0 { start + ec.number((want.1.clamp(start, coded) - start) as u32, (coded + 1 - start) as u32) as usize } else { 0 };
     if intensity <= start { total += dual_rsv; dual_rsv = 0; }
-    let dual = dual_rsv > 0 && ec.logp(1);
+    let dual = dual_rsv > 0 && ec.flag(false, 1);
     let mut left = total - sum;
     let span = e(coded) - e(start);
     let per = (left as u32 / span as u32) as i32;
@@ -489,7 +506,7 @@ impl Celt {
         let mut bits = (size * 8 << 3) - ec.frac() - 1;
         let anti = if short && lm >= 2 && bits >= (lm as i32 + 2) << 3 { 8 } else { 0 };
         bits -= anti;
-        let sh = share(ec, start, end, &offs, &cap, trim, bits, c, lm);
+        let sh = share(ec, (&|_, _| false, 0), start, end, &offs, &cap, trim, bits, c, lm);
         // finer
         for i in start..end { if sh.fine[i] > 0 { for k in 0..c { let q = ec.bits(sh.fine[i] as u32) as f32; self.e[k * NB + i] += (q + 0.5) / (1 << sh.fine[i]) as f32 - 0.5; } } }
         let mut masks = [0u32; 2 * NB];

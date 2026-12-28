@@ -12,6 +12,7 @@ import android.view.*;
 import android.widget.*;
 import java.util.*;
 import tinydroid.Apps;
+import tinydroid.Setelan;
 import tinydroid.Sys;
 
 import static tinydroid.Sys.tr;
@@ -130,9 +131,15 @@ public class Home extends Activity {
         final List<String> l = new ArrayList<>();
         l.add(tr("Open"));
         l.add(tr("Clear data"));
+        boolean says = Setelan.says(a.pkg);
+        l.add(says ? tr("Turn off notifications") : tr("Turn on notifications"));
         if (!a.system) l.add(tr("Uninstall"));
+        // what it was allowed already is offered to be taken away, and the other way round
+        final boolean works = tinydroid.Setelan.works(a.pkg);
+        final int back = l.size();
+        l.add(works ? tr("Don't let it work in the background") : tr("Let it work in the background"));
         new AlertDialog.Builder(this).setTitle(a.label + " " + a.version).setItems(l.toArray(new String[0]), (d, i) -> {
-            if (i == 0) open(a); else if (i == 1) { Apps.clear(a); Toast.makeText(this, tr("Cleared the data of {0}", a.label), 0).show(); } else { Apps.remove(a); reload(); }
+            if (i == 0) open(a); else if (i == back) { tinydroid.Setelan.works(a.pkg, !works); Toast.makeText(this, works ? tr("{0} does nothing while it is not open", a.label) : tr("Alarms and syncs of {0} go on while it is not open, as long as Tinydroid is", a.label), 1).show(); } else if (i == 1) { Apps.clear(a); Toast.makeText(this, tr("Cleared the data of {0}", a.label), 0).show(); } else if (i == 2) Setelan.says(a.pkg, !says); else { Apps.remove(a); reload(); }
         }).show();
     }
 
