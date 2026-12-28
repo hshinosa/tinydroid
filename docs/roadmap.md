@@ -7,7 +7,7 @@ Nothing here has a date.
 ## Where help is needed most
 
 - Apps. Try the ones that you use or write, and report what does not work.
-- Real graphics cards. The path from OpenGL straight into the window has been tried with Mesa's software drivers, hardly with cards of Intel, AMD and NVIDIA (`core/src/gl/host.rs`, `host/src/win/gl.rs`). On macOS neither the cards nor the way into the window have been tried at all (`host/src/unix/mac/gl.rs`, `glass.rs`).
+- Real graphics cards. The path from OpenGL straight into the window has been tried with Mesa's software drivers, hardly with cards of Intel, AMD and NVIDIA (`core/src/gl/host.rs`, `host/src/win/gl.rs`). On macOS one Mac with 15.7 has drawn the test scenes with its Intel UHD 630 and its Radeon Pro 5300M, and shown 60 pictures a second in the window with the latter; no released game has been tried there (`host/src/unix/mac/gl.rs`, `glass.rs`).
 - Windows. Most tests run on Linux and under Wine.
 - The browser version. It is built with every change, and hardly anybody tries it (`web/`).
 
