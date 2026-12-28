@@ -894,7 +894,8 @@ impl Shaper {
             // what one does not see, marks and signs between words stay with what is before them
             if let Some(w) = before { if hidden(c) || (mark || matches!(c, 0x21 | 0x2c..=0x2e | 0x3a | 0x3b | 0x3f | 0xa0 | 0x2010 | 0x2011 | 0x202f)) && has(w.0) { with.push((w.0, if s == INHERITED { COMMON } else { s })); i += 1; continue; } }
             let Some((f, g)) = self.find(&mut r, face, want, p.lang, c, next) else { with.push((0, s)); i += 1; continue };
-            if r.fonts[f].0.is_color() {
+            // (letters in a font with colours are letters)
+            if r.fonts[f].0.is_color() && (s == COMMON || s == INHERITED || c >= 0x1f000) {
                 let n = unit(t, at).1;
                 let (mut g, mut n, mut f) = (vec![g], n, f);
                 if let Some(x) = Self::picture(&r.fonts[f].0, t, at, n, g[0]) { (g, n) = x; } else if c < 0x80 { if let Some(x) = self.any(&mut r, face, want, p.lang, c, false) { (f, g) = (x.0, vec![x.1]); } }
