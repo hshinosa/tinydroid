@@ -36,7 +36,7 @@ It is experimental. Most of the open-source apps we tried work, some do not: see
 
 and open http://localhost:8080.
 
-**macOS** (13 or newer): `tools/mac.sh` in the source code sets up a small Linux machine and opens Tinydroid in your browser. Not tried on a real Mac yet. [More about macOS](docs/usage.md#macos)
+**macOS** (13 or newer): `tools/mac.sh` in the source code sets up a small Linux machine and opens Tinydroid in your browser; that has not been tried on a real Mac yet. On Intel Macs there is also a program that needs no machine. It has run on one, for its tests, and nobody has used it for longer. [More about macOS](docs/usage.md#macos)
 
 **Browser**: the same runtime as WebAssembly, slower, without a JIT. See [building.md](docs/building.md).
 

@@ -67,15 +67,15 @@ To try it under Wine (`sudo apt install wine64 wine xvfb`):
 
 ## macOS
 
-`tools/mac.sh` is the way that works today: the program for Linux in a machine ([usage.md](usage.md#macos)). A program for macOS itself, for Intel processors, can be built on Linux:
+For Intel Macs there is a program for macOS itself. It is built on Linux, because the image can only be made there:
 
     rustup target add x86_64-apple-darwin
     . ~/zig/bin/activate                  # as for Windows, above
     tools/dev/macos.sh tinydroid-macos-x86_64.tar.xz
 
-**It is compiled and linked, and nobody has run it on a Mac.** To try it, unpack the archive on the Mac, and in its folder `./tinydroid --serve 8080 --net`, in Terminal. If it does not get to the home screen, please send what it prints, and what `--no-jit` changes. What it lacks compared with Linux: unused memory is not packed, web pages of apps that come back from your browser by a name of their own, and OpenGL by the graphics card. What is different is in `host/src/unix/mac/` and in `mod macos` of `host/src/unix/code.rs`.
+On the Mac, `tools/mac.sh --package tinydroid-macos-x86_64.tar.xz` starts it ([usage.md](usage.md#macos)). It has run on one Intel Mac with macOS 15.7, for as long as the tests take, and not on other versions. `tests/macos.sh` has these tests; it wants a folder with what the workflow `macos.yml` builds. If it does not get to the home screen, please send what it prints, and what `--no-jit` changes. What it lacks compared with Linux: unused memory is not packed, web pages of apps that come back from your browser by a name of their own, and OpenGL by the graphics card. What is different is in `host/src/unix/mac/` and in `mod macos` of `host/src/unix/code.rs`.
 
-There is none for Apple silicon: the translators make code for x86-64. Rosetta may run the one for Intel.
+There is none for Apple silicon: the translators make code for x86-64. Rosetta may run the one for Intel, which nobody has tried. `tools/mac.sh` without a package builds the program for Linux in a Linux machine, on both kinds of Mac.
 
 ## WebAssembly
 

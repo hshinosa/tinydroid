@@ -1,7 +1,7 @@
 #!/bin/bash
 # mac.sh: tools/mac.sh on a made-up Mac: programs of the same names stand in for those of macOS, for Lima and for what the machine installs. It shows that the script asks, does things in the
 # right order and goes on where it stopped; not that a real Mac does the same. SHELL32=<file>: a bash 3.2 to run it with, as macOS has it. With bsdtar installed, that is the tar of the Mac.
-cd "$(dirname "$0")/.." || exit 1; T=$(mktemp -d); trap 'kill $(cat $T/machine/device 2> /dev/null) $B 2> /dev/null; rm -rf $T' EXIT; B=
+cd "$(dirname "$0")/.." || exit 1; T=$(mktemp -d); trap 'kill $(cat $T/machine/device $T/home/.tinydroid/pid 2> /dev/null) $B 2> /dev/null; rm -rf $T' EXIT; B=
 N=0; F=0; ok() { N=$((N + 1)); echo "$1: ok"; }; bad() { F=$((F + 1)); echo "$1: FAILED"; tail -25 $T/out; }
 has() { grep -qF -- "$2" $3 && ok "$1" || bad "$1"; }; hasnt() { ! grep -qF -- "$2" $3 && ok "$1" || bad "$1"; }
 mkdir -p $T/mac $T/linux $T/repo/tools/dev $T/repo/core/src/target $T/repo/target $T/repo/image/system $T/repo/.cargo $T/home $T/machine $T/pack/lima/bin
@@ -89,6 +89,31 @@ mac stop; mkdir -p $T/pack/tinydroid-linux-x86_64/image/system; cp $T/machine/sr
 mac --port $P --package $T/p.tar.xz; has "a finished package" "-- $T/machine/program/tinydroid --sys $T/machine/program/image" $T/calls; has "the same data" mine $T/machine/storage/data
 mac extras; has "extras" "chromium" $T/calls
 mac -y remove; [ ! -e $T/home/.tinydroid ] && [ -d $T/home/Tinydroid ] && ok "all gone" || bad "all gone"
+# ---- the program for macOS itself ----
+D=$T/pack/tinydroid-macos-x86_64 H=$T/home/.tinydroid; mkdir -p $D/image/system
+stub $D/tinydroid <<'E'
+echo "tinydroid $LANG $*" >> $T/calls; echo "first words"; [ ! -e $T/dies ] || exit 0
+while [ "$1" != --data ]; do shift; done; mkdir -p "$2"; while [ "$1" != --serve ]; do shift; done
+exec -a "$0" python3 -m http.server -b 127.0.0.1 -d "$HOME" $2 2> /dev/null
+E
+tar -cJf $T/m.tar.xz -C $T/pack tinydroid-macos-x86_64; own() { cat $H/pid; }; gone() { case "$(ps -o stat= -p $1)" in ""|Z*) return 0;; esac; return 1; }
+mac --package $T/m.tar.xz < /dev/null && bad "it asks here, too" || { [ ! -e $H ] && ok "it asks here, too" || bad "it asks here, too"; }
+APPLE=1 mac -y --package $T/m.tar.xz; has "not on Apple silicon" "for Intel Macs" $T/out; MACOS=10.15.7 mac -y --package $T/m.tar.xz; has "nor on an old macOS" "needs macOS 11" $T/out; [ ! -e $H ] && ok "and nothing is there" || bad "and nothing is there"
+MACOS=11.7 mac -y --port $P --package $T/m.tar.xz -- --adb && ok "the program for macOS" || bad "the program for macOS"
+has "how that starts" "tinydroid id_ID.UTF-8 --sys $H/program/image --data $H/storage --serve $P --net --share $T/home/Tinydroid --adb" $T/calls; has "in the browser" "open http://localhost:$P" $T/calls
+hasnt "without a machine" "limactl" $T/calls; hasnt "and nothing is fetched" "curl" $T/calls; a=$(own); kill -0 $a && ok "it goes on" || bad "it goes on"
+mac && [ "$(own)" = $a ] && ok "that runs already" || bad "that runs already"; hasnt "and is not started again" "--serve" $T/calls; mac log; has "its log" "first words" $T/out
+mac stop && gone $a && [ ! -e $H/pid ] && ok "it ends" || bad "it ends"; mac stop && ok "twice, too" || bad "twice, too"
+echo $$ > $H/pid; mac --port $P; kill -0 $$ && [ "$(own)" != $$ ] && ok "the number of another program" || bad "the number of another program"; echo mine > $H/storage/data
+echo newer > $D/image/system/version; tar -cJf $T/m.tar.xz -C $T/pack tinydroid-macos-x86_64; a=$(own); mac update; has "a newer one is a package" "--package FILE" $T/out
+mac update --port $P --package $T/m.tar.xz < /dev/null && gone $a && [ "$(cat $H/program/image/system/version) $(cat $H/storage/data)" = "newer mine" ] && ok "a newer one, and the data stays" || bad "a newer one, and the data stays"
+mac shell; has "no shell without a machine" "runs on this Mac itself" $T/out; mac extras; has "nor extras" "fonts of this Mac" $T/out; mac stop
+touch $T/dies; mac --port $P; has "that ends at once" "first words" $T/out; unlink $T/dies; tar -cJf $T/x.tar.xz -C $D --transform 's,^,tinydroid-macos-x86_64/,' image
+mac --package $T/x.tar.xz; has "something else in it" "could not be unpacked" $T/out; [ -x $H/program/tinydroid ] && ! ls -d $H/new.* 2> /dev/null && ok "and the old one stays" || bad "and the old one stays"
+# from the one to the other: never two devices
+mac --port $P; a=$(own); mac -y --port $P --package $T/p.tar.xz && gone $a && [ -e $H/storage/data ] && ok "over to a machine" || bad "over to a machine"; has "which has the program now" "systemd-run" $T/calls
+mac -y --port $P --package $T/m.tar.xz && ok "and back" || bad "and back"; has "and the machine ends" "limactl stop tinydroid" $T/calls; has "with its device before it" "end of the device" $T/calls
+a=$(own); mac -y remove; [ ! -e $H ] && [ -d $T/home/Tinydroid ] && gone $a && ok "all of it gone" || bad "all of it gone"
 APPLE=1 mac -y --port $P <<< "y, I have read it" && ok "Apple silicon" || bad "Apple silicon"
 has "with Rosetta" "rosetta: { enabled: true" $T/machine.yaml; has "for the other processor" "for x86_64-unknown-linux-gnu" $T/calls; has "whose C library is there" "libc6:amd64" $T/calls; has "the program" "$T/machine/src/target/x86_64-unknown-linux-gnu/quick/tinydroid --sys" $T/calls
 APPLE=1 mac -y remove

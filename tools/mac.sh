@@ -1,9 +1,11 @@
 #!/bin/bash
-# mac.sh: Tinydroid on a Mac. The program needs Linux, so this makes a small Linux machine with Lima (https://lima-vm.io), builds the program in there, and opens its screen in the browser of the
-# Mac. The first time it says what it is going to fetch and asks; after that it starts what is there. For the bash 3.2 and the tools that come with macOS. docs/usage.md, "macOS", has the rest.
+# mac.sh: Tinydroid on a Mac, with its screen in the browser of the Mac. There are two ways:
+#   - On an Intel Mac, with a package of the program for macOS (--package tinydroid-macos-x86_64.tar.xz, tools/dev/macos.sh): it runs as it is, and nothing is fetched.
+#   - Everywhere else the program needs Linux, so this makes a small Linux machine with Lima (https://lima-vm.io) and builds the program in there.
+# The first time it says what it is going to do and asks; after that it starts what is there. For the bash 3.2 and the tools that come with macOS. docs/usage.md, "macOS", has the rest.
 set -u
 VM=tinydroid
-BASE=${TINYDROID_MAC:-$HOME/.tinydroid}         # Lima and the machine; the apps and their data are in the machine
+BASE=${TINYDROID_MAC:-$HOME/.tinydroid}         # Lima and the machine; the apps and their data are in the machine. Or program/, storage/ (apps and data), log and pid
 SHARED=$HOME/Tinydroid                          # what apps see as /sdcard/Computer
 SRC=$(cd "$(dirname "$0")/.." && pwd)
 # (Homebrew makes no packages for Intel any more, and those who write Lima do. The sums are from the file SHA256SUMS of that version)
@@ -20,14 +22,15 @@ usage() {
 tools/mac.sh [start] [options] [-- options of tinydroid]
                   start Tinydroid and open its screen; the first time, set everything up
 tools/mac.sh update     build it again from this folder, after git pull for example; apps and data stay
-tools/mac.sh stop       end Tinydroid and its Linux machine, which gives their memory back
-tools/mac.sh extras     Chromium for web pages inside apps, and letters of other scripts (Chinese, Arabic ...)
-tools/mac.sh log        what Tinydroid has printed since the machine started
+tools/mac.sh stop       end Tinydroid and its Linux machine, if it has one, which gives their memory back
+tools/mac.sh extras     in the machine: Chromium for web pages inside apps, and letters of other scripts (Chinese, Arabic ...)
+tools/mac.sh log        what Tinydroid has printed
 tools/mac.sh shell      a shell in the machine
-tools/mac.sh remove     delete the machine with all apps and data, and what was fetched for it
+tools/mac.sh remove     delete Tinydroid with all apps and data, and what was fetched for it
 
   --port N        the screen is at http://localhost:N (8080)
-  --package FILE  take a finished package (tinydroid-...-linux-x86_64.tar.xz) and build nothing
+  --package FILE  take a finished package and build nothing: tinydroid-macos-x86_64.tar.xz needs no Linux machine, but an Intel Mac;
+                  tinydroid-...-linux-x86_64.tar.xz goes into one. A newer package takes the place of what is there; apps and data stay
   -y              do not ask whether to set it up. Google asks about its licence in any case
 
 For example: tools/mac.sh -- --adb        then on the Mac: adb connect localhost:5555
@@ -63,6 +66,48 @@ version=$(sw_vers -productVersion) major=${version%%.*}
 old() {
     die "This is macOS $version, and Lima needs macOS 13 or newer. If System Settings offers a newer one for this Mac, that is the way.
 Otherwise there is the version for browsers, which needs no machine and is much slower: docs/building.md, \"WebAssembly\"."
+}
+
+# ---- the program for macOS, without a machine ----
+native() { [ -x "$BASE/program/tinydroid" ]; }
+# is this package one for macOS? (The first name in it says so. What tar says about the end of its output is not of interest)
+for_mac() { [ -n "$package" ] && case "$(tar -tf "$package" 2> /dev/null | head -1)" in tinydroid-macos-*) return 0;; *) return 1;; esac; }
+# (a number from an earlier time may belong to another program by now)
+own_active() { local p; p=$(cat "$BASE/pid" 2> /dev/null) && [ -n "$p" ] && case "$(ps -p "$p" -o command= 2> /dev/null)" in "$BASE/program/tinydroid "*) return 0;; *) return 1;; esac; }
+own_stop() {
+    local p k=0
+    own_active || return 0
+    p=$(cat "$BASE/pid"); say "Ending Tinydroid"; kill "$p"
+    while own_active; do k=$((k + 1)); if [ "$k" -gt 100 ]; then kill -9 "$p"; fi; sleep 0.2; done
+    rm -f "$BASE/pid"
+}
+own_setup() {
+    local t
+    [ "$arch" = x86_64 ] || die "This package is for Intel Macs. On this one, tools/mac.sh without it sets up a Linux machine."
+    [ "$major" -ge 11 ] || die "This is macOS $version, and the program needs macOS 11 or newer"
+    if ! native; then
+        say "This puts Tinydroid from $package into $BASE, which gets the apps and their data as well.
+Nothing is fetched and nothing of the system is changed, and no password is needed. The folder $SHARED is made for files that apps may see.
+\"tools/mac.sh remove\" deletes it again. (It has run on few Macs so far. If it does not on yours, docs/usage.md has the other way.)"
+        ! { lima && there; } || say "The Linux machine that is there stays, with its apps and data, but is not used any more."
+        ask "Go on?" || exit 1
+    fi
+    { mkdir -p "$BASE" "$SHARED" && chmod 700 "$BASE"; } || exit 1
+    # one device on a computer
+    if lima && there && runs; then end_device; "$limactl" stop "$VM"; fi
+    say "Unpacking $package"
+    t=$(mktemp -d "$BASE/new.XXXXXX") || exit 1
+    { tar -xf "$package" -C "$t" --strip-components 1 && [ -x "$t/tinydroid" ] && [ -d "$t/image/system" ]; } || { rm -rf "$t"; die "The package could not be unpacked, or it is none of Tinydroid"; }
+    own_stop
+    { rm -rf "$BASE/program" && mv "$t" "$BASE/program" && chmod 755 "$BASE/program"; } || die "The program could not be put into $BASE"
+}
+own_run() {
+    local k
+    # (it goes on when this terminal is closed)
+    ( cd "$BASE" && LANG=$(language) exec nohup "$BASE/program/tinydroid" --sys "$BASE/program/image" --data "$BASE/storage" --serve "$port" --net --share "$SHARED" ${1+"$@"} > "$BASE/log" 2>&1 < /dev/null ) &
+    k=$!; echo "$k" > "$BASE/pid"
+    # it takes a moment until it is that program
+    while kill -0 "$k" 2> /dev/null && ! own_active; do sleep 0.1; done
 }
 
 # ---- Lima ----
@@ -161,8 +206,9 @@ sudo apt-get -q update && sudo DEBIAN_FRONTEND=noninteractive apt-get -q install
 E
 
 is_ready() { vm bash -c "$READY"; }
-active() { vm systemctl is-active --quiet tinydroid; }
-end_device() { if active; then say "Ending Tinydroid"; vm sudo systemctl stop tinydroid; fi; }
+active() { if native; then own_active; else vm systemctl is-active --quiet tinydroid; fi; }
+last_words() { if native; then tail -n 20 "$BASE/log"; else vm journalctl --no-pager -q -o cat -u tinydroid -n 20; fi; }
+end_device() { if vm systemctl is-active --quiet tinydroid; then say "Ending Tinydroid"; vm sudo systemctl stop tinydroid; fi; }
 program() {
     end_device
     if [ -n "$package" ]; then
@@ -186,6 +232,7 @@ program() {
 }
 
 plan() {
+    [ "$arch" != x86_64 ] || say "(An Intel Mac needs none of this with a package of the program for macOS: docs/building.md, \"macOS\".)"
     say "Tinydroid needs Linux, so this sets up a small Linux machine on this Mac (macOS $version, $arch). It fetches"
     lima || say "  - Lima $LIMA, free software that runs the machine, from github.com/lima-vm"
     say "  - Debian 13, about 350 MB, from cloud.debian.org"
@@ -198,6 +245,12 @@ and builds the program in there. That can take half an hour, and up to 10 GB on 
 that apps may see. Nothing of the system is changed, and no password is needed. \"tools/mac.sh remove\" deletes it again."
 }
 setup() {
+    if for_mac || { native && [ -z "$package" ]; }; then if [ -n "$package" ]; then own_setup; fi; return; fi
+    if native; then
+        # (the apps and their data stay in storage/)
+        say "This package is for a Linux machine, which takes the place of the program that is there"
+        own_stop; rm -rf "$BASE/program"
+    fi
     if ! { lima && there; }; then
         [ "$major" -ge 13 ] || old
         plan; ask "Go on?" || exit 1
@@ -220,14 +273,14 @@ start() {
     else
         ! nc -z 127.0.0.1 "$port" 2> /dev/null || die "Another program on this Mac has port $port. Choose another one: tools/mac.sh --port 8090"
         say "Starting Tinydroid"
-        vm bash -c "$RUN" tinydroid "$port" "$(language)" ${1+"$@"} || die "Tinydroid could not be started"
+        if native; then own_run ${1+"$@"}; else vm bash -c "$RUN" tinydroid "$port" "$(language)" ${1+"$@"} || die "Tinydroid could not be started"; fi
         echo "$port" > "$BASE/port"
     fi
     u=http://localhost:$port
     k=0
     until answers "$port"; do
         k=$((k + 1))
-        if ! active; then vm journalctl --no-pager -q -o cat -u tinydroid -n 20; die "Tinydroid has ended. Its last words are above."; fi
+        if ! active; then last_words; die "Tinydroid has ended. Its last words are above."; fi
         [ "$k" -lt 60 ] || die "Nothing answers at $u. \"tools/mac.sh log\" shows what Tinydroid has printed."
         sleep 1
     done
@@ -236,17 +289,22 @@ start() {
 Camera, microphone and place are those of the browser, which asks you first. \"tools/mac.sh stop\" ends it."
 }
 
-need() { { lima && there; } || die "There is no Tinydroid here yet. \"tools/mac.sh\" sets it up."; }
+need() { native || { lima && there; } || die "There is no Tinydroid here yet. \"tools/mac.sh\" sets it up."; }
 case "$what" in
     start) setup; start ${1+"$@"};;
-    update) if lima && there; then start_machine; program; else setup; fi; start;;
-    stop) need; if runs; then end_device; "$limactl" stop "$VM"; fi;;
-    extras) need; start_machine; vm bash -c "$EXTRAS" || die "They could not be installed"; say "They are used from the next start of Tinydroid on.";;
-    log) need; runs || die "The machine does not run"; vm journalctl --no-pager -o cat -u tinydroid;;
-    shell) need; start_machine; vm bash -l;;
+    update)
+        if native && [ -z "$package" ]; then die "This Tinydroid came as a package. A newer one takes its place with: tools/mac.sh --package FILE"; fi
+        if [ -z "$package" ] && lima && there; then start_machine; program; else setup; fi; start;;
+    stop) need; if native; then own_stop; elif runs; then end_device; "$limactl" stop "$VM"; fi;;
+    extras)
+        need; ! native || die "There is no machine here that needs them: Tinydroid uses the browser and the fonts of this Mac. docs/usage.md says which."
+        start_machine; vm bash -c "$EXTRAS" || die "They could not be installed"; say "They are used from the next start of Tinydroid on.";;
+    log) need; if native; then cat "$BASE/log"; else runs || die "The machine does not run"; vm journalctl --no-pager -o cat -u tinydroid; fi;;
+    shell) need; ! native || die "There is no machine here: Tinydroid runs on this Mac itself"; start_machine; vm bash -l;;
     remove)
-        need; say "This deletes the machine with all apps and their data, and what is in $BASE. The folder $SHARED stays."
+        need; say "This deletes Tinydroid with all apps and their data, and what is in $BASE. The folder $SHARED stays."
         ask "Delete it?" || exit 1
-        "$limactl" delete --force "$VM" || die "The machine could not be deleted"
-        rm -rf "$BASE/lima" "$BASE/vm" "$BASE/machine.yaml" "$BASE/port"; rmdir "$BASE" 2> /dev/null || true;;
+        own_stop
+        if lima && there; then "$limactl" delete --force "$VM" || die "The machine could not be deleted"; fi
+        rm -rf "$BASE/lima" "$BASE/vm" "$BASE/machine.yaml" "$BASE/port" "$BASE/program" "$BASE/storage" "$BASE/log" "$BASE/pid"; rmdir "$BASE" 2> /dev/null || true;;
 esac
