@@ -139,6 +139,24 @@ fn movie(vm: &mut Vm, d: Vec<u8>) -> NRes {
 /// A bitmap that a parcel carries: the pixels themselves, for they do not leave this process
 #[derive(Clone)]
 struct Sent { b: Rc<Bmp>, density: i32 }
+/// The same for a file: density, whether it is solid, whether somebody may draw on it, and a PNG, or a JPEG for a big one that is solid. None: it is no bitmap, or an empty one
+pub fn packed(x: &Rc<dyn std::any::Any>) -> Option<Vec<u8>> {
+    let s = x.downcast_ref::<Sent>()?;
+    if s.b.w <= 0 || s.b.h <= 0 { return None; }
+    let (b, solid, free) = (convert(&s.b, Fmt::Rgba), s.b.opaque.get(), !s.b.immutable.get());
+    let (w, h) = (b.w as usize, b.h as usize);
+    let d = b.px.borrow();
+    let get = |x: usize, y: usize| b.get(&d, x as i32, y as i32);
+    let mut v = s.density.to_le_bytes().to_vec();
+    v.extend([solid as u8, free as u8]);
+    v.extend(if solid && w * h > 256 * 256 && w.max(h) < 65536 { crate::gfx::jpeg::encode(w, h, 92, &get) } else { crate::gfx::image::encode_png(w, h, solid, &get) });
+    Some(v)
+}
+pub fn unpacked(v: &[u8]) -> Option<Rc<dyn std::any::Any>> {
+    let b = crate::gfx::image::decode(v.get(6..)?, 1)?;
+    b.opaque.set(v[4] != 0); b.immutable.set(v[5] == 0);
+    Some(Rc::new(Sent { b: Rc::new(b), density: i32::from_le_bytes(v[..4].try_into().unwrap()) }))
+}
 
 pub fn register(n: &mut Nats) {
     n.class("Landroid/graphics/Bitmap;");
@@ -170,7 +188,7 @@ pub fn register(n: &mut Nats) {
         let p = vm.get_field(a.r(0), "mNativePtr") as i64;
         let Some(s) = parcel_get::<Sent>(p) else { return err("Ljava/lang/RuntimeException;", "Could not read bitmap from parcel blob.") };
         let free = !s.b.immutable.get();
-        let b = if free { let c = convert(&s.b, s.b.fmt); number(vm, &c); Rc::new(c) } else { s.b };
+        let b = if free { let c = convert(&s.b, s.b.fmt); number(vm, &c); Rc::new(c) } else { /* (it comes from a file) */ if s.b.gen.get() == 0 { number(vm, &s.b); } s.b };
         wrap_bitmap(vm, b, s.density, None, free)
     });
     n.n("nativeCopyAshmem", |vm, a| { let s = bmp(a.j(0)); let b = convert(s, s.fmt); number(vm, &b); new_bitmap(vm, b, -1, None, false) });

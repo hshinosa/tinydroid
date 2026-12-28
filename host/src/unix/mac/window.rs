@@ -2,7 +2,7 @@
 //! (window.js says what is different in there). The device is another process, started by this one: it goes on as it does without a window, and may replace itself by the next app (`again`),
 //! after which macOS would have closed any window that it had. docs/architecture.md has more about that. Everything here happens on the main thread, so the state is static.
 use super::objc::*;
-use super::{blue, place};
+use super::{blue, note, place};
 use crate::{os, Opt};
 use std::ffi::CStr;
 use std::os::fd::AsRawFd;
@@ -138,7 +138,7 @@ pub fn js(code: &str) { let t = s(); unsafe { if !t.web.is_null() { send!(t.web,
 /// A text as the page writes it
 pub fn quoted(x: &str) -> String { let mut o = String::from("\""); for c in x.chars() { match c { '"' | '\\' => { o.push('\\'); o.push(c); } c if c < ' ' || c == '\u{2028}' || c == '\u{2029}' => o += &format!("\\u{:04x}", c as u32), c => o.push(c) } } o.push('"'); o }
 /// A line for the device, as the page sends them (serve.rs). It waits until there is somebody.
-fn tell(line: &str) { let t = s(); if t.up { js(&format!("say({})", quoted(line))); } else { t.wait.push(line.into()); } }
+pub fn tell(line: &str) { let t = s(); if t.up { js(&format!("say({})", quoted(line))); } else { t.wait.push(line.into()); } }
 /// A key of the device, with Ctrl or without. (What stands in the field that takes letters has nothing to do with it any more)
 fn key(code: i32, ctrl: bool) { js(&format!("$('t').value = last = ''; key({code}, {})", if ctrl { 0x3000 } else { 0 })); }
 /// What the page says (window.js): the first word is what it is about
@@ -158,7 +158,8 @@ fn heard(m: &str) {
         "reveal" => unsafe { show(v) },
         "language" => { lang::speak(v); unsafe { bar(); buttons(); } }
         "place" => place::ask(v),
-        "settings" => unsafe { send!(send!(class(c"NSWorkspace"), c"sharedWorkspace"), c"openURL:", url("x-apple.systempreferences:com.apple.preference.security?Privacy_LocationServices") => Id; i8); },
+        "settings" => unsafe { let p = if v == "note" { "notifications" } else { "security?Privacy_LocationServices" }; send!(send!(class(c"NSWorkspace"), c"sharedWorkspace"), c"openURL:", url(&format!("x-apple.systempreferences:com.apple.preference.{p}")) => Id; i8); },
+        "note" => note::ask(v),
         "blue" => blue::ask(v),
         _ => {}
     }
@@ -414,7 +415,7 @@ const METHODS: &[(&CStr, *const (), &CStr)] = &[
     (c"webView:createWebViewWithConfiguration:forNavigationAction:windowFeatures:", outside as *const (), c"@@:@@@@"),
     (c"webView:decidePolicyForNavigationAction:decisionHandler:", go as *const (), c"v@:@@@?"), (c"webViewWebContentProcessDidTerminate:", broken as *const (), c"v@:@"),
 ];
-extern "C" fn began(_: Id, _: Id, _: Id) { unsafe { open(); start(None); picture(); } }
+extern "C" fn began(_: Id, _: Id, _: Id) { unsafe { /* (before this is over, or macOS does not say which notification it was started for) */ note::begin(); open(); start(None); picture(); } }
 /// However it ends, by the menu, the red button, the Dock or because somebody logs out: the window goes, and this waits until the device has saved. (Everything happens in here: the answer
 /// "later" would depend on a loop of the system that does not run in every case.)
 extern "C" fn quit(_: Id, _: Id, _: Id) -> usize {
@@ -429,7 +430,11 @@ extern "C" fn quit(_: Id, _: Id, _: Id) -> usize {
     }
     1
 }
-extern "C" fn reopen(_: Id, _: Id, _: Id, _: i8) -> i8 { unsafe { let w = s().wnd; send!(w, c"deminiaturize:", NIL => Id; ()); send!(w, c"makeKeyAndOrderFront:", NIL => Id; ()); } 0 }
+extern "C" fn reopen(_: Id, _: Id, _: Id, _: i8) -> i8 { front(); 0 }
+/// Whatever covers it, it is to be seen now.
+pub fn front() { unsafe { let w = s().wnd; send!(w, c"deminiaturize:", NIL => Id; ()); send!(w, c"makeKeyAndOrderFront:", NIL => Id; ()); send!(s().app, c"activateIgnoringOtherApps:", 1 => i8; ()); } }
+/// Does somebody look at it and work with it?
+pub fn seen() -> bool { unsafe { send!(s().app, c"isActive"; i8) != 0 && send!(s().wnd, c"isVisible"; i8) != 0 && send!(s().wnd, c"isMiniaturized"; i8) == 0 } }
 extern "C" fn sure(_: Id, _: Id, _: Id) -> i8 { 1 }
 extern "C" fn files(_: Id, _: Id, _: Id, l: Id) { unsafe { take(l) } }
 extern "C" fn close(_: Id, _: Id, _: Id) -> i8 { unsafe { send!(s().app, c"terminate:", NIL => Id; ()); } 0 }
