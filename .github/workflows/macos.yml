@@ -61,6 +61,10 @@ jobs:
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with: { name: 'logs-${{ matrix.mac }}', path: shots, retention-days: 7, if-no-files-found: ignore }
       - if: always()
-        run: cargo test --profile quick -p tinydroid-core --lib
+        run: |
+          cargo test --profile quick -p tinydroid-core --lib && exit 0
+          # which one takes the others down, and where
+          T=$(ls -t target/quick/build/tinydroid-core/*/out/tinydroid_core-* target/quick/deps/tinydroid_core-* 2> /dev/null | grep -v '\.' | head -1)
+          "$T" --test-threads=1 2>&1 | tail -4; lldb --batch -o run -k 'bt 12' -k 'register read' -k 'disassemble -c 6' -k quit -- "$T" --test-threads=1 2>&1 | tail -60; exit 1
       - if: always()
         run: cargo test --profile quick -p tinydroid
