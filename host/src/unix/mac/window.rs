@@ -158,6 +158,7 @@ fn heard(m: &str) {
         "reveal" => unsafe { show(v) },
         "language" => { lang::speak(v); unsafe { bar(); buttons(); } }
         "place" => place::ask(v),
+        "settings" => unsafe { send!(send!(class(c"NSWorkspace"), c"sharedWorkspace"), c"openURL:", url("x-apple.systempreferences:com.apple.preference.security?Privacy_LocationServices") => Id; i8); },
         "blue" => blue::ask(v),
         _ => {}
     }

@@ -4,23 +4,36 @@
   const tell = m => webkit.messageHandlers.tiny.postMessage(m), $ = i => document.getElementById(i);
   const tiny = window.tiny = {};
   // ---- what the device and the page tell each other ----
-  let heard = 0;
   const Socket = window.WebSocket;
   window.WebSocket = class extends Socket {
     constructor(u) {
       super(u);
       // (sound begins without a click here)
-      this.addEventListener('open', () => setTimeout(() => { listen(); tell('up'); }));
+      this.addEventListener('open', () => setTimeout(() => { listen(); if (!ac.onstatechange) { last = performance.now(); ac.onstatechange = () => state('changes'); } tell('up'); }));
       this.addEventListener('close', () => tell('down'));
       this.addEventListener('message', e => {
         if (typeof e.data === 'string') { if (/^(pick|reveal|language|fps)\b/.test(e.data)) tell(e.data); return; }
         if (new Uint16Array(e.data, 0, 1)[0]) return;
-        heard = performance.now(); if (ac && ac.state === 'suspended') ac.resume();
+        sounds(e.data);
       });
     }
   };
-  // a Mac does not go to sleep while somebody could make sounds
-  setInterval(() => { if (typeof ac !== 'undefined' && ac && ac.state === 'running' && performance.now() - heard > 10000) ac.suspend(); }, 5000);
+  // A Mac does not go to sleep while somebody could make sounds, so without any for a while there is nobody who could. WebKit also stops the sound by itself, when a microphone begins or another
+  // program wants it ("interrupted"). In both cases the next sound brings it back, and what comes until then waits: a short one would be over before that.
+  let last = 0, wait = [], woken = 0;
+  const awake = () => typeof ac !== 'undefined' && ac && ac.state === 'running';
+  const late = () => { const l = wait; wait = []; for (const p of l) hear(p); };
+  const sounds = d => {
+    last = performance.now();
+    if (!ac) return;
+    if (awake()) return late();
+    wait.push(new Int16Array(d, 4)); if (wait.length > 40) wait.shift();
+    if (performance.now() - woken < 1000) return;
+    woken = performance.now();
+    ac.resume().then(() => { woken = 0; late(); }, () => { woken = 0; });
+  };
+  const state = why => tell(`sound ${why}: ${typeof ac !== 'undefined' && ac ? ac.state : 'none'}`);
+  setInterval(() => { if (awake() && performance.now() - last > 10000) { ac.suspend(); state('is not needed'); } }, 5000);
   addEventListener('DOMContentLoaded', () => {
     const s = document.createElement('style'), c = $('c');
     s.textContent = `html,body{height:100%;overflow:hidden;background:#000}body{display:block!important}#p{position:static!important;padding:0!important;border-radius:0!important;background:none!important;box-shadow:none!important}
@@ -33,6 +46,7 @@
     new MutationObserver(() => tell('mem ' + $('m').textContent)).observe($('m'), { childList: true, characterData: true, subtree: true });
     if ($('tb')) tell('tilt');
     // (nothing is held back here: a service that is missing is one that the device does not have)
+    if (S.ear) { const f = S.ear; S.ear = async a => { state('before the microphone is ' + a[0]); await f(a); state('after the microphone is ' + a[0]); }; }
     if (S.gatt) { const f = S.gatt; S.gatt = a => { if (a[1] === 'miss') say(`sense gatt ${a[0]} ok 0`); else return f(a); }; S.gatt.off = f.off; }
     addEventListener('contextmenu', e => e.preventDefault());
     c.focus();
@@ -47,6 +61,14 @@
   };
   const again = () => { if (!seen.size) fix = null; tell('place ' + (seen.size ? [...seen.values()].some(w => w.fine) ? 'fine' : 'on' : 'off')); };
   tiny.place = (latitude, longitude, accuracy, altitude, altitudeAccuracy, speed, heading, timestamp) => { fix = { coords: { latitude, longitude, accuracy, altitude, altitudeAccuracy, speed, heading }, timestamp }; for (const w of [...seen.values()]) w.ok(fix); };
+  // (once for each reason is enough: whoever closes it knows)
+  const refused = new Set();
+  tiny.refused = on => {
+    if (refused.has(on)) return; refused.add(on);
+    const d = document.createElement('div'), p = document.createElement('p'), b = (t, f, c) => { const x = document.createElement('button'); x.textContent = t; x.className = c; x.onclick = () => { d.remove(); f(); $('c').focus(); }; d.append(x); };
+    p.textContent = on ? `[[macOS does not let Tinydroid know the location. That can be changed in System Settings, Privacy and Security, Location Services.]]` : `[[Location Services are turned off on this Mac, so apps get no location. They can be turned on in System Settings, Privacy and Security, Location Services.]]`;
+    d.className = 'place'; d.append(p); b(`[[Open System Settings]]`, () => tell('settings'), 'go'); b(`[[Close]]`, () => { }, ''); $('b').append(d);
+  };
   tiny.lost = code => { for (const w of [...seen.values()]) if (w.no) w.no({ code, message: '' }); };
   Object.defineProperty(Navigator.prototype, 'geolocation', { get: () => place, configurable: true });
   // ---- Bluetooth: `navigator.bluetooth` as the page knows it from Chrome, made of what CoreBluetooth says (blue.rs). The list to choose from is our own, and every service can be used ----

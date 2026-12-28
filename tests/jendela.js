@@ -10,7 +10,7 @@ const log = () => fs.readFileSync(out + '/log', 'utf8'), said = (s, n = 1) => wa
   const door = net.createServer(); await new Promise(r => door.listen(0, '127.0.0.1', r)); const port = door.address().port, f = fs.openSync(out + '/log', 'a');
   const dev = spawn(bin, [apk, '--sys', image, '--data', data, '--size', '600x1066', '--dpi', '266', '--serve', String(port), '--under', `3,${process.pid}`, '--log', '4'], { stdio: ['ignore', f, f, door._handle.fd], env: { ...process.env, TINYDROID_SAY: 'It has stopped.' } });
   const over = new Promise(r => dev.on('exit', (code, signal) => r([code, signal]))); door.close();
-  const b = await chromium.launch({ headless: false, args: ['--headless=new', '--autoplay-policy=no-user-gesture-required'] }), p = await b.newPage({ viewport: { width: 300, height: 533 } }), errors = [], told = [];
+  const b = await chromium.launch({ headless: false, args: ['--headless=new', '--autoplay-policy=no-user-gesture-required', '--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'] }), p = await b.newPage({ viewport: { width: 300, height: 533 } }), errors = [], told = [];
   p.on('pageerror', e => errors.push(e.message));
   // (the page may be closed before it has heard an answer)
   const js = c => p.evaluate(c), later = c => js(c).catch(() => { }), wrote = [];
@@ -45,6 +45,19 @@ const log = () => fs.readFileSync(out + '/log', 'utf8'), said = (s, n = 1) => wa
   // where the computer is
   await js('window.seen = []; window.w = navigator.geolocation.watchPosition(p => seen.push(p.coords.latitude + " " + p.coords.altitude), e => seen.push("no " + e.code), { enableHighAccuracy: true })');
   ok('it asks for the place', await heard('place fine')); await js('tiny.place(-6.2, 106.8, 35, null, null, null, null, 1)'); await js('tiny.lost(1)'); await js('navigator.geolocation.clearWatch(w)'); ok('and stops', await heard('place off')); ok('the place', await js('seen.join()') === '-6.2 null,no 1', await js('seen.join()'));
+  // Location Services turned off for the whole Mac: said once, with the way there, and whoever asks later is heard again
+  const off = 'tiny.refused(false); tiny.lost(2)', place = 'navigator.geolocation.getCurrentPosition(p => seen.push(p.coords.latitude), e => seen.push(e.code))', asked = () => told.filter(m => m === 'place on').length;
+  await js('seen = []; ' + place); await wait(() => asked() === 1); await js(off); const card = p.locator('#b .place'); ok('it says that the place is turned off', await card.count() === 1 && /turned off on this Mac/.test(await card.textContent())); await p.screenshot({ path: out + '/place.png' });
+  await card.locator('.go').click(); ok('the way to the settings', await heard('settings') && !await card.count());
+  await js(place); ok('it can be asked again', await wait(() => asked() === 2)); await js(off); ok('said once', !await card.count());
+  await js(place); await wait(() => asked() === 3); await js('tiny.place(-6.2, 106.8, 35, null, null, null, null, 1)'); ok('and it works when it is turned on', await js('seen.join()') === '2,2,-6.2', await js('seen.join()'));
+  await js('tiny.refused(true)'); ok('a real no is another sentence', /does not let/.test(await card.textContent())); await card.locator('button').last().click();
+  // whatever stops the sound, the next one brings it back and is not lost
+  await js(`window.beeps = 0; { const f = AudioBufferSourceNode.prototype.start; AudioBufferSourceNode.prototype.start = function (...a) { beeps++; return f.apply(this, a); }; } window.beep = () => ws.dispatchEvent(new MessageEvent('message', { data: new ArrayBuffer(4 + 1920) }))`);
+  await js('S.ear(["on"])'); ok('the sound when the microphone begins', await heard('sound before the microphone is on') && await heard('sound after the microphone is on')); await js('ac.suspend()'); ok('it says when it stops', await heard('sound changes: suspended'));
+  const before = await js('beeps'); await js('beep(); beep(); beep()'); ok('sound while the microphone hears', await wait(() => js('ac.state === "running"')) && await wait(() => js('beeps >= ' + (before + 3))), await js('ac.state + " " + beeps') + ' from ' + before);
+  await js('S.ear(["off"])'); ok('and when it ends', await heard('sound after the microphone is off')); await js('ac.suspend().then(() => beep())'); ok('sound after the microphone', await wait(() => js('ac.state === "running" && beeps >= ' + (before + 4))), await js('ac.state + " " + beeps'));
+  const more = await js('beeps'); await js('beep()'); ok('each one once', await js('beeps') === more + 1, await js('beeps') + ' from ' + more);
   // turned, as from the menu
   await js('say("turn")'); ok('it is turned', await heard('shape 1066 600')); await js('say("turn")'); ok('and back', await wait(() => told.filter(m => m === 'shape 600 1066').length === 2));
   // an app that the window has brought; names that lead elsewhere are none
