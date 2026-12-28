@@ -181,7 +181,7 @@ The first lines of each script say which scenes there are and what the numbers m
 
 For OpenGL without a graphics card, `TINYDROID_GL=gpu,direct,window,nodraw` leaves out the drawing and shows what everything else takes. `tools/gl/harness` runs our own renderer on scenes and recordings, and compares two versions of it. `tools/gl/strict.sh` runs its comparisons with OpenGL as macOS has it, and `TINYDROID_GL=gpu,core` a whole device, both with Mesa.
 
-With the feature `trace`, `tinydroid --gl check` lets the graphics card draw some scenes, compares them with our own renderer, and says how long it takes to fetch a frame; it ends with 1 if a scene is wrong. `tests/putaran` is a small game that prints its frames per second.
+With the feature `trace`, `tinydroid --gl check` lets the graphics card draw some scenes, compares them with our own renderer, and says how long it takes to fetch a frame; it ends with 1 if a scene is wrong. On a Mac without a graphics card, as virtual ones are, `TINYDROID_GL=soft` takes Apple's renderer on the processor for that, and `soft,direct` also sends its frames straight into the window. `tests/putaran` is a small game that prints its frames per second.
 
 Memory is what this project is about. A change that takes more of it needs a reason, and `python3 tests/memori.py` before and after belongs into the pull request if it touches the runtime.
 

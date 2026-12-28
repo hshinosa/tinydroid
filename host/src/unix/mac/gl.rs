@@ -1,7 +1,8 @@
 //! OpenGL of a Mac through CGL: no window, no Objective-C, and all of it in one library that is loaded when somebody wants it. What it has is OpenGL 4.1 without anything old
 //! (core/src/gl/strict.rs).
 //! A MacBook may have two cards. The one inside of the processor draws, and the big one stays asleep, unless a game runs: asking for a context without the word for "I can change" wakes it up,
-//! and the screen moves to it, too. TINYDROID_GL=integrated or discrete chooses by hand.
+//! and the screen moves to it, too. TINYDROID_GL=integrated or discrete chooses by hand, and
+//! soft takes Apple's renderer on the processor: for tests on a Mac without a card, as virtual ones are (soft,direct: into the window, too).
 use super::glass::{self, Pane};
 use super::objc::far;
 use std::ffi::{c_char, CStr};
@@ -16,7 +17,8 @@ struct One { id: i32, mb: i32 }
 
 /// What CGL says to its own errors
 fn why(text: unsafe extern "C" fn(i32) -> *const c_char, e: i32) -> String { let p = unsafe { text(e) }; if p.is_null() { format!("error {e}") } else { format!("{} (error {e})", unsafe { CStr::from_ptr(p) }.to_string_lossy()) } }
-fn cards(text: unsafe extern "C" fn(i32) -> *const c_char) -> Vec<One> {
+/// `soft`: those that are none
+fn cards(text: unsafe extern "C" fn(i32) -> *const c_char, soft: bool) -> Vec<One> {
     unsafe {
         let [q, d, k] = [c"CGLQueryRendererInfo", c"CGLDescribeRenderer", c"CGLDestroyRendererInfo"].map(|n| far(LIB, n));
         if q == 0 || d == 0 || k == 0 { return vec![]; }
@@ -32,7 +34,7 @@ fn cards(text: unsafe extern "C" fn(i32) -> *const c_char) -> Vec<One> {
             // its number, whether it is a real one, its screen, its memory, the version of OpenGL that it has
             let (id, real, on, mb, ver) = (g(70), g(73), g(129), g(131), g(133));
             eprintln!("gl: card {id:#x}: {}, {mb} MB, OpenGL {ver}, {}", if real != 0 { "accelerated" } else { "drawn by the processor" }, if on != 0 { "with a screen" } else { "without a screen" });
-            if real != 0 && ver >= 4 { o.push(One { id, mb }); }
+            if (real != 0) != soft && ver >= 4 { o.push(One { id, mb }); }
         }
         drop(l);
         o
@@ -49,20 +51,23 @@ pub fn open(_: bool) -> Result<Box<dyn Driver>, String> {
         let mut c = Cgl { pix: 0, make: f!(c"CGLCreateContext"), kill: f!(c"CGLDestroyContext"), cur: f!(c"CGLSetCurrentContext"), text, size: (0, 0), panes: vec![], of: 0, at: 0 };
         let env = std::env::var("TINYDROID_GL").unwrap_or_default();
         let has = |w: &str| env.split(',').any(|x| x == w);
+        let soft = has("soft");
         let big = has("discrete") || game() && !has("integrated");
-        let l = cards(text);
+        let l = cards(text, soft);
         let one = choose(&l, big);
         // OpenGL 4.1, a real card and nothing instead of it, also one without a screen; this very card, and that it need not be woken up
-        let base = [99, 0x4100, 73, 72, 96, 8, 24, 11, 8];
+        let base: &[&[i32]] = if soft { &[&[99, 0x4100], &[96], &[8, 24], &[11, 8]] } else { &[&[99, 0x4100], &[73], &[72], &[96], &[8, 24], &[11, 8]] };
+        let ask = |l: &[&[i32]], pix: &mut P| -> i32 { let (a, mut n) = ([&l.concat()[..], &[0]].concat(), 0); *pix = 0; format(a.as_ptr(), pix, &mut n) };
         let id = one.map_or(vec![], |o| vec![70, o.id]);
-        let calm = if big { vec![] } else { vec![101] };
+        let calm = if big || soft { vec![] } else { vec![101] };
         for more in [[&id[..], &calm[..]].concat(), id.clone(), calm.clone(), vec![]] {
-            let a: Vec<i32> = base.iter().chain(&more).copied().chain([0]).collect();
-            let mut n = 0;
-            let e = format(a.as_ptr(), &mut c.pix, &mut n);
-            if e == 0 && c.pix != 0 { eprintln!("gl: wanted {}: {:x?} with {more:?}", if big { "the big card" } else { "the card of the processor" }, one); return Ok(Box::new(c)); }
-            eprintln!("gl: no pixel format with {more:?}: {}", if e == 0 { "no card fits".into() } else { why(text, e) });
+            let l = [base, &[&more[..]]].concat();
+            let e = ask(&l, &mut c.pix);
+            if e == 0 && c.pix != 0 { eprintln!("gl: wanted {}: {one:x?} with {:?}", if soft { "no card" } else if big { "the big card" } else { "the card of the processor" }, l.concat()); return Ok(Box::new(c)); }
+            eprintln!("gl: no pixel format with {:?}: {}", l.concat(), if e == 0 { "no card fits".into() } else { why(text, e) });
         }
+        // whose fault is it? (numbers of CGLTypes.h: 73 accelerated, 72 nothing instead, 96 also without a screen, 99 the version)
+        for k in 0..base.len() { let l: Vec<&[i32]> = base.iter().enumerate().filter(|(i, _)| *i != k).map(|(_, a)| *a).collect(); let mut p = 0; let e = ask(&l, &mut p); eprintln!("gl: without {:?}: {}", base[k], if p != 0 { "there is one".into() } else { why(text, e) }); }
         Err("no card of this Mac has OpenGL 4.1".into())
     }
 }
