@@ -16,18 +16,15 @@ Nothing here has a date.
 | What | Where to begin |
 |---|---|
 | Notifications on the desktop of Windows and Linux; Tinydroid.app has them | `java/tinydroid/Notes.java`, `host/src/unix/mac/note.rs` |
-| Alarms and jobs run only while their app is open, because one app is alive at a time | `java/tinydroid/Misc.java`, `Jobs.java` |
+| Work in the background: a `SyncAdapter` runs only while its app is open; ringing ends when another app is opened; `BOOT_COMPLETED` is never sent; jobs that wait for a change of a content address run only while their app is open; the computer is not woken | `java/tinydroid/Later.java`, `Sync.java` |
 | Processes of an app besides its main one ([why there are none](#more-than-one-process-for-an-app)): a service that a manifest puts into one is not started unless the app binds to it | `java/tinydroid/Am.java`, `Pm.aside` |
 | Another app beside the one that is open cannot ask for permissions, has services and receivers that an intent without a package does not find, and takes the whole process with it if its native code fails | `java/tinydroid/Guest.java`, `Atm.java`, `Pm.java` |
 | `<queries>` in a manifest is not looked at: an app for Android 11 without `QUERY_ALL_PACKAGES` does not see the others | `sees` in `java/tinydroid/Pm.java` |
 | The debugger cannot change code while it runs ("Apply Changes"), drop frames, count the objects of a class, or tell when threads wait for each other's locks; there is none for native code | `core/src/debug/jdwp.rs`, `core/src/a64/` |
 | Location for pages in a WebView (`onGeolocationPermissionsShowPrompt`) | `java/tinydroid/WebPage.java`, `java/tinydroid/Place.java` |
-| The camera for native code (`ACameraManager`) | `core/src/a64/parts.rs`, `java/tinydroid/Lens.java` |
 | A decoder for H.265 with more than 8 bits; now only apps that bring their own can play these | `core/src/vp9/` shows how one keeps more than 8 bits |
-| Encoders for AMR and Opus: recordings are AAC | `core/src/sound/aac.rs` shows how one is built in, `java/tinydroid/Encoder.java` how it gets to the apps |
+| Encoder and decoder for AMR; recordings that ask for it are AAC. The half of Opus that is made for voices (SILK) at few bits, which the decoder knows and the encoder does not | `core/src/sound/opus/encode.rs` shows how one is built in, `java/tinydroid/Tones.java` how it gets to the apps |
 | Encoders for H.265 and VP9; H.264 is there | `core/src/h264/encode.rs` shows how one is built in, `java/tinydroid/Avc.java` how it gets to the apps |
-| `AMediaCodec_setAsyncNotifyCallback`: native code has to ask for its buffers | `java/tinydroid/Ndk.java` |
-| Recording what the device plays (`AudioPlaybackCaptureConfiguration`) | `java/tinydroid/Mirror.java`, `java/tinydroid/Mic.java` |
 | Showing PDF files (`PdfRenderer`) | `core/src/fw/pdf.rs` |
 | Printing on paper; now a page becomes a PDF file | `java/tinydroid/Paper.java` |
 | RenderScript that an app brings itself; the ready-made scripts work | `core/src/fw/script.rs` |

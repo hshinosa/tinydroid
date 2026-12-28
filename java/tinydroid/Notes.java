@@ -252,6 +252,7 @@ public abstract class Notes extends INotificationManager.Stub {
         }
         try { tell(x, c, old != null); } catch (RuntimeException e) { android.util.Log.w("tinydroid", "notification for the desktop", e); }
         changed(x);
+        Later.show(pkg, n);
         if (wait > 0) h.postDelayed(() -> gone(x), wait);
     }
     /** `every`: also one that belongs to a service in the foreground, which the app itself cannot take away */

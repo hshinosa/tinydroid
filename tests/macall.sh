@@ -5,5 +5,5 @@ cd "$(dirname "$0")" || exit 1; A=$(cd "$1" && pwd); mkdir -p "$2"; O=$(cd "$2" 
 echo "== letters"; bash letters.sh "$A" "$O"
 echo "== notifications"; mkdir -p "$O/note"; cp do.js "$O/note/"; open -n -W "$A" --args --data "$O/note-data" --shot "$O/note,45000"; grep notifications: "$O/note-data/window.log"
 cp "$A/Contents/MacOS/tinydroid" tinydroid
-echo "== graphics card"; bash run.sh "$A"
+echo "== graphics card"; bash run.sh "$A" "$O"
 echo "== the end"; } > "$O/all.txt" 2>&1

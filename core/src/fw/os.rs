@@ -541,8 +541,8 @@ pub fn register(n: &mut Nats) {
     n.n("write_non_chained", |_, _| Ok(0));
     n.class("Landroid/os/SystemClock;");
     n.n("uptimeMillis", |vm, _| Ok(vm.host.now() / 1_000_000));
-    n.n("elapsedRealtime", |vm, _| Ok(vm.host.now() / 1_000_000));
-    n.n("elapsedRealtimeNanos", |vm, _| Ok(vm.host.now()));
+    n.n("elapsedRealtime", |vm, _| Ok((vm.host.now() + guests::slept()) / 1_000_000));
+    n.n("elapsedRealtimeNanos", |vm, _| Ok(vm.host.now() + guests::slept()));
     fn busy(vm: &Vm) -> u64 { vm.t().ns + vm.host.now().saturating_sub(vm.since) }
     n.n("currentThreadTimeMillis", |vm, _| Ok(busy(vm) / 1_000_000));
     n.n("currentThreadTimeMicro", |vm, _| Ok(busy(vm) / 1000));

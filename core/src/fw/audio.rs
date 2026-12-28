@@ -27,11 +27,25 @@ pub struct Track {
     at: usize, loops: (usize, usize, i32),
     part: f64, last: [i16; 2], before: [i16; 2], pos: u64, written: u64, vol: [f32; 2], under: u32, dry: bool,
     marker: u32, period: u32, peer: u32, params: u32,
-    kind: usize, /* how loud each side was at last: what changes does so within a moment, or it would crack */ loud: Option<[f32; 2]>,
-    session: u32, chain: Option<Box<super::effects::Chain>>,
+    kind: usize, /* how loud each side was at last, with the volume of the device and without: what changes does so within a moment, or it would crack */ loud: Option<[f32; 4]>,
+    session: u32, chain: Option<Box<super::effects::Chain>>, from: From,
+}
+/// Who plays something and what for (AudioAttributes.USAGE_*), and whether the app that does will have nobody record it: record.rs asks when it records what the device plays.
+#[derive(Clone, Default)]
+pub struct From { pub pkg: Rc<str>, pub usage: i32, pub shy: bool }
+impl From {
+    /// `flags`: those of AudioAttributes; 1 << 10 and 1 << 12 are FLAG_NO_MEDIA_PROJECTION and FLAG_NO_SYSTEM_CAPTURE
+    pub fn new(vm: &mut Vm, usage: i32, flags: u32) -> From { let p = super::guests::name(vm); let a = &vm.ext.fw.audio; From { shy: flags & (1 << 10 | 1 << 12) != 0 || a.shy.contains(&p), pkg: p.into(), usage } }
+    pub fn of(vm: &mut Vm, attrs: Ref) -> From { let (u, f) = if attrs == 0 { (1, 0) } else { (vm.get_field(attrs, "mUsage") as i32, vm.get_field(attrs, "mFlags") as u32) }; From::new(vm, u, f) }
+    /// What was made for a kind of sound (AudioManager.STREAM_*), as AudioAttributes turns it into a usage
+    pub fn stream(vm: &mut Vm, s: i32) -> From { From::new(vm, match s { 0 => 2, 1 | 7 => 13, 2 => 6, 4 => 4, 5 => 5, 6 => 2, 8 => 3, 10 => 11, _ => 1 }, 0) }
 }
 #[derive(Default)]
-pub struct Audio { pub effects: super::effects::Effects, tracks: Vec<Rc<RefCell<Track>>>, at: u64, session: u32, out: Vec<i16>, /* how loud each kind of sound is: 0 to 1 */ levels: Option<[f32; 12]> }
+pub struct Audio { pub effects: super::effects::Effects, tracks: Vec<Rc<RefCell<Track>>>, at: u64, session: u32, out: Vec<i16>, /* how loud each kind of sound is: 0 to 1 */ levels: Option<[f32; 12]>, /* apps that will have nobody record what they play from now on (AudioManager.setAllowedCapturePolicy) */ pub shy: std::collections::HashSet<String> }
+impl Audio {
+    /// Until when it has given all that was to be heard
+    pub fn at(&self) -> u64 { self.at }
+}
 impl Audio {
     /// The file with the volumes is another one.
     pub fn again(&mut self) { self.levels = None; }
@@ -47,9 +61,8 @@ fn levels(vm: &mut Vm) -> [f32; 12] {
     l
 }
 /// Which kind of sound this is for: the numbers of AudioManager.STREAM_*
-fn kind(vm: &Vm, attrs: Ref) -> usize {
-    if attrs == 0 { return MUSIC; }
-    match vm.get_field(attrs, "mUsage") as i32 { 2 => 0, 3 => 8, 4 => 4, 5 | 7..=10 => 5, 6 => 2, 11 => 10, 13 => 1, 16 => 11, _ => MUSIC }
+fn kind(usage: i32) -> usize {
+    match usage { 2 => 0, 3 => 8, 4 => 4, 5 | 7..=10 => 5, 6 => 2, 11 => 10, 13 => 1, 16 => 11, _ => MUSIC }
 }
 
 fn tr(h: u64) -> &'static Rc<RefCell<Track>> { unsafe { &*(h as usize as *const Rc<RefCell<Track>>) } }
@@ -77,16 +90,21 @@ impl Track {
     }
 }
 /// Let time pass: `n` frames of output are due since last time.
-fn advance(vm: &mut Vm) {
+pub fn advance(vm: &mut Vm) {
     let now = vm.host.now();
     if vm.ext.fw.audio.levels.is_none() && !vm.ext.fw.audio.tracks.is_empty() { let l = levels(vm); vm.ext.fw.audio.levels = Some(l); }
+    let taps = vm.ext.fw.record.taps();
     let au = &mut vm.ext.fw.audio;
     if !au.tracks.iter().any(|t| matches!(t.borrow().st, St::Playing | St::Draining)) { au.at = now; return; }
     // after a pause of the whole machine nothing is caught up
     if now - au.at > 1_000_000_000 { au.at = now - 100_000_000; }
     let n = ((now - au.at) as u128 * RATE as u128 / 1_000_000_000) as usize;
     if n == 0 { return; }
+    for m in &taps { m.borrow_mut().quiet(au.at); }
     au.at += n as u64 * 1_000_000_000 / RATE as u64;
+    // for each one that records this, and for one track
+    let mut caught = vec![vec![[0f32; 2]; n]; taps.len()];
+    let mut own: Vec<[f32; 2]> = vec![];
     let mut mix = vec![0i32; n * 2];
     let mut say: Vec<(u32, i32)> = vec![];
     let levels = au.levels.unwrap_or([1.; 12]);
@@ -97,11 +115,14 @@ fn advance(vm: &mut Vm) {
         let step = t.rate as f64 / RATE as f64;
         if fx { let s = t.session; au.effects.chain(s, &mut t.chain); } else { t.chain = None; }
         let p0 = t.pos;
-        let goal = t.vol.map(|v| v * levels[t.kind]);
+        let goal = [t.vol[0] * levels[t.kind], t.vol[1] * levels[t.kind], t.vol[0], t.vol[1]];
         let mut vol = t.loud.replace(goal).unwrap_or(goal);
-        let turn = [(goal[0] - vol[0]) / n as f32, (goal[1] - vol[1]) / n as f32];
+        let turn: [f32; 4] = std::array::from_fn(|i| (goal[i] - vol[i]) / n as f32);
+        let heard: Vec<bool> = taps.iter().map(|m| m.borrow().hears(&t.from)).collect();
+        let tapped = heard.contains(&true);
+        own.clear();
         for k in 0..n {
-            vol[0] += turn[0]; vol[1] += turn[1];
+            for i in 0..4 { vol[i] += turn[i]; }
             t.part += step;
             while t.part >= 1. {
                 match t.next() {
@@ -114,20 +135,20 @@ fn advance(vm: &mut Vm) {
                 }
             }
             // between two samples lies a straight line; at the rate of the output there is nothing between them
-            if t.chain.is_some() {
-                let f = if step == 1. { 1. } else { t.part as f32 };
-                let (b, l) = (t.before, t.last);
-                let v = t.chain.as_mut().unwrap().pass(std::array::from_fn(|c| b[c] as f32 + (l[c] as f32 - b[c] as f32) * f));
-                for c in 0..2 { mix[k * 2 + c] += (v[c] * vol[c]) as i32; }
-            }
-            else if step == 1. { mix[k * 2] += (t.last[0] as f32 * vol[0]) as i32; mix[k * 2 + 1] += (t.last[1] as f32 * vol[1]) as i32; }
-            else { let f = t.part as f32; for c in 0..2 { let (a, b) = (t.before[c] as f32, t.last[c] as f32); mix[k * 2 + c] += ((a + (b - a) * f) * vol[c]) as i32; } }
+            let f = if step == 1. { 1. } else { t.part as f32 };
+            let (b, l) = (t.before, t.last);
+            let mut v: [f32; 2] = std::array::from_fn(|c| b[c] as f32 + (l[c] as f32 - b[c] as f32) * f);
+            if let Some(c) = &mut t.chain { v = c.pass(v); }
+            for c in 0..2 { mix[k * 2 + c] += (v[c] * vol[c]) as i32; }
+            if tapped { own.push([v[0] * vol[2], v[1] * vol[3]]); }
             if t.st == St::Stopped { break; }
         }
+        for (to, _) in caught.iter_mut().zip(&heard).filter(|x| *x.1) { for (o, v) in to.iter_mut().zip(&own) { o[0] += v[0]; o[1] += v[1]; } }
         let p1 = t.pos;
         if t.marker != 0 && p0 < t.marker as u64 && p1 >= t.marker as u64 { say.push((t.peer, 3)); }
         if t.period != 0 && p0 / t.period as u64 != p1 / t.period as u64 { say.push((t.peer, 4)); }
     }
+    for (m, v) in taps.iter().zip(caught) { m.borrow_mut().catch(v.into_iter()); }
     if vm.host.listening() {
         au.out.clear();
         au.out.extend(mix.iter().map(|v| (*v).clamp(-32768, 32767) as i16));
@@ -221,7 +242,8 @@ pub fn register(n: &mut Nats) {
         if !matches!(fmt, 2 | 3 | 4) { return Ok(-17i64 as u64); }
         if vm.heap.r32(a.r(9), 8) == 0 { vm.ext.fw.audio.session += 8; let s = vm.ext.fw.audio.session; vm.heap.w32(a.r(9), 8, s); }
         let peer = vm.global(a.r(1));
-        let mut t = Track { rate: r, own_rate: r, ch, fmt, cap: 0, st: St::Stopped, q: VecDeque::new(), fixed: if a.i(8) == 0 { Some(Rc::new(Pcm { ch: 2, v: vec![] })) } else { None }, at: 0, loops: (0, 0, 0), part: 0., last: [0; 2], before: [0; 2], pos: 0, written: 0, vol: [1.; 2], under: 0, dry: false, marker: 0, period: 0, peer, params: 0, kind: kind(vm, a.r(2)), loud: None, session: vm.heap.r32(a.r(9), 8), chain: None };
+        let from = From::of(vm, a.r(2));
+        let mut t = Track { rate: r, own_rate: r, ch, fmt, cap: 0, st: St::Stopped, q: VecDeque::new(), fixed: if a.i(8) == 0 { Some(Rc::new(Pcm { ch: 2, v: vec![] })) } else { None }, at: 0, loops: (0, 0, 0), part: 0., last: [0; 2], before: [0; 2], pos: 0, written: 0, vol: [1.; 2], under: 0, dry: false, marker: 0, period: 0, peer, params: 0, kind: kind(from.usage), loud: None, session: vm.heap.r32(a.r(9), 8), chain: None, from };
         t.cap = (a.u(7) as usize / t.frame()).max(r as usize / 50);
         let t = Rc::new(RefCell::new(t));
         vm.ext.fw.audio.tracks.push(t.clone());
@@ -299,18 +321,20 @@ pub fn register(n: &mut Nats) {
 pub struct Voice(Rc<RefCell<Track>>);
 impl Voice {
     /// `fmt` as in AudioFormat: 2 for 16 bits, 3 for 8 bits, 4 for floats
-    pub fn new(vm: &mut Vm, rate: u32, ch: u32, fmt: u32) -> Voice {
+    pub fn new(vm: &mut Vm, rate: u32, ch: u32, fmt: u32, from: From) -> Voice {
         advance(vm);
-        let t = Rc::new(RefCell::new(Track { rate, own_rate: rate, ch: ch.max(1), fmt, cap: usize::MAX, st: St::Stopped, q: VecDeque::new(), fixed: None, at: 0, loops: (0, 0, 0), part: 0., last: [0; 2], before: [0; 2], pos: 0, written: 0, vol: [1.; 2], under: 0, dry: false, marker: 0, period: 0, peer: 0, params: 0, kind: MUSIC, loud: None, session: 0, chain: None }));
+        let t = Rc::new(RefCell::new(Track { rate, own_rate: rate, ch: ch.max(1), fmt, cap: usize::MAX, st: St::Stopped, q: VecDeque::new(), fixed: None, at: 0, loops: (0, 0, 0), part: 0., last: [0; 2], before: [0; 2], pos: 0, written: 0, vol: [1.; 2], under: 0, dry: false, marker: 0, period: 0, peer: 0, params: 0, kind: kind(from.usage), loud: None, session: 0, chain: None, from }));
         vm.ext.fw.audio.tracks.push(t.clone());
         Voice(t)
     }
     /// Something short that is all there. `loops`: how often more, -1 for ever
-    pub fn of(vm: &mut Vm, p: Rc<Pcm>, rate: u32, loops: i32) -> Voice {
-        let v = Voice::new(vm, rate, p.ch as u32, 2);
+    pub fn of(vm: &mut Vm, p: Rc<Pcm>, rate: u32, loops: i32, from: From) -> Voice {
+        let v = Voice::new(vm, rate, p.ch as u32, 2, from);
         { let mut t = v.0.borrow_mut(); t.loops = (0, p.len(), loops); t.fixed = Some(p); }
         v
     }
+    /// It is for something else than it was made for.
+    pub fn aim(&self, from: From) { let mut t = self.0.borrow_mut(); t.kind = kind(from.usage); t.from = from; }
     pub fn over(&self) -> bool { self.0.borrow().st == St::Stopped }
     pub fn loops(&self, n: i32) { self.0.borrow_mut().loops.2 = n; }
     pub fn feed(&self, vm: &mut Vm, d: &[u8]) {

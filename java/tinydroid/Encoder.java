@@ -48,7 +48,7 @@ final class Encoder implements Runnable {
         /** MediaCodec.getInputImage for the buffer at an address */
         default Image image(long at, int size) { return null; }
     }
-    static final Kind[] ALL = { new Aac(), new Avc() };
+    static final Kind[] ALL = { Tones.AAC, Tones.OPUS, new Avc() };
 
     static int find(String s, boolean mime) { for (int i = 0; i < ALL.length; i++) if ((mime ? ALL[i].mime : ALL[i].name).equalsIgnoreCase(s)) return i; return -1; }
 

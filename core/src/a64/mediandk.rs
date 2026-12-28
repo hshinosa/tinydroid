@@ -34,10 +34,14 @@ pub fn key(name: &str) -> Option<u64> {
     Some(std::ffi::CString::new(k).unwrap().into_raw() as usize as u64)
 }
 fn call(vm: &mut Vm, c: &mut Ctx, op: u32) -> NRes {
-    let k = super::jni::ready(vm, "Ltinydroid/Ndk;")?;
+    let x = std::array::from_fn(|i| if i == 2 && FNS[op as usize].1 { if FNS[op as usize].0.ends_with("Float") { c.cpu.v[0][0] & 0xffff_ffff } else { c.cpu.v[0][0] } } else { c.cpu.x[i] });
+    ask(vm, "Ltinydroid/Ndk;", op, x)
+}
+/// The function `call` of a class of ours, whose answer is that of the function that native code has called
+pub(super) fn ask(vm: &mut Vm, class: &str, op: u32, x: [u64; 6]) -> NRes {
+    let k = super::jni::ready(vm, class)?;
     let m = vm.method(k, "call", "(IJJJJJJ)J");
-    let mut a = vec![op];
-    for i in 0..6 { let x = if i == 2 && FNS[op as usize].1 { if FNS[op as usize].0.ends_with("Float") { c.cpu.v[0][0] & 0xffff_ffff } else { c.cpu.v[0][0] } } else { c.cpu.x[i] }; a.push(x as u32); a.push((x >> 32) as u32); }
+    let a: Vec<u32> = std::iter::once(op).chain(x.into_iter().flat_map(|x| [x as u32, (x >> 32) as u32])).collect();
     Err(Trap::call(m, &a).then(|vm, _, r| { let c = vm.ctx().unwrap(); c.cpu.w(0, r.unwrap_or(-10000i64 as u64)); Ok(0) }, &[], 0).catching().retry())
 }
 fn go(vm: &mut Vm, c: &mut Ctx) -> NRes {
@@ -54,9 +58,9 @@ pub fn register(n: &mut Nats) {
     n.class("Ltinydroid/Ndk;");
     // what a Surface of Java holds, for the window of native code
     n.n("surface", |_, a| Ok(crate::handle(super::ndk::window_surface(a.j(0) as u64))));
-    // for AImageReader: the window of its Surface, the end of that, somebody's function, and what native code calls a HardwareBuffer
+    // for AImageReader: the window of its Surface, the end of that, a function of the app, and what native code calls a HardwareBuffer
     n.n("windowOf", |vm, a| Ok(super::ndk::window_for(vm, a.r(0))));
     n.n("leave", |_, a| { super::ndk::window_release(a.j(0) as u64); Ok(0) });
-    n.n("tell", |vm, a| super::proc::call(vm, a.j(0) as u64, &[a.j(2) as u64, a.j(4) as u64], |_, _, _| Ok(0), &[]));
+    n.n("run", |vm, a| { let x: Vec<u64> = (0..vm.heap.len(a.r(2))).map(|i| vm.heap.r64(a.r(2), 8 + i * 8)).collect(); super::proc::call(vm, a.j(0) as u64, &x, |_, _, _| Ok(0), &[]) });
     n.n("hard", |vm, a| Ok(crate::fw::hard::hard(vm, a.r(0)).map_or(0, |h| std::rc::Rc::as_ptr(h) as u64)));
 }

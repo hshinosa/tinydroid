@@ -240,12 +240,12 @@ pub fn take(vm: &mut Vm, n: usize) -> Option<(usize, u64, [f32; 16])> {
             o.at = if moves { now + o.every } else { u64::MAX };
             if !moves || o.moved < FAR { continue; }
             let i = q.on.remove(k).i;
-            return Some((i, now, m.says(i, now)));
+            return Some((i, now + super::guests::slept(), m.says(i, now)));
         }
         if now - o.at > LATE { o.at += (now - o.at) / o.every * o.every; }
         let (i, at) = (o.i, o.at);
         o.at += o.every;
-        return Some((i, at, m.says(i, at)));
+        return Some((i, at + super::guests::slept(), m.says(i, at)));
     }
 }
 pub fn due(vm: &mut Vm, n: usize) -> bool { let now = vm.host.now(); queue(vm, n).is_some_and(|q| next(q) <= now) }

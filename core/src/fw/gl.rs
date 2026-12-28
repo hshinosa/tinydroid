@@ -73,8 +73,10 @@ pub fn context(vm: &mut Vm) -> Option<&'static mut Context> {
     if let Some((h, c)) = e.hot { if h == t { return Some(unsafe { &mut *c }); } }
     let c = *e.cur.get(&t)?;
     // as on a phone, a frame gets its memory when something is drawn into it, in the size that the window has by then: an app that asks for the size after the device was turned, and draws once, relies on that
-    if let Some(s) = e.surfs.get(&c.draw) { if surf(&s.rc).fresh() { fit(s); } }
+    let new = e.surfs.get(&c.draw).is_some_and(|s| { let q = surf(&s.rc); let old = (q.w, q.h); if q.fresh() { fit(s); } (q.w, q.h) != old });
     let c: *mut Context = &mut **e.ctxs.get_mut(&c.ctx)?;
+    // (the graphics card has to be told where that is)
+    if new { let c = unsafe { &mut *c }; if c.gpu.is_some() { host::attach(c); } }
     e.hot = Some((t, c));
     Some(unsafe { &mut *c })
 }

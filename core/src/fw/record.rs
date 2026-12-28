@@ -1,7 +1,7 @@
 // Some texts follow Android (Apache-2.0), see NOTICE
 //! Recording: AudioRecord, and below it what OpenSL ES, AAudio and MediaRecorder record with. The microphone (senses.rs) has one channel and 48000 samples a second; whoever records gets the rate,
 //! the channels and the kind of numbers that he asks for. As long as nothing comes from it, because somebody still has to allow it or because it is mute, there is silence that takes just as long:
-//! a loop that reads does not stand still.
+//! a loop that reads does not stand still. The same with what the device itself plays (`Tap`, for AudioPlaybackCaptureConfiguration): it comes from the mixer (audio.rs), on both sides.
 use super::os::*;
 use super::{guests, senses};
 use crate::natives::lang::err;
@@ -14,7 +14,7 @@ const HZ: u64 = senses::RATE;
 /// Waves of the highest tone on each side of a sample that count for it, and how finely the table knows them
 const WAVES: usize = 24; const FINE: usize = 64;
 /// From 48000 samples a second to another rate, without the tones that the new one cannot have
-struct Turn { rate: u64, /* sin(x) / x with a window */ tab: Vec<f32>, /* waves for each sample that comes in */ cut: f32, /* samples that came in, the number of the first of them, and of the next that goes out */ x: Vec<f32>, at: i64, n: u64 }
+struct Turn { rate: u64, /* sin(x) / x with a window */ tab: Vec<f32>, /* waves for each sample that comes in */ cut: f32, /* samples of both sides that came in, the number of the first of them, and of the next that goes out */ x: Vec<[f32; 2]>, at: i64, n: u64 }
 impl Turn {
     fn new(rate: u32) -> Turn {
         let bessel = |x: f64| { let (mut s, mut t) = (1., 1.); for k in 1..40 { t *= (x / 2. / k as f64).powi(2); s += t; } s };
@@ -23,7 +23,7 @@ impl Turn {
         Turn { rate: rate as u64, tab, cut: 0.92 * (rate as f32 / HZ as f32).min(1.), x: vec![], at: 0, n: 0 }
     }
     fn half(&self) -> i64 { (WAVES as f32 / self.cut) as i64 + 1 }
-    fn put(&mut self, s: impl Iterator<Item = f32>, out: &mut dyn FnMut(f32)) {
+    fn put(&mut self, s: impl Iterator<Item = [f32; 2]>, out: &mut dyn FnMut([f32; 2])) {
         self.x.extend(s);
         let h = self.half();
         loop {
@@ -31,13 +31,13 @@ impl Turn {
             let (i, part) = ((self.n * HZ / self.rate) as i64, (self.n * HZ % self.rate) as f32 / self.rate as f32);
             if i + h >= self.at + self.x.len() as i64 { break; }
             let first = (i - h + 1).max(self.at);
-            let mut v = 0.;
+            let mut v = [0.; 2];
             for (k, x) in self.x[(first - self.at) as usize..=(i + h - self.at) as usize].iter().enumerate() {
                 let u = ((first + k as i64 - i) as f32 - part).abs() * self.cut * FINE as f32;
                 let j = u as usize;
-                if j < WAVES * FINE { let a = self.tab[j]; v += x * (a + (self.tab[j + 1] - a) * (u - j as f32)); }
+                if j < WAVES * FINE { let a = self.tab[j]; let k = a + (self.tab[j + 1] - a) * (u - j as f32); v = [v[0] + x[0] * k, v[1] + x[1] * k]; }
             }
-            out(v * self.cut);
+            out(v.map(|v| v * self.cut));
             self.n += 1;
         }
         let old = ((self.n * HZ / self.rate) as i64 - h - self.at).clamp(0, self.x.len() as i64);
@@ -45,11 +45,15 @@ impl Turn {
     }
 }
 
+/// What one may hear of that which the device plays: which packages, and what for: a bit for each AudioAttributes.USAGE_*. `id`: the yes that it is for (java/tinydroid/Mic.java); nobody any more when that is over
+pub struct Tap { id: i32, pkgs: Vec<String>, usages: u32 }
 /// Somebody who records. `fmt` as in AudioFormat: 2 for 16 bits, 3 for 8 bits, 4 for floats
 pub struct Mic {
     pub rate: u32, pub ch: u32, pub fmt: u32, pub cap: usize, source: i32, session: u32, port: u32, peer: u32,
     on: bool, /* the microphone runs for this one, too */ ear: bool, turn: Option<Turn>,
-    q: VecDeque<f32>, /* those that were there, that somebody took, and that found no room */ pub pos: u64, pub read: u64, pub lost: u64, over: bool,
+    /// not the microphone, but what the device plays
+    tap: Option<Tap>,
+    q: VecDeque<[f32; 2]>, /* those that were there, that somebody took, and that found no room */ pub pos: u64, pub read: u64, pub lost: u64, over: bool,
     /// the next sample of the microphone; since when it goes on, when the last one came, and samples until then, with those of silence
     from: u64, since: u64, last: u64, fed: u64,
     marker: u32, marked: bool, period: u32, next: u64,
@@ -57,6 +61,10 @@ pub struct Mic {
 pub type MicRc = Rc<RefCell<Mic>>;
 #[derive(Default)]
 pub struct Record { all: Vec<MicRc>, ports: u32, session: u32, /* AudioManager.setMicrophoneMute */ pub deaf: bool }
+impl Record {
+    /// Those that record what the device plays
+    pub fn taps(&self) -> Vec<MicRc> { self.all.iter().filter(|m| { let m = m.borrow(); m.on && m.tap.is_some() }).cloned().collect() }
+}
 
 /// May the package that asks listen? The permission, and what somebody has said about it since (java/tinydroid/Pm.java and Ops.java write these files; 27 is OP_RECORD_AUDIO)
 pub fn may(vm: &mut Vm) -> bool {
@@ -67,13 +75,14 @@ pub fn may(vm: &mut Vm) -> bool {
 fn changed(vm: &mut Vm) { crate::machine::tell(vm, "Ltinydroid/Mic;", "changed(Ljava/lang/String;)V", "") }
 impl Mic {
     /// None: there is no microphone, or none of this kind
-    pub fn new(vm: &mut Vm, rate: u32, ch: u32, fmt: u32, cap: usize, source: i32, session: u32) -> Option<MicRc> {
-        if !senses::there(vm) || !(4000..=192_000).contains(&rate) || !(1..=8).contains(&ch) || !matches!(fmt, 2 | 3 | 4) { return None; }
+    pub fn new(vm: &mut Vm, rate: u32, ch: u32, fmt: u32, cap: usize, source: i32, session: u32) -> Option<MicRc> { Mic::of(vm, rate, ch, fmt, cap, source, session, None) }
+    fn of(vm: &mut Vm, rate: u32, ch: u32, fmt: u32, cap: usize, source: i32, session: u32, tap: Option<Tap>) -> Option<MicRc> {
+        if tap.is_none() && !senses::there(vm) || !(4000..=192_000).contains(&rate) || !(1..=8).contains(&ch) || !matches!(fmt, 2 | 3 | 4) { return None; }
         let r = &mut vm.ext.fw.record;
         r.ports += 1;
         // (sessions of players have numbers of their own: audio.rs)
         if session == 0 { r.session += 8; }
-        let m = Mic { rate, ch, fmt, cap: cap.max(rate as usize / 50), source, session: if session == 0 { r.session + 100_001 } else { session }, port: r.ports + 1000, peer: 0, on: false, ear: false, turn: None, q: VecDeque::new(), pos: 0, read: 0, lost: 0, over: false, from: 0, since: 0, last: 0, fed: 0, marker: 0, marked: false, period: 0, next: 0 };
+        let m = Mic { rate, ch, fmt, cap: cap.max(rate as usize / 50), source, session: if session == 0 { r.session + 100_001 } else { session }, port: r.ports + 1000, peer: 0, on: false, ear: false, turn: None, tap, q: VecDeque::new(), pos: 0, read: 0, lost: 0, over: false, from: 0, since: 0, last: 0, fed: 0, marker: 0, marked: false, period: 0, next: 0 };
         let m = Rc::new(RefCell::new(m));
         r.all.push(m.clone());
         Some(m)
@@ -82,16 +91,30 @@ impl Mic {
     pub fn on(&self) -> bool { self.on }
     pub fn session(&self) -> u32 { self.session }
     pub fn ready(&self) -> usize { self.q.len() }
-    fn put(&mut self, v: f32) { if self.q.len() < self.cap + self.rate as usize / 5 { self.q.push_back(v); self.pos += 1; self.over = false; } else { if !self.over { self.lost += 1; } self.over = true; } }
-    fn feed(&mut self, s: impl Iterator<Item = f32>) {
+    fn put(&mut self, v: [f32; 2]) { if self.q.len() < self.cap + self.rate as usize / 5 { self.q.push_back(v); self.pos += 1; self.over = false; } else { if !self.over { self.lost += 1; } self.over = true; } }
+    /// Does it want to hear this, and may it?
+    pub fn hears(&self, f: &super::audio::From) -> bool { self.tap.as_ref().is_some_and(|t| !f.shy && (0..32).contains(&f.usage) && t.usages >> f.usage & 1 != 0 && t.pkgs.iter().any(|p| **p == *f.pkg)) }
+    /// Nothing was to be heard from where it is until then.
+    pub fn quiet(&mut self, until: u64) {
+        let due = until.saturating_sub(self.since) as u128 * HZ as u128 / 1_000_000_000;
+        // (the device itself may have stood still: that is no silence that anybody wants to have)
+        if due as u64 > self.fed + 2 * HZ { self.since = until - self.fed * 1_000_000_000 / HZ; } else { let k = (due as u64).saturating_sub(self.fed); if k > 0 { self.catch((0..k).map(|_| [0.; 2])); } }
+        self.last = until;
+    }
+    pub fn catch(&mut self, s: impl Iterator<Item = [f32; 2]>) { self.feed(s.map(|v| v.map(|v| v.clamp(-32768., 32767.)))); }
+    fn feed(&mut self, s: impl Iterator<Item = [f32; 2]>) {
         match self.turn.take() { None => for v in s { self.fed += 1; self.put(v); }, Some(mut t) => { let mut n = 0; t.put(s.inspect(|_| n += 1), &mut |v| self.put(v)); self.fed += n; self.turn = Some(t); } }
     }
     /// Up to so many moments, as the app wants them; answers how many there were.
     pub fn take(&mut self, to: &mut [u8]) -> usize {
         let (n, f) = ((to.len() / self.frame()).min(self.q.len()), self.frame());
         for (v, o) in self.q.drain(..n).zip(to.chunks_exact_mut(f)) {
-            let i = v.round_ties_even().clamp(-32768., 32767.) as i16;
-            match self.fmt { 3 => o.fill(((i >> 8) + 128) as u8), 4 => for o in o.chunks_exact_mut(4) { o.copy_from_slice(&(v / 32768.).clamp(-1., 1.).to_le_bytes()); }, _ => for o in o.chunks_exact_mut(2) { o.copy_from_slice(&i.to_le_bytes()); } }
+            let v = if self.ch == 1 { [(v[0] + v[1]) / 2.; 2] } else { v };
+            for (k, o) in o.chunks_exact_mut(f / self.ch as usize).enumerate() {
+                let v = v[k & 1];
+                let i = v.round_ties_even().clamp(-32768., 32767.) as i16;
+                match self.fmt { 3 => o[0] = ((i >> 8) + 128) as u8, 4 => o.copy_from_slice(&(v / 32768.).clamp(-1., 1.).to_le_bytes()), _ => o.copy_from_slice(&i.to_le_bytes()) }
+            }
         }
         self.read += n as u64;
         n
@@ -99,10 +122,13 @@ impl Mic {
 }
 /// The microphone begins to run for this one. Whether it may is not known at once: ask `begun`.
 pub fn begin(vm: &mut Vm, m: &MicRc) {
-    if m.borrow().ear { return; }
-    let (from, now) = (senses::listen(vm), vm.host.now());
+    if m.borrow().ear || m.borrow().tap.is_some() && m.borrow().on { return; }
+    let tap = m.borrow().tap.is_some();
+    if tap { super::audio::advance(vm); }
+    let (from, now) = (if tap { 0 } else { senses::listen(vm) }, vm.host.now());
     let mut m = m.borrow_mut();
-    m.ear = true;
+    // (nobody has to be asked for what is here already)
+    if tap { m.on = true; } else { m.ear = true; }
     m.turn = (m.rate as u64 != HZ).then(|| Turn::new(m.rate));
     m.q.clear();
     (m.from, m.since, m.last, m.fed, m.pos, m.read, m.marked, m.over) = (from, now, now, 0, 0, 0, false, false);
@@ -119,7 +145,7 @@ pub fn end(vm: &mut Vm, m: &MicRc) {
     pump(vm, m);
     let (ear, on) = { let mut m = m.borrow_mut(); m.turn = None; (std::mem::take(&mut m.ear), std::mem::take(&mut m.on)) };
     if ear { senses::leave(vm); }
-    if on { changed(vm); }
+    if on && m.borrow().tap.is_none() { changed(vm); }
 }
 pub fn close(vm: &mut Vm, m: &MicRc) {
     end(vm, m);
@@ -131,16 +157,17 @@ pub fn close(vm: &mut Vm, m: &MicRc) {
 pub fn pump(vm: &mut Vm, m: &MicRc) {
     if !m.borrow().on { return; }
     let now = vm.host.now();
-    let (at, v) = senses::samples(vm, m.borrow().from, usize::MAX);
+    let tap = m.borrow().tap.is_some();
+    let (at, v) = if tap { super::audio::advance(vm); let at = vm.ext.fw.audio.at(); m.borrow_mut().quiet(at); (0, vec![]) } else { senses::samples(vm, m.borrow().from, usize::MAX) };
     let deaf = vm.ext.fw.record.deaf;
     let (peer, says) = {
         let mut m = m.borrow_mut();
         m.from = at + v.len() as u64;
-        if !v.is_empty() { m.last = now; m.feed(v.iter().map(|v| if deaf { 0. } else { *v as f32 })); }
-        else if now - m.last > 250_000_000 {
+        if !v.is_empty() { m.last = now; m.feed(v.iter().map(|v| if deaf { [0.; 2] } else { [*v as f32; 2] })); }
+        else if !tap && now - m.last > 250_000_000 {
             let due = (now - m.since) * HZ / 1_000_000_000;
             // the device itself may have stood still: that is no silence that anybody wants to have
-            if due > m.fed + 2 * HZ { m.since = now; m.fed = 0; } else { let k = due.saturating_sub(m.fed + HZ / 10); m.feed((0..k).map(|_| 0.)); }
+            if due > m.fed + 2 * HZ { m.since = now; m.fed = 0; } else { let k = due.saturating_sub(m.fed + HZ / 10); m.feed((0..k).map(|_| [0.; 2])); }
         }
         let mut says = vec![];
         if m.marker != 0 && !m.marked && m.pos >= m.marker as u64 { m.marked = true; says.push(2u32); }
@@ -260,36 +287,46 @@ pub fn register(n: &mut Nats) {
 
     n.class("Ltinydroid/Mic;");
     n.n("may", |vm, _| Ok(may(vm) as u64));
-    // (recorder, weak reference to it, rate, channels, format, bytes, source, session): its session, 0 if there is no microphone
+    // (recorder, weak reference to it, rate, channels, format, bytes, source, session; for what the device plays the number of the yes to it, which packages and what for): its session, 0 if there is no microphone
     n.n("open", |vm, a| {
         let (rate, ch, fmt) = (a.u(2), a.u(3), a.u(4));
         let f = ch as usize * match fmt { 3 => 1, 4 => 4, _ => 2 };
-        let Some(m) = Mic::new(vm, rate, ch, fmt, a.u(5) as usize / f.max(1), a.i(6), a.u(7)) else { return Ok(0) };
+        let tap = (a.r(9) != 0).then(|| Tap { id: a.i(8), usages: a.u(10), pkgs: (0..vm.heap.len(a.r(9))).map(|i| { let s = vm.heap.r32(a.r(9), 8 + i * 4); vm.str_get(s) }).collect() });
+        let Some(m) = Mic::of(vm, rate, ch, fmt, a.u(5) as usize / f.max(1), a.i(6), a.u(7), tap) else { return Ok(0) };
         let p = vm.global(a.r(1));
         m.borrow_mut().peer = p;
         let s = m.borrow().session;
         vm.set_field(a.r(0), "mNativeRecorderInJavaObj", crate::handle(m));
         Ok(s as u64)
     });
+    // the yes to this is over: from here on there is silence
+    n.n("still", |vm, a| { super::audio::advance(vm); for m in &vm.ext.fw.record.all { if let Some(t) = &mut m.borrow_mut().tap { if t.id == a.i(0) { t.pkgs.clear(); } } } Ok(0) });
+    // the app that asks lets others record what it plays from now on, or not
+    n.n("shy", |vm, a| { let p = guests::name(vm); let s = &mut vm.ext.fw.audio.shy; if a.z(0) { s.insert(p); } else { s.remove(&p); } Ok(0) });
     // for each one that records now: port, session, source, rate, channels, format, whether it hears nothing
     n.n("list", |vm, _| {
         let d = vm.ext.fw.record.deaf as i32;
-        let l: Vec<i32> = vm.ext.fw.record.all.iter().filter(|m| m.borrow().on).flat_map(|m| { let m = m.borrow(); [m.port as i32, m.session as i32, m.source, m.rate as i32, m.ch as i32, m.fmt as i32, d] }).collect();
+        let l: Vec<i32> = vm.ext.fw.record.all.iter().filter(|m| m.borrow().on && m.borrow().tap.is_none()).flat_map(|m| { let m = m.borrow(); [m.port as i32, m.session as i32, m.source, m.rate as i32, m.ch as i32, m.fmt as i32, d] }).collect();
         Ok(vm.arr_ints(&l) as u64)
     });
     n.n("mute", |vm, a| { let on = a.z(0); if std::mem::replace(&mut vm.ext.fw.record.deaf, on) != on { changed(vm); } Ok(0) });
 
-    fn enc(h: i64) -> &'static mut crate::sound::aac::Encoder { unsafe { &mut *(h as usize as *mut crate::sound::aac::Encoder) } }
-    n.class("Ltinydroid/Aac;");
-    n.n("open", |_, a| Ok(crate::sound::aac::Encoder::new(a.u(0), a.u(1) as usize, a.u(2)).map_or(0, crate::handle)));
-    n.n("close(J)V", |_, a| { unsafe { drop(Box::from_raw(enc(a.j(0)))) } Ok(0) });
+    use crate::sound::{aac, opus::encode as opus, Packs};
+    fn enc(h: i64) -> &'static mut dyn Packs { unsafe { &mut **(h as usize as *mut Box<dyn Packs>) } }
+    n.class("Ltinydroid/Tones;");
+    n.n("open", |_, a| {
+        let (rate, ch, bits) = (a.u(1), a.u(2) as usize, a.u(3));
+        let e: Option<Box<dyn Packs>> = if a.z(0) { opus::Encoder::new(rate, ch, bits).map(|e| Box::new(e) as _) } else { aac::Encoder::new(rate, ch, bits).map(|e| Box::new(e) as _) };
+        Ok(e.map_or(0, crate::handle))
+    });
+    n.n("close(J)V", |_, a| { unsafe { drop(Box::from_raw(a.j(0) as usize as *mut Box<dyn Packs>)) } Ok(0) });
     n.n("push", |_, a| {
         let (e, n) = (enc(a.j(0)), a.i(4).max(0) as usize);
         let d = if n == 0 { &[][..] } else { unsafe { std::slice::from_raw_parts(a.j(2) as usize as *const u8, n) } };
-        if a.z(5) { e.push(d.chunks_exact(4).map(|b| f32::from_le_bytes([b[0], b[1], b[2], b[3]]) * 32768.), a.z(6)); } else { e.push(d.chunks_exact(2).map(|b| i16::from_le_bytes([b[0], b[1]]) as f32), a.z(6)); }
+        if a.z(5) { e.push(&mut d.chunks_exact(4).map(|b| f32::from_le_bytes([b[0], b[1], b[2], b[3]]) * 32768.), a.z(6)); } else { e.push(&mut d.chunks_exact(2).map(|b| i16::from_le_bytes([b[0], b[1]]) as f32), a.z(6)); }
         Ok(e.waiting() as u64)
     });
-    n.n("size", |_, a| Ok(enc(a.j(0)).next().map_or(0, |p| p.len()) as u64));
+    n.n("size", |_, a| Ok(enc(a.j(0)).next() as u64));
     n.n("take", |_, a| { if let Some(p) = enc(a.j(0)).pop() { unsafe { std::ptr::copy_nonoverlapping(p.as_ptr(), a.j(2) as usize as *mut u8, p.len()); } } Ok(0) });
     n.n("flush(J)V", |_, a| { enc(a.j(0)).flush(); Ok(0) });
     n.n("setup", |vm, a| { let s = enc(a.j(0)).setup(); Ok(vm.arr_bytes(&s) as u64) });
@@ -308,7 +345,7 @@ mod tests {
                 if hz > 21000. { continue; }
                 let mut t = Turn::new(rate); let mut o = vec![];
                 let x: Vec<f32> = (0..96000).map(|i| ((i as f64 * hz / 48000. * std::f64::consts::TAU).sin() * 10000.) as f32).collect();
-                for p in x.chunks(481) { t.put(p.iter().copied(), &mut |v| o.push(v)); }
+                for p in x.chunks(481) { t.put(p.iter().map(|v| [*v, -*v]), &mut |v| { assert!(v[0] == -v[1]); o.push(v[0]); }); }
                 assert!((o.len() as i64 - 2 * rate as i64).abs() < rate as i64 / 100, "{rate}: {}", o.len());
                 let mid = &o[rate as usize / 4..rate as usize * 5 / 4];
                 let all = (mid.iter().map(|v| (*v as f64).powi(2)).sum::<f64>() / mid.len() as f64).sqrt();

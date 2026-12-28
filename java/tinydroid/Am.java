@@ -206,7 +206,7 @@ public abstract class Am extends IActivityManager.Stub {
         return why;
     }
     /** Whoever has it is there, or will be when the main thread gets to what comes next. (Reading its manifest takes a while: not behind the lock.) */
-    private static boolean there(String pkg) { return pkg.equals(Pm.get().app.packageName) || pkg.equals("android") || Guest.call(pkg) != null; }
+    private static boolean there(String pkg) { if (pkg.equals(Pm.get().app.packageName) || pkg.equals("android")) return true; Guest g = Guest.call(pkg); if (g != null && !pkg.equals(Pm.me())) g.hidden = false; return g != null; }
     private Svc svc(ServiceInfo s) throws RemoteException {
         ComponentName n = new ComponentName(s.packageName, s.name);
         Svc v = svcs.get(n);
@@ -392,7 +392,7 @@ public abstract class Am extends IActivityManager.Stub {
         int fire(int rc, Intent fill, IBinder to, int req, String who, int mask, int vals, Bundle opts) {
             // what it does is done by whoever has made it
             int by = Pm.uid(pkg);
-            if (Sys.who() != by) { int[] r = new int[1]; Far.as(by, () -> r[0] = fire(rc, fill, to, req, who, mask, vals, opts)); return r[0]; }
+            if (Sys.who() != by) { int[] r = new int[1]; Atm t = Atm.get(); Thread was = t.sender; t.sender = Thread.currentThread(); try { Far.as(by, () -> r[0] = fire(rc, fill, to, req, who, mask, vals, opts)); } finally { t.sender = was; } return r[0]; }
             Am am = get();
             // one that works once is used up now, not when it has arrived: somebody else may send it meanwhile
             if (take() == null) return -96;
@@ -406,8 +406,31 @@ public abstract class Am extends IActivityManager.Stub {
             return 0;
         }
     }
+    /** An alarm of an app that is not open (Later). `done` is called when its receivers have dealt with it; a service or an activity goes its own way. */
+    void ring(Pending p, Intent more, Runnable done) {
+        IIntentReceiver heard = new IIntentReceiver.Stub() { public void performReceive(Intent i, int c, String d, Bundle b, boolean o, boolean s, int u) { done.run(); } };
+        Far.as(Pm.uid(p.pkg), () -> {
+            boolean dead;
+            synchronized (pend) { dead = p.dead; if ((p.flags & PendingIntent.FLAG_ONE_SHOT) != 0) { p.dead = true; pend.remove(p); } }
+            if (dead) { done.run(); return; }
+            Intent i = new Intent(p.is[p.is.length - 1]);
+            if (more != null && (p.flags & PendingIntent.FLAG_IMMUTABLE) == 0) i.fillIn(more, 0);
+            if (p.type != ActivityManager.INTENT_SENDER_BROADCAST) { if (p.type == ActivityManager.INTENT_SENDER_ACTIVITY) Atm.get().start(i, i.getType(), null, -1); else startService(app, i, i.getType(), p.type == ActivityManager.INTENT_SENDER_FOREGROUND_SERVICE, p.pkg, null, 0); done.run(); return; }
+            // an old app hears its own messages without saying whom they are for
+            if (i.getComponent() == null && i.getPackage() == null && Pm.get().load(p.pkg).applicationInfo.targetSdkVersion < 26) i.setPackage(p.pkg);
+            broadcastIntentWithFeature(app, null, i, i.getType(), heard, 0, null, null, null, 0, null, true, false, 0);
+        });
+    }
+    /** Does this package do something that others see or need: a service in the foreground, or one that somebody else is bound to? */
+    boolean busy(String pkg) { synchronized (svcs) { for (Svc s : svcs.values()) if (s.n.getPackageName().equals(pkg)) { if (s.note != 0) return true; for (Bind b : s.binds) for (Conn c : b.conns) if (!c.pkg.equals(pkg)) return true; } return false; } }
+    /** An app that nobody sees has services for a minute after it was woken, as on a phone: then those stop that show no notification. */
+    void still(String pkg) {
+        ArrayList<Say> l = new ArrayList<>();
+        synchronized (svcs) { for (Svc s : new ArrayList<>(svcs.values())) if (s.n.getPackageName().equals(pkg) && s.started && s.note == 0) { Log.w("ActivityManager", "Stopping service due to app idle: " + s.n.flattenToShortString()); s.started = false; drop(s, l); } }
+        say(l);
+    }
     final ArrayList<Pending> pend = new ArrayList<>();
-    public IIntentSender getIntentSenderWithFeature(int type, String pkg, String feat, IBinder token, String who, int code, Intent[] is, String[] types, int flags, Bundle opts, int user) { if (pkg == null) pkg = Pm.me(); synchronized (pend) {
+    public IIntentSender getIntentSenderWithFeature(int type, String pkg, String feat, IBinder token, String who, int code, Intent[] is, String[] types, int flags, Bundle opts, int user) { if (pkg == null) pkg = Pm.me(); Alarms.here(pkg); synchronized (pend) {
         for (Pending p : pend) if (!p.dead && p.type == type && p.pkg.equals(pkg) && p.code == code && p.is[0].filterEquals(is[0])) {
             if ((flags & PendingIntent.FLAG_CANCEL_CURRENT) != 0) { p.dead = true; pend.remove(p); break; }
             if ((flags & PendingIntent.FLAG_UPDATE_CURRENT) != 0) p.is = is;

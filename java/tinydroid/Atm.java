@@ -166,7 +166,7 @@ public abstract class Atm extends IActivityTaskManager.Stub {
         long[] m = Sys.memory();
         Apps.write(new java.io.File(Apps.DIR, Apps.key(Boot.file) + ".ram"), String.valueOf(m[1] != 0 ? m[1] : m[0]).getBytes());
         save(Apps.state(pkg));
-        Jobs.save();
+        Later.leave();
         Notes.keep();
         Sync.leave();
         Sys.host(c);
@@ -253,12 +253,13 @@ public abstract class Atm extends IActivityTaskManager.Stub {
         p.writeInt(live.length);
         for (Object o : live) {
             if (o instanceof byte[]) { p.writeInt(-1); p.writeByteArray((byte[]) o); continue; }
-            Am.Pending x = (Am.Pending) o; p.writeInt(x.type); p.writeInt(x.code); p.writeInt(x.flags); p.writeString(x.pkg); p.writeInt(x.is.length); for (Intent i : x.is) put(p, i);
+            put(p, (Am.Pending) o);
         }
         return true;
     }
+    static void put(Parcel p, Am.Pending x) { p.writeInt(x.type); p.writeInt(x.code); p.writeInt(x.flags); p.writeString(x.pkg); p.writeInt(x.is.length); for (Intent i : x.is) put(p, i); }
     /** An intent loses those extras that end with this process. */
-    private static void put(Parcel p, Intent i) {
+    static void put(Parcel p, Intent i) {
         Intent j = new Intent(i);
         Bundle b = i.getExtras();
         j.replaceExtras((Bundle) null);
@@ -275,18 +276,19 @@ public abstract class Atm extends IActivityTaskManager.Stub {
         byte[] b = p.createByteArray();
         if (b == null) return null;
         Object[] live = new Object[p.readInt()];
-        for (int k = 0; k < live.length; k++) {
-            int type = p.readInt();
-            if (type < 0) { live[k] = p.createByteArray(); continue; }
-            int code = p.readInt(), flags = p.readInt() & ~(PendingIntent.FLAG_NO_CREATE | PendingIntent.FLAG_CANCEL_CURRENT | PendingIntent.FLAG_UPDATE_CURRENT); String pkg = p.readString(); Intent[] is = new Intent[p.readInt()];
-            for (int i = 0; i < is.length; i++) is[i] = intent(p);
-            live[k] = Am.get().getIntentSender(type, pkg, null, null, code, is, null, flags, null, 0);
-        }
+        for (int k = 0; k < live.length; k++) { int type = p.readInt(); live[k] = type < 0 ? p.createByteArray() : pending(p, type); }
         Parcel q = Parcel.obtain();
         q.unmarshall(b, 0, b.length); Sys.unseal(q, live); q.setDataPosition(0);
         return q;
     }
-    private static Intent intent(Parcel p) { Intent i = Intent.CREATOR.createFromParcel(p); i.replaceExtras(bundle(p)); return i; }
+    /** One that was written, or the one that is there already and means the same */
+    static Am.Pending pending(Parcel p) { return pending(p, p.readInt()); }
+    private static Am.Pending pending(Parcel p, int type) {
+        int code = p.readInt(), flags = p.readInt() & ~(PendingIntent.FLAG_NO_CREATE | PendingIntent.FLAG_CANCEL_CURRENT | PendingIntent.FLAG_UPDATE_CURRENT); String pkg = p.readString(); Intent[] is = new Intent[p.readInt()];
+        for (int i = 0; i < is.length; i++) is[i] = intent(p);
+        return (Am.Pending) Am.get().getIntentSender(type, pkg, null, null, code, is, null, flags, null, 0);
+    }
+    static Intent intent(Parcel p) { Intent i = Intent.CREATOR.createFromParcel(p); i.replaceExtras(bundle(p)); return i; }
     private static final int FORMAT = 0x4d34;
     // how often the app has started itself again within a minute; its process was ended by an activity in another one; it has crashed
     private int again;
@@ -299,6 +301,14 @@ public abstract class Atm extends IActivityTaskManager.Stub {
      * a new process begins with them. False: nothing ends, what was meant is a process that does not exist here.
      */
     static boolean ending(boolean kill) {
+        // a guest ends itself, and nobody else
+        int u = Sys.who();
+        if (u != Pm.UID && Guest.is(u)) { Guest.ends(u); return false; }
+        boolean r = ends(kill);
+        if (r) Later.leave();
+        return r;
+    }
+    private static boolean ends(boolean kill) {
         Atm t = get();
         String pkg = Pm.get().app == null ? null : Pm.get().app.packageName;
         if (pkg == null || t.leaving != null || t.crashed || Pm.get().home()) return true;
@@ -424,6 +434,8 @@ public abstract class Atm extends IActivityTaskManager.Stub {
     int start(Intent i, String type, IBinder to, int req, String who, Bundle wish) {
         Log.d("ActivityTaskManager", "START u0 " + i + (req >= 0 ? " for result " + req : ""));
         boolean aside = Pm.get().app != null && !Pm.me().equals(Pm.get().app.packageName);
+        // As since Android 10: whoever works in the background shows a notification, and the user decides. (Somebody who taps on that is the one who starts what comes then.)
+        if (aside && Later.hidden(Pm.me()) && !Pm.me().equals(raised) && sender != Thread.currentThread()) { Log.w("ActivityTaskManager", "Background activity start [callingPackage: " + Pm.me() + "; intent: " + i + "] blocked"); return 102; /* START_ABORTED */ }
         if (Ask.PERMS.equals(i.getAction()) && i.getComponent() == null) {
             // (a guest is given nothing here: its questions come when it is the app that is open)
             if (of(to) == null || aside || Ask.open(i.getStringArrayExtra(Ask.NAMES)).isEmpty()) { permissions(i, of(to), req, who); return 0; }
@@ -473,9 +485,21 @@ public abstract class Atm extends IActivityTaskManager.Stub {
      * when a guest opens a page of its own. All others open their app.
      */
     private boolean beside(ActivityInfo a, Intent i, IBinder to, int req) {
-        if (a.packageName.equals(Pm.get().app.packageName) || a.packageName.equals("android") || Store.ours(a.name) || Pm.get().home()) return false;
+        if (a.packageName.equals(raised)) return true;
+        // (what is behind a notification of an app that is not open is that app itself, with all that it can do)
+        if (a.packageName.equals(Pm.get().app.packageName) || a.packageName.equals("android") || Store.ours(a.name) || Pm.get().home() || Later.hidden(a.packageName)) return false;
         return a.packageName.equals(Pm.me()) || req >= 0 && of(to) != null && (i.getFlags() & Intent.FLAG_ACTIVITY_NEW_TASK) == 0;
     }
+    /** The package that may show itself although nobody has asked for it (show) */
+    private String raised;
+    /** This thread sends an intent of somebody else (Am.Pending): a tap on a notification */
+    Thread sender;
+    /** The page of an app that rings while nobody is there: it comes in front of the home screen, beside which the app has begun to ring, and not in a process of its own, where nobody would know of that. */
+    void show(String pkg, Am.Pending p) { raised = pkg; try { p.fire(0, null, null, 0, null, 0, 0, null); } finally { raised = null; } }
+    /** Has this package a page here? */
+    boolean shows(String pkg) { for (Act a : stack) if (!a.finishing && a.info.packageName.equals(pkg)) return true; return false; }
+    /** The home screen, and nothing in front of it */
+    boolean rests() { Act a = top(); return leaving == null && a != null && a == resumed && a.info.packageName.equals(Pm.get().app.packageName) && stack.size() == 1; }
     /** A guest has fallen: its pages go, and who waits for one of them hears that nothing came of it. */
     synchronized void gone(String pkg) {
         for (Act a : new ArrayList<>(stack)) if (a.info.packageName.equals(pkg) && !a.finishing) { a.finishing = true; if (a.to != null) result(a.to, a.req, 0, null, a.who); if (a != resumed) destroy(a); }

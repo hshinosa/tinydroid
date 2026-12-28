@@ -1,13 +1,11 @@
-//! Smaller parts of libandroid, liblog and libcamera2ndk: which fonts there are, comparing configurations, messages with a structure, how warm the device is. There is no
-//! camera; who asks for a list gets an empty one, and who wants one all the same gets an error, and never a pointer that leads nowhere.
+//! Smaller parts of libandroid and liblog: which fonts there are, comparing configurations, messages with a structure, how warm the device is.
 use super::hle::*;
 use super::proc::*;
 use crate::fw::res::Config;
 use crate::vm::*;
 
 const NONE: u64 = 4096;
-/// ACAMERA_ERROR_INVALID_PARAMETER, AMEDIA_ERROR_UNSUPPORTED
-const NO_CAMERA: u64 = -10001i32 as u32 as u64;
+/// AMEDIA_ERROR_UNSUPPORTED
 const UNSUPPORTED: u64 = -10002i32 as u32 as u64;
 /// As the list of the system has it (`fw::text::xml`)
 #[derive(Clone)]
@@ -99,14 +97,4 @@ pub fn functions(r: &mut dyn Table) {
     r.f("AThermal_acquireManager", |_, _| Ok(NONE));
     for n in ["AThermal_releaseManager", "AThermal_getCurrentThermalStatus", "AThermal_registerThermalStatusListener", "AThermal_unregisterThermalStatusListener", "ANativeWindow_setFrameRate", "ANativeWindow_tryAllocateBuffers", "android_setprocnetwork", "android_setsocknetwork"] { r.f(n, |_, _| Ok(0)); }
     r.f("AMediaExtractor_setDataSourceCustom", |_, _| Ok(UNSUPPORTED));
-
-    // ---- cameras ----
-    r.f("ACameraManager_create", |_, _| Ok(NONE));
-    for n in ["ACameraManager_delete", "ACameraManager_deleteCameraIdList", "ACameraManager_registerAvailabilityCallback", "ACameraManager_unregisterAvailabilityCallback", "ACameraManager_registerExtendedAvailabilityCallback", "ACameraManager_unregisterExtendedAvailabilityCallback", "ACameraMetadata_free"] { r.f(n, |_, _| Ok(0)); }
-    // {how many, their names}
-    r.f("ACameraManager_getCameraIdList", |_, c| { static EMPTY: [u64; 3] = [0; 3]; w64(x!(c, 1), &EMPTY as *const _ as usize as u64); Ok(0) });
-    r.f("ACameraManager_getCameraCharacteristics", |_, c| { w64(x!(c, 2), 0); Ok(NO_CAMERA) });
-    r.f("ACameraManager_openCamera", |_, c| { w64(x!(c, 3), 0); Ok(NO_CAMERA) });
-    r.f("ACaptureSessionOutputContainer_create", |_, c| { w64(x!(c, 0), 0); Ok(NO_CAMERA) });
-    for n in ["ACaptureSessionOutput_create", "ACaptureSessionSharedOutput_create", "ACameraOutputTarget_create"] { r.f(n, |_, c| { w64(x!(c, 1), 0); Ok(NO_CAMERA) }); }
 }

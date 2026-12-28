@@ -289,6 +289,8 @@ final class Sync {
         // the app has other things to do first
         if (!every.isEmpty() || !ops.isEmpty()) wake(4000);
     }
+    /** The computer has slept, or its clock was set. */
+    static void slept() { if (me != null) me.wake(0); }
     /** The app is left. */
     static void leave() { if (me != null) me.save(); }
     private synchronized void save() {

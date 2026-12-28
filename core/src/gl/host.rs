@@ -189,7 +189,7 @@ impl Card {
     /// Vertices start anew at this index (only in the big OpenGL).
     fn restart_at(&mut self, n: u32) { static AT: std::sync::OnceLock<usize> = std::sync::OnceLock::new(); let f = *AT.get_or_init(|| self.drv.address(c"glPrimitiveRestartIndex")); if f != 0 { unsafe { std::mem::transmute::<usize, unsafe extern "system" fn(u32)>(f)(n) } } }
     /// Is it a program that draws with the processor and only looks like a card?
-    fn soft(&self) -> bool { ["llvmpipe", "softpipe", "swrast", "SwiftShader", "GDI Generic", "Basic Render"].iter().any(|n| self.name.contains(n)) }
+    fn soft(&self) -> bool { ["llvmpipe", "softpipe", "swrast", "SwiftShader", "GDI Generic", "Basic Render", "Apple Software Renderer"].iter().any(|n| self.name.contains(n)) }
     /// How the pixels of the application lie while we fetch or store some of our own
     fn plain(&self, pack: bool, s: &Store, buf: u32, back: bool) {
         let (d, t) = (Store::default(), if pack { 0x88eb } else { 0x88ec });
@@ -229,7 +229,7 @@ impl Group {
     }
     fn enter(&self) -> Option<u32> { let l = self.ctxs.borrow(); let d = card(); let c = l.iter().find(|c| c.0 == d.cur).or(l.first())?; d.now(c.0); Some(c.1.get()) }
 }
-pub struct Gpu { h: u64, g: Rc<Group>, /* memory of surfaces, and the framebuffer object for each */ fbs: Vec<(Weak<Cell<()>>, u32, u32)>, /* what "0" is: for drawing, for reading */ zero: [u32; 2], packb: Rc<Cell<u32>>, /* textures that are bound, for each unit: the flat one, that of a video */ tex: Vec<[u32; 2]>, /* the program in use looks at videos */ video: bool, sized: bool, strict: Option<Box<strict::Strict>> }
+pub struct Gpu { h: u64, g: Rc<Group>, /* memory of surfaces, and the framebuffer object for each */ fbs: Vec<(Weak<Cell<bool>>, u32, u32)>, /* what "0" is: for drawing, for reading */ zero: [u32; 2], packb: Rc<Cell<u32>>, /* textures that are bound, for each unit: the flat one, that of a video */ tex: Vec<[u32; 2]>, /* the program in use looks at videos */ video: bool, sized: bool, strict: Option<Box<strict::Strict>> }
 impl Drop for Gpu {
     fn drop(&mut self) {
         let d = card();
@@ -267,7 +267,10 @@ pub fn join(c: &mut Context, share: Option<&Context>, get: impl FnOnce() -> Resu
 
 // ---- surfaces ----
 /// Memory of a surface on the card
-pub struct Back { g: Rc<Group>, col: u32, deep: u32, tag: Rc<Cell<()>> }
+pub struct Back { g: Rc<Group>, col: u32, deep: u32, /* has something been drawn since the last frame? */ tag: Rc<Cell<bool>> }
+impl Back { pub fn blank(&self) -> bool { !self.tag.get() } }
+/// Something goes into the picture that "0" is: from here on it keeps its size.
+fn inked(c: &Context) { if c.fd == 0 { if let Some(b) = c.draw.as_ref().and_then(|s| surf(s).card.as_ref()) { b.tag.set(true); } } }
 impl Drop for Back { fn drop(&mut self) { if self.g.enter().is_some() { let n = [self.col, self.deep]; card().glDeleteRenderbuffers(if self.deep != 0 { 2 } else { 1 }, n.as_ptr()); } } }
 /// Without alpha a surface counts as opaque, also when colours are mixed with what is there.
 fn shade(q: &Surface) -> u32 { if q.f.alpha() { 0x8058 } else { 0x8051 } }
@@ -281,7 +284,7 @@ fn zero(c: &mut Context, s: &SurfaceRc) -> u32 {
         q.card = None;
         d.now(g.h);
         let col = memory(shade(q), q.w, q.h);
-        q.card = Some(Back { g: g.g.clone(), col, deep: if q.z || q.st { memory(0x88f0, q.w, q.h) } else { 0 }, tag: Rc::new(Cell::new(())) });
+        q.card = Some(Back { g: g.g.clone(), col, deep: if q.z || q.st { memory(0x88f0, q.w, q.h) } else { 0 }, tag: Rc::new(Cell::new(false)) });
     }
     let b = q.card.as_ref().unwrap();
     d.now(g.h);
@@ -438,6 +441,7 @@ pub fn swap(c: &mut Context, s: &SurfaceRc, win: bool) -> Shown {
     let (q, s_) = (surf(s), s);
     q.frames += 1;
     let f = zero(c, s);
+    if let Some(b) = &q.card { b.tag.set(false); }
     let g = c.gpu.as_ref().unwrap();
     let d = card();
     d.now(g.h);
@@ -583,7 +587,7 @@ fn drawn(c: &mut Context, a: &A) -> u64 {
     d.glActiveTexture(0x84c0 + c.unit as u32);
     0
 }
-macro_rules! draws { ($($n:literal),*) => { [$(($n, |c: &mut Context, a: &A| drawn(c, a))),*] } }
+macro_rules! draws { ($($n:literal),*) => { [$(($n, |c: &mut Context, a: &A| { inked(c); drawn(c, a) })),*] } }
 /// Only for framebuffer objects: "0" is not to be changed.
 fn object(c: &mut Context, a: &A) -> u64 { if (if a.u(0) == 0x8ca8 { c.fr } else { c.fd }) == 0 { return c.fail(INVALID_OPERATION); } pass(c, a) }
 macro_rules! objects { ($($n:literal),*) => { [$(($n, |c: &mut Context, a: &A| object(c, a))),*] } }
@@ -778,7 +782,7 @@ static OWN: &[Named] = &[
     ("glDeleteShader", |c, a| pass(c, a)),
     ("glGetActiveUniform", |c, a| { let r = pass(c, a); video_name(c, a); r }),
     ("glGetProgramiv", |c, a| { if matches!(a.u(1), 0x8741) { w32(a.p(2), 0, 0); return 0; } pass(c, a) }), ("glGetProgramBinary", |c, _| c.fail(INVALID_OPERATION)), ("glShaderBinary", |c, _| c.fail(INVALID_ENUM)), ("glProgramParameteri", |c, a| if a.u(1) == 0x8257 { 0 } else { pass(c, a) }),
-    ("glGetFixedv", |c, _| c.fail(INVALID_ENUM)), ("glClear", |c, a| pass(c, a)), ("glMaxShaderCompilerThreadsKHR", |_, _| 0),
+    ("glGetFixedv", |c, _| c.fail(INVALID_ENUM)), ("glClear", |c, a| { inked(c); pass(c, a) }), ("glClearBufferfv", |c, a| { inked(c); pass(c, a) }), ("glClearBufferiv", |c, a| { inked(c); pass(c, a) }), ("glClearBufferuiv", |c, a| { inked(c); pass(c, a) }), ("glClearBufferfi", |c, a| { inked(c); pass(c, a) }), ("glBlitFramebuffer", |c, a| { inked(c); pass(c, a) }), ("glMaxShaderCompilerThreadsKHR", |_, _| 0),
 ];
 
 /// How long pictures take from the card to somebody who looks at them, a line for each way (`--gl check`)

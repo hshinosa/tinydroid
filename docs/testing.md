@@ -43,6 +43,7 @@ The [rule about automation](usage.md#what-tinydroid-does-not-do-and-why) holds f
 | `tests/tautan.sh target/quick/tinydroid image` | an app that signs in through the browser of the computer |
 | `tests/biru.sh target/quick/tinydroid image` | Bluetooth from an app through the page of `--serve` to a device that Chromium plays; needs Node.js and Playwright, and is left out without them |
 | `tests/jendela.sh target/quick/tinydroid image` | the window of a Mac without a Mac: its page, Bluetooth and location with a made-up CoreBluetooth and CoreLocation, an app that is brought, and how the device ends; needs Node.js and Playwright |
+| `P=quick tests/bangun.sh` | alarms and jobs of an app that is not open: beside the home screen and another app, after an end of the program or a sleep of the computer, with a receiver that falls or takes too long, and what that costs in memory. Names behind it (`home other jobs missed wrong open clock memory`) choose parts |
 | `tests/pergi.sh target/quick/tinydroid image` | apps that go away, come back, or crash |
 | `tests/ulang.sh target/quick/tinydroid image` | an app that ends its process and starts itself again |
 | `P=quick tests/mati.sh 5` | what is on the disk after the process was killed |
@@ -107,6 +108,8 @@ A development build takes a script, and shows no window then:
 |---|---|
 | `wait 1000` | let the device run for so many ms |
 | `idle 5000` | until there is nothing to do, or so many ms |
+| `asleep 3600000` | the time of day jumps by so many ms and the other clock does not, as after a computer has slept |
+| `shell am force-stop NAME` | a command for the services, as with adb |
 | `until NAME 20000` | until a window with this in its name has been drawn, or so many ms |
 | `tap X Y`, `swipe X Y X2 Y2 MS`, `text WORDS`, `key 4` | a finger and a keyboard; the numbers of keys are those of `KeyEvent`: 4 is Back, 3 is Home |
 | `app org.example.app` | open another app that is installed |
@@ -178,7 +181,7 @@ The first lines of each script say which scenes there are and what the numbers m
 
 For OpenGL without a graphics card, `TINYDROID_GL=gpu,direct,window,nodraw` leaves out the drawing and shows what everything else takes. `tools/gl/harness` runs our own renderer on scenes and recordings, and compares two versions of it. `tools/gl/strict.sh` runs its comparisons with OpenGL as macOS has it, and `TINYDROID_GL=gpu,core` a whole device, both with Mesa.
 
-With the feature `trace`, `tinydroid --gl check` lets the graphics card draw some scenes, compares them with our own renderer, and says how long it takes to fetch a frame; it ends with 1 if a scene is wrong. `tests/putaran` is a small game that prints its frames per second.
+With the feature `trace`, `tinydroid --gl check` lets the graphics card draw some scenes, compares them with our own renderer, and says how long it takes to fetch a frame; it ends with 1 if a scene is wrong. On a Mac without a graphics card, as virtual ones are, `TINYDROID_GL=soft` takes Apple's renderer on the processor for that, and `soft,direct` also sends its frames straight into the window. `tests/putaran` is a small game that prints its frames per second.
 
 Memory is what this project is about. A change that takes more of it needs a reason, and `python3 tests/memori.py` before and after belongs into the pull request if it touches the runtime.
 

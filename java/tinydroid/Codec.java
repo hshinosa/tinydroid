@@ -340,8 +340,10 @@ public final class Codec implements Runnable {
         try { wait(left); } catch (InterruptedException e) { Thread.currentThread().interrupt(); return false; }
         return true;
     }
+    /** Who is called has nothing to ask for. */
+    private void asked() { if (calls) throw new IllegalStateException("this codec has a callback"); }
     static int native_dequeueInputBuffer(MediaCodec c, long us) {
-        Codec x = of(c); if (x.enc != null) return x.enc.input(us);
+        Codec x = of(c); x.asked(); if (x.enc != null) return x.enc.input(us);
         long end = System.nanoTime() + us * 1000;
         synchronized (x) {
             if (x.run == 0 && !x.between) throw new IllegalStateException("not running");
@@ -365,7 +367,7 @@ public final class Codec implements Runnable {
         }
     }
     static int native_dequeueOutputBuffer(MediaCodec c, MediaCodec.BufferInfo b, long us) {
-        Codec x = of(c); if (x.enc != null) { int i = x.enc.output(b, us); if (i >= 0) x.old(c, i); return i; }
+        Codec x = of(c); x.asked(); if (x.enc != null) { int i = x.enc.output(b, us); if (i >= 0) x.old(c, i); return i; }
         long end = System.nanoTime() + us * 1000;
         synchronized (x) {
             if (x.run == 0 && !x.between) throw new IllegalStateException("not running");

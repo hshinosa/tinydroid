@@ -118,16 +118,41 @@ class Rekam {
                 e.release(); d.release(); h.quit();
             }
         });
+        s.test("an encoder for Opus", () -> {
+            String mime = "audio/opus"; MediaFormat f = MediaFormat.createAudioFormat(mime, 48000, 2); f.setInteger(MediaFormat.KEY_BIT_RATE, 96000); String name = new MediaCodecList(MediaCodecList.REGULAR_CODECS).findEncoderForFormat(f); eq(name != null, true); f.setInteger(MediaFormat.KEY_SAMPLE_RATE, 44100); eq(new MediaCodecList(MediaCodecList.REGULAR_CODECS).findEncoderForFormat(f), null);
+            MediaCodec bad = MediaCodec.createEncoderByType(mime); fails(IllegalArgumentException.class, () -> { bad.configure(f, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE); return 0; }); bad.release();
+            File g = new File(s.getCacheDir(), "opus"); int[] about = new int[3];
+            for (int[] k : new int[][] { { 48000, 2, 96000, 2 }, { 16000, 1, 32000, 4 }, { 8000, 1, 24000, 2 } }) {
+                int rate = k[0], ch = k[1], all = rate / 2, each = ch * (k[3] == 4 ? 4 : 2); f.setInteger(MediaFormat.KEY_SAMPLE_RATE, rate); f.setInteger(MediaFormat.KEY_CHANNEL_COUNT, ch); f.setInteger(MediaFormat.KEY_BIT_RATE, k[2]); f.setInteger(MediaFormat.KEY_PCM_ENCODING, k[3]);
+                MediaCodec e = MediaCodec.createByCodecName(name); e.configure(f, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE); e.start(); MediaCodec.BufferInfo b = new MediaCodec.BufferInfo(); List<byte[]> l = new ArrayList<>(); List<Long> times = new ArrayList<>(); MediaFormat out = null; byte[] setup = null; int at = 0; boolean fed = false;
+                // it begins at three seconds
+                for (long end = System.nanoTime() + 5_000_000_000L; System.nanoTime() < end; ) {
+                    int i = fed ? -1 : e.dequeueInputBuffer(0); if (i >= 0) { ByteBuffer d = e.getInputBuffer(i).order(ByteOrder.nativeOrder()); int n = Math.min(d.remaining() / each, all - at); long us = 3000000 + at * 1000000L / rate; for (int j = 0; j < n; j++, at++) for (int c = 0; c < ch; c++) { double v = Math.sin(at * (c == 0 ? 440 : 880) * 2 * Math.PI / rate) / 4; if (k[3] == 4) d.putFloat((float) v); else d.putShort((short) (v * 32768)); } fed = at == all; e.queueInputBuffer(i, 0, n * each, us, fed ? MediaCodec.BUFFER_FLAG_END_OF_STREAM : 0); }
+                    i = e.dequeueOutputBuffer(b, 5000); if (i == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) out = e.getOutputFormat(); if (i < 0) continue; byte[] x = new byte[b.size]; e.getOutputBuffer(i).get(x); if ((b.flags & MediaCodec.BUFFER_FLAG_CODEC_CONFIG) != 0) setup = x; else if (x.length > 0) { l.add(x); times.add(b.presentationTimeUs); } e.releaseOutputBuffer(i, false); if ((b.flags & MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0) break;
+                }
+                // half a second is 25 packets, and one more has the last of it, because a decoder begins a little late
+                e.release(); eq(l.size(), 26); int size = 0; for (byte[] x : l) size += x.length; Suara.near(size * 50L * 8 / 26, k[2], k[2] / 10); for (int i = 0; i < 26; i++) Suara.near(times.get(i), 3000000 + i * 20000, 1); eq(new String(setup, 0, 8, "ISO-8859-1") + new String(setup, 16, 8, "ISO-8859-1"), "AOPUSHDROpusHead"); eq(out.getByteBuffer("csd-0"), ByteBuffer.wrap(setup)); eq(out.getInteger(MediaFormat.KEY_SAMPLE_RATE), rate); String want = ch == 2 ? "440 880" : "440";
+                for (int to : new int[] { MediaMuxer.OutputFormat.MUXER_OUTPUT_OGG, MediaMuxer.OutputFormat.MUXER_OUTPUT_WEBM }) {
+                    MediaMuxer m = new MediaMuxer(g.getPath(), to); int t = m.addTrack(out); if (to == MediaMuxer.OutputFormat.MUXER_OUTPUT_OGG) { MediaFormat more = out; fails(IllegalStateException.class, () -> m.addTrack(more)); } m.start(); for (int i = 0; i < 26; i++) { b.set(0, l.get(i).length, times.get(i), 0); m.writeSampleData(t, ByteBuffer.wrap(l.get(i)), b); } m.stop(); m.release();
+                    byte[] pcm = decode(g, about); eq(about[1], ch); Suara.near(about[2], 500, 20); Suara.near(pcm.length / 2 / ch, 24000 + 840, 960); eq(Suara.tones(Arrays.copyOf(pcm, 48000 * ch), ch, 48000), want); MediaPlayer p = new MediaPlayer(); p.setDataSource(g.getPath()); p.prepare(); Suara.near(p.getDuration(), 510, 20); p.release();
+                }
+                // what the encoder says is all that a decoder needs
+                MediaCodec d = MediaCodec.createDecoderByType(mime); d.configure(out, null, null, 0); d.start(); ByteArrayOutputStream o = new ByteArrayOutputStream(); int in = 0; for (long end = System.nanoTime() + 5_000_000_000L; System.nanoTime() < end; ) { int i = in <= 26 ? d.dequeueInputBuffer(0) : -1; if (i >= 0) { int n = in < 26 ? l.get(in).length : 0; if (n > 0) d.getInputBuffer(i).put(l.get(in)); d.queueInputBuffer(i, 0, n, in * 20000L, in++ < 26 ? 0 : MediaCodec.BUFFER_FLAG_END_OF_STREAM); } i = d.dequeueOutputBuffer(b, 5000); if (i < 0) continue; byte[] x = new byte[b.size]; d.getOutputBuffer(i).get(x); o.write(x); d.releaseOutputBuffer(i, false); if ((b.flags & MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0) break; }
+                d.release(); eq(Suara.tones(Arrays.copyOf(o.toByteArray(), 48000 * ch), ch, 48000), want);
+            }
+            g.delete();
+        });
         s.sense("MediaRecorder", () -> {
             may(s);
             File f = new File(s.getCacheDir(), "rekaman"); int[] a = new int[3];
-            int[][] kinds = { { MediaRecorder.OutputFormat.MPEG_4, MediaRecorder.AudioEncoder.AAC, 44100, 2, 128000 }, { MediaRecorder.OutputFormat.AAC_ADTS, MediaRecorder.AudioEncoder.AAC, 48000, 1, 96000 }, { MediaRecorder.OutputFormat.THREE_GPP, MediaRecorder.AudioEncoder.AMR_NB, 8000, 1, 0 } };
+            int[][] kinds = { { MediaRecorder.OutputFormat.MPEG_4, MediaRecorder.AudioEncoder.AAC, 44100, 2, 128000 }, { MediaRecorder.OutputFormat.AAC_ADTS, MediaRecorder.AudioEncoder.AAC, 48000, 1, 96000 }, { MediaRecorder.OutputFormat.OGG, MediaRecorder.AudioEncoder.OPUS, 48000, 2, 96000 }, { MediaRecorder.OutputFormat.OGG, MediaRecorder.AudioEncoder.OPUS, 8000, 1, 0 }, { MediaRecorder.OutputFormat.THREE_GPP, MediaRecorder.AudioEncoder.AMR_NB, 8000, 1, 0 } };
             for (int[] k : kinds) {
                 MediaRecorder m = new MediaRecorder(); fails(IllegalStateException.class, () -> { m.setOutputFormat(k[0]); return 0; }); eq(m.getMaxAmplitude(), 0); m.setAudioSource(MediaRecorder.AudioSource.MIC); m.setOutputFormat(k[0]); m.setAudioEncoder(k[1]); if (k[4] > 0) { m.setAudioEncodingBitRate(k[4]); m.setAudioSamplingRate(k[2]); m.setAudioChannels(k[3]); }
                 m.setOutputFile(f.getPath()); fails(IllegalStateException.class, () -> { m.start(); return 0; }); m.prepare(); m.start(); eq(m.getMaxAmplitude(), 0); Thread.sleep(400); int n = m.getMaxAmplitude(); eq(n > 7000 && n < 8300, true);
                 // half a second that nobody hears of
                 m.pause(); Thread.sleep(500); m.resume(); Thread.sleep(300); m.stop(); m.release();
-                byte[] pcm = decode(f, a); eq(a[0] + " " + a[1], k[2] + " " + k[3]); eq(Suara.tones(pcm, k[3], k[2]), k[3] == 2 ? "440 440" : "440"); if (k[0] != MediaRecorder.OutputFormat.AAC_ADTS) Suara.near(a[2], 700, 260); Suara.near(pcm.length / 2 / k[3] * 1000L / k[2], 750, 260);
+                // (Opus comes out at 48000 whatever went in)
+                if (k[0] == MediaRecorder.OutputFormat.OGG) k[2] = 48000; byte[] pcm = decode(f, a); eq(a[0] + " " + a[1], k[2] + " " + k[3]); eq(Suara.tones(pcm, k[3], k[2]), k[3] == 2 ? "440 440" : "440"); if (k[0] != MediaRecorder.OutputFormat.AAC_ADTS) Suara.near(a[2], 700, 260); Suara.near(pcm.length / 2 / k[3] * 1000L / k[2], 750, 260);
             }
             MediaPlayer p = new MediaPlayer(); p.setDataSource(f.getPath()); p.prepare(); Suara.near(p.getDuration(), 750, 280); p.release();
             MediaRecorder m = new MediaRecorder(); BlockingQueue<Integer> said = new LinkedBlockingQueue<>(); m.setOnInfoListener((x, what, extra) -> said.add(what));
@@ -138,7 +163,8 @@ class Rekam {
             }
             // nothing was recorded; and what this device does not have
             m.setAudioSource(MediaRecorder.AudioSource.MIC); m.setOutputFormat(MediaRecorder.OutputFormat.MPEG_4); m.setAudioEncoder(MediaRecorder.AudioEncoder.AAC); m.setOutputFile(f); m.prepare(); m.start(); m.pause(); m.reset();
-            m.setAudioSource(MediaRecorder.AudioSource.MIC); m.setOutputFormat(MediaRecorder.OutputFormat.AMR_NB); m.setAudioEncoder(MediaRecorder.AudioEncoder.AMR_NB); m.setOutputFile(f); fails(IOException.class, () -> { m.prepare(); return 0; }); fails(IllegalStateException.class, () -> { m.start(); return 0; }); m.reset(); m.release(); f.delete();
+            m.setAudioSource(MediaRecorder.AudioSource.MIC); m.setOutputFormat(MediaRecorder.OutputFormat.AMR_NB); m.setAudioEncoder(MediaRecorder.AudioEncoder.AMR_NB); m.setOutputFile(f); fails(IOException.class, () -> { m.prepare(); return 0; }); fails(IllegalStateException.class, () -> { m.start(); return 0; }); m.reset();
+            for (boolean ogg : new boolean[] { false, true }) { m.setAudioSource(MediaRecorder.AudioSource.MIC); m.setOutputFormat(ogg ? MediaRecorder.OutputFormat.OGG : MediaRecorder.OutputFormat.MPEG_4); m.setAudioEncoder(ogg ? MediaRecorder.AudioEncoder.AAC : MediaRecorder.AudioEncoder.OPUS); m.setOutputFile(f); fails(IOException.class, () -> { m.prepare(); return 0; }); m.reset(); } m.release(); f.delete();
         });
         s.sense("a page that records", () -> {
             Buku.until(s, () -> s.hasWindowFocus() && Touch.windows().size() == 1); Buku.Minta.got.clear(); Buku.Minta.back = null;

@@ -148,21 +148,24 @@ final class Recorder {
     }
     /** What this device does not have: a sentence for the log, or null */
     private String wrong() {
-        if (format != MediaRecorder.OutputFormat.DEFAULT && format != MediaRecorder.OutputFormat.THREE_GPP && format != MediaRecorder.OutputFormat.MPEG_4 && format != MediaRecorder.OutputFormat.AAC_ADTS) return "Unsupported output file format: " + format;
-        if (encoder > MediaRecorder.AudioEncoder.AAC_ELD) return "Unsupported audio encoder: " + encoder;
+        if (format != MediaRecorder.OutputFormat.DEFAULT && format != MediaRecorder.OutputFormat.THREE_GPP && format != MediaRecorder.OutputFormat.MPEG_4 && format != MediaRecorder.OutputFormat.AAC_ADTS && format != MediaRecorder.OutputFormat.OGG) return "Unsupported output file format: " + format;
+        boolean ogg = format == MediaRecorder.OutputFormat.OGG;
+        if (ogg && eye >= 0) return "Unsupported output file format for pictures: " + format;
+        if (source >= 0 && (encoder == MediaRecorder.AudioEncoder.OPUS) != ogg) return "Unsupported audio encoder for this format: " + encoder;
+        if (!ogg && encoder > MediaRecorder.AudioEncoder.AAC_ELD) return "Unsupported audio encoder: " + encoder;
         if (format == MediaRecorder.OutputFormat.AAC_ADTS && encoder < MediaRecorder.AudioEncoder.AAC) return "Unsupported audio encoder for this format: " + encoder;
         return null;
     }
     private Side listen() {
-        boolean amr = encoder < MediaRecorder.AudioEncoder.AAC;
-        if (encoder != MediaRecorder.AudioEncoder.AAC) android.util.Log.w("MediaRecorder", (amr ? "there is no encoder for AMR" : "of AAC there is only the plain kind (LC)") + ": the sound is recorded as AAC-LC");
-        int rate = (int) num("audio-param-sampling-rate", 8000), ch = (int) Math.min(2, num("audio-param-number-of-channels", 1)), bits = (int) num("audio-param-encoding-bitrate", 12200), best = Aac.RATES[3];
+        boolean amr = encoder < MediaRecorder.AudioEncoder.AAC, opus = encoder == MediaRecorder.AudioEncoder.OPUS; Tones by = opus ? Tones.OPUS : Tones.AAC;
+        if (encoder != MediaRecorder.AudioEncoder.AAC && !opus) android.util.Log.w("MediaRecorder", (amr ? "there is no encoder for AMR" : "of AAC there is only the plain kind (LC)") + ": the sound is recorded as AAC-LC");
+        int rate = (int) num("audio-param-sampling-rate", 8000), ch = (int) Math.min(2, num("audio-param-number-of-channels", 1)), bits = (int) num("audio-param-encoding-bitrate", 12200), best = 48000;
         // the next one that there is; between 8000 and 48000, as on phones
-        for (int v : Aac.RATES) if (v >= 8000 && v <= 48000 && Math.abs(v - rate) < Math.abs(best - rate)) best = v;
+        for (int v : by.rates) if (v >= 8000 && v <= 48000 && Math.abs(v - rate) < Math.abs(best - rate)) best = v;
         AudioRecord a = new AudioRecord(source, best, ch == 1 ? AudioFormat.CHANNEL_IN_MONO : AudioFormat.CHANNEL_IN_STEREO, AudioFormat.ENCODING_PCM_16BIT, best / 5 * 2 * ch);
         if (a.getState() != AudioRecord.STATE_INITIALIZED) { a.release(); return null; }
         mic = a;
-        return new Sound(this, a, best, ch, Math.max(bits, amr ? 24000 : 8000));
+        return new Sound(this, a, by, best, ch, Math.max(bits, amr || opus ? 24000 : 8000));
     }
     /** The pictures, as `film` (VideoEncoder), `width`, `height`, `fps` and `set` say. Null: that does not go, and `prepare` fails. */
     private Side look() {
@@ -240,7 +243,7 @@ final class Recorder {
     long clock() { return clock(System.nanoTime()); }
     synchronized long clock(long ns) { return ((still != 0 ? Math.min(ns, still) : ns) - begun - stood) / 1000; }
     private long open(ParcelFileDescriptor f) throws IOException {
-        long m = Muxer.nativeSetup(f.getFileDescriptor(), format == MediaRecorder.OutputFormat.MPEG_4 ? MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4 : MediaMuxer.OutputFormat.MUXER_OUTPUT_3GPP);
+        long m = Muxer.nativeSetup(f.getFileDescriptor(), format == MediaRecorder.OutputFormat.OGG ? MediaMuxer.OutputFormat.MUXER_OUTPUT_OGG : format == MediaRecorder.OutputFormat.MPEG_4 ? MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4 : MediaMuxer.OutputFormat.MUXER_OUTPUT_3GPP);
         int turn = (int) num("video-param-rotation-angle-degrees", 0); if (turn != 0) Muxer.nativeSetOrientationHint(m, turn);
         if (set.containsKey("param-geotag-latitude")) Muxer.nativeSetLocation(m, (int) num("param-geotag-latitude", 0), (int) num("param-geotag-longitude", 0));
         return m;
@@ -281,7 +284,7 @@ final class Recorder {
         }
         try {
             if (plain != null) {
-                byte[] d = new byte[7 + n]; int rate = 0; while (Aac.RATES[rate] != (Integer) s.f.get(MediaFormat.KEY_SAMPLE_RATE)) rate++;
+                byte[] d = new byte[7 + n]; int rate = 0; while (Tones.AAC.rates[rate] != (Integer) s.f.get(MediaFormat.KEY_SAMPLE_RATE)) rate++;
                 int ch = (Integer) s.f.get(MediaFormat.KEY_CHANNEL_COUNT), k = d.length;
                 d[0] = -1; d[1] = (byte) 0xf1; d[2] = (byte) (1 << 6 | rate << 2 | ch >> 2); d[3] = (byte) (ch << 6 | k >> 11); d[4] = (byte) (k >> 3); d[5] = (byte) (k << 5 | 31); d[6] = (byte) 0xfc;
                 b.get(d, 7, n); plain.write(d);
@@ -307,16 +310,16 @@ final class Recorder {
 
     private static final class Sound extends Side implements Runnable {
         private static final sun.misc.Unsafe mem = sun.misc.Unsafe.getUnsafe();
-        private final AudioRecord a; private final int rate, ch, bits;
+        private final AudioRecord a; private final Tones by; private final int rate, ch, bits;
         private long e; private Thread t; private boolean on, last, closed;
-        /** Moments since it went on the last time, when that was, and packets that came out; each of them stands for 1024 moments */
+        /** Moments since it went on the last time, when that was, and packets that came out; each of them stands for `by.each` moments */
         private long n, base, packets; private final ArrayDeque<long[]> from = new ArrayDeque<>(); private long all;
-        Sound(Recorder of, AudioRecord a, int rate, int ch, int bits) { super(of); this.a = a; this.rate = rate; this.ch = ch; this.bits = bits; }
+        Sound(Recorder of, AudioRecord a, Tones by, int rate, int ch, int bits) { super(of); this.a = a; this.by = by; this.rate = rate; this.ch = ch; this.bits = bits; }
         boolean begin() {
-            e = Aac.open(rate, ch, bits);
+            e = Tones.open(by == Tones.OPUS, rate, ch, bits);
             if (e == 0) return false;
             Map<String, Object> f = new HashMap<>();
-            f.put(MediaFormat.KEY_MIME, MediaFormat.MIMETYPE_AUDIO_AAC); f.put(MediaFormat.KEY_SAMPLE_RATE, rate); f.put(MediaFormat.KEY_CHANNEL_COUNT, ch); f.put(MediaFormat.KEY_BIT_RATE, bits); f.put("csd-0", ByteBuffer.wrap(Aac.setup(e)));
+            f.put(MediaFormat.KEY_MIME, by.mime); f.put(MediaFormat.KEY_SAMPLE_RATE, rate); f.put(MediaFormat.KEY_CHANNEL_COUNT, ch); f.put(MediaFormat.KEY_BIT_RATE, bits); f.put("csd-0", ByteBuffer.wrap(Tones.setup(e)));
             of.format(this, f);
             if (!go()) return false;
             t = new Thread(null, this, "recorder", 256 << 10); t.setDaemon(true); t.start();
@@ -332,7 +335,7 @@ final class Recorder {
             while (t != null && t.isAlive()) try { t.join(); } catch (InterruptedException x) { hit = true; }
             if (hit) Thread.currentThread().interrupt();
         }
-        void close() { if (closed) return; closed = true; end(); if (e != 0) Aac.close(e); e = 0; a.release(); }
+        void close() { if (closed) return; closed = true; end(); if (e != 0) Tones.close(e); e = 0; a.release(); }
         @Override public void run() {
             android.os.Process.setThreadPriority(-16);
             short[] v = new short[1024 * ch];
@@ -344,10 +347,10 @@ final class Recorder {
                 // (0 while nothing is recorded: what was there before has been read by then)
                 if (k <= 0) synchronized (this) { if (last) end = true; else if (!on) { try { wait(); } catch (InterruptedException x) { } continue; } }
                 if (k > 0) { of.loud(v, k); for (int i = 0; i < k; i++) mem.putShort(p + 2 * i, v[i]); synchronized (this) { all += k / ch; } } else if (!end) { try { Thread.sleep(5); } catch (InterruptedException x) { } continue; }
-                for (int c = Aac.push(e, p, Math.max(k, 0) * 2, false, end); c > 0; c--, packets++) {
-                    int size = Aac.size(e); Aac.take(e, at);
+                for (int c = Tones.push(e, p, Math.max(k, 0) * 2, false, end); c > 0; c--, packets++) {
+                    int size = Tones.size(e); Tones.take(e, at);
                     out.limit(size).position(0);
-                    of.sample(this, out, when(packets * 1024), MediaCodec.BUFFER_FLAG_KEY_FRAME);
+                    of.sample(this, out, when(packets * by.each(rate)), MediaCodec.BUFFER_FLAG_KEY_FRAME);
                 }
                 if (end) break;
             }

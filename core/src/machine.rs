@@ -370,6 +370,8 @@ impl Machine {
         d
     }
     fn step_(&mut self, ns: u64) -> u64 {
+        let t = self.vm.host.now();
+        let beside = crate::fw::guests::tick(&mut self.vm, t);
         crate::fw::sysui::tick(&mut self.vm);
         let s = &self.vm.ext.fw.screen;
         if s.seq == 0 && s.empty != 0 && self.vm.host.now() > s.empty { crate::fw::view::rt_schedule(&mut self.vm); }
@@ -403,7 +405,7 @@ impl Machine {
         #[cfg(target_arch = "x86_64")]
         let d = if d > 3 * MS && again > 0 && jobs > 0 { let t = self.vm.host.spent(); let more = crate::dj::ahead(&mut self.vm, d); if std::mem::take(&mut self.vm.dj.warm.slept) { self.keep.work += 50 * MS; } if let Some(c) = &mut self.vm.ext.fw.pulse.cost { c.last += self.vm.host.spent() - t; } d.min(more) } else { d };
         let d = if d > 3 * MS && again > 0 && jobs > 0 { let t = self.vm.host.spent(); let more = crate::facts::step(&mut self.vm, now, d); if let Some(c) = &mut self.vm.ext.fw.pulse.cost { c.last += self.vm.host.spent() - t; } d.min(more) } else { d };
-        (if self.vm.ext.fw.ui.bar != 0 || self.vm.ext.fw.ui.meter { d.min(1_000_000_000) } else { d }).min(again).min(sound).min(jobs).min(self.vm.ext.files.fs.soon()).min(self.vm.ext.files.watch.next(now)).min(rest)
+        (if self.vm.ext.fw.ui.bar != 0 || self.vm.ext.fw.ui.meter { d.min(1_000_000_000) } else { d }).min(again).min(beside).min(sound).min(jobs).min(self.vm.ext.files.fs.soon()).min(self.vm.ext.files.watch.next(now)).min(rest)
     }
     /// Times memory was given back, and what that cost.
     /// Time spent on finding and packing unused memory, in ns
@@ -415,7 +417,7 @@ impl Machine {
     pub fn touch(&mut self, action: i32, x: f32, y: f32) {
         let now = self.vm.host.now();
         if action == 0 { self.wake(now); }
-        self.vm.ext.fw.pulse.hand = now;
+        (self.vm.ext.fw.pulse.hand, self.vm.ext.fw.guests.hand) = (now, now);
         // a finger on the status bar pulls down what is there, if there is something; the app hears nothing of it
         if action == 0 { let u = &self.vm.ext.fw.ui; self.pull = u.bar != 0 && u.notes > 0 && y < crate::fw::sysui::bar_h(&self.vm) as f32; }
         if self.pull { if action == 1 { self.tell("Ltinydroid/Notes;", "open(Ljava/lang/String;)V", ""); } return; }
@@ -431,14 +433,16 @@ impl Machine {
     pub fn wheel(&mut self, x: f32, y: f32, dx: f32, dy: f32, notch: bool) {
         let now = self.vm.host.now();
         self.wake(now);
-        self.vm.ext.fw.pulse.hand = now;
+        (self.vm.ext.fw.pulse.hand, self.vm.ext.fw.guests.hand) = (now, now);
         if [x, y, dx, dy].iter().all(|v| v.is_finite()) { self.tell("Ltinydroid/Wm;", "wheel(Ljava/lang/String;)V", &format!("{x} {y} {dx} {dy} {}", notch as u8)); }
     }
     pub fn key(&mut self, action: i32, code: i32, meta: i32) {
         let now = self.vm.host.now() as i64;
+        self.vm.ext.fw.guests.hand = now as u64;
         crate::fw::input::inject(&mut self.vm, InputEv { action, x: 0., y: 0., down: now / 1_000_000, time: now, key: code, meta });
     }
     pub fn text(&mut self, s: &str) {
+        self.vm.ext.fw.guests.hand = self.vm.host.now();
         let l = self.vm.ext.fw.main_looper;
         if l == 0 { return; }
         let r = self.vm.str_new(s);

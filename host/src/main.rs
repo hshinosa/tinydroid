@@ -60,6 +60,8 @@ struct Sound { on: bool, pcm: Vec<i16>, file: String }
 /// A clock for measuring (TINYDROID_CLOCK=work): it goes while this process works, and what would be waited for is there at once. So it is all
 /// the same what else the computer does. 0: the usual clock; otherwise ns that were skipped
 static SKIPPED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+/// For tests: so many ms the computer has slept. The clock on the wall has gone on, and ours has not.
+static ASLEEP: std::sync::atomic::AtomicI64 = std::sync::atomic::AtomicI64::new(0);
 fn skipped() -> u64 { SKIPPED.load(std::sync::atomic::Ordering::Relaxed) }
 impl Host for H {
     fn turned(&mut self, w: i32, h: i32) { match &mut self.view { View::Nowhere => {} View::Page(_, s) => *s = (w, h), #[cfg(windows)] View::Window => os::window::turned(w, h) } }
@@ -93,7 +95,7 @@ impl Host for H {
         t - lost + 1_000_000_000
     }
     fn spent(&self) -> u64 { os::spent() }
-    fn wall_ms(&self) -> i64 { if skipped() != 0 { return 1_798_200_000_000 + (self.now() / 1_000_000) as i64; } std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis() as i64 }
+    fn wall_ms(&self) -> i64 { if skipped() != 0 { return 1_798_200_000_000 + (self.now() / 1_000_000) as i64; } std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis() as i64 + ASLEEP.load(std::sync::atomic::Ordering::Relaxed) }
     fn log(&mut self, p: i32, tag: &str, m: &str) { if (tag == "Suite" && m == "done") || (tag == "Uji" && m.starts_with("done, ")) { SUITE.store(true, std::sync::atomic::Ordering::Relaxed); } if p >= self.quiet { use std::io::Write; let s = format!("{:7.3} {} {}: {}\n", self.t0.elapsed().as_secs_f64(), b"??VDIWEF"[p as usize & 7] as char, tag, m); let _ = std::io::stderr().write_all(s.as_bytes()); } }
     fn random(&mut self, b: &mut [u8]) { os::random(b) }
     fn forget(&mut self, d: &'static [u8]) { os::forget(d) }
@@ -178,7 +180,11 @@ fn become_(open: &str, script: &str, age: f64, keep: Option<String>, m: &mut Mac
     os::again(&v)
 }
 /// The last thing before another process goes on, or none.
-fn leave(m: &mut Machine) { tinydroid_core::adb::exec::end(&mut m.vm); card::end(); web::end(); m.vm.ext.files.fs.sync(); std::env::set_var("TINYDROID_WROTE", disk::keep()); }
+fn leave(m: &mut Machine) {
+    // somebody ends this, so whoever works in the background is not to blame for it (java/tinydroid/Later.java)
+    if m.vm.exit_code.is_none() { let _ = m.vm.ext.files.fs.remove("/data/system/busy", Some(false)); }
+    tinydroid_core::adb::exec::end(&mut m.vm); card::end(); web::end(); m.vm.ext.files.fs.sync(); std::env::set_var("TINYDROID_WROTE", disk::keep());
+}
 /// How much went to the disk
 fn wrote() -> String { format!("written to the disk: {:.1} MB; only in RAM: {:.1} MB", os::written() as f64 / 1048576., disk::ram() as f64 / 1048576.) }
 #[cfg(windows)]
@@ -607,6 +613,8 @@ fn run(mut o: Opt, raw: Vec<String>) -> Result<(), String> {
             // taps on something and presses back afterwards, if there was something that opened: "open <x> <y>" ... "back"
             // another app, as from the home screen; one that is in front already stays as it is
             "app" => { m.tell("Ltinydroid/Look;", "app(Ljava/lang/String;)V", w.get(1).copied().unwrap_or("")); run_for(&mut m, 100, false); }
+            // a command of the device, as with adb: "shell am force-stop <package>"
+            "shell" => { m.tell("Ltinydroid/Adb;", "run(Ljava/lang/String;)V", &format!("0\u{1}{}", w[1..].join("\u{1}"))); run_for(&mut m, 100, false); }
             "open" => { hand!(); opened = roam::open(&mut m, f(1), f(2), &mut run_for); }
             "back" => if opened.take().is_some_and(|t| roam::other(&mut m, &t, &mut run_for)) { hand!().key(0, 4); hand!().key(1, 4); run_for(&mut m, 700, false); },
             // the main thread of the app waits for something that never comes, as when two threads wait for each other
@@ -677,6 +685,7 @@ fn run(mut o: Opt, raw: Vec<String>) -> Result<(), String> {
             #[cfg(feature = "trace")]
             "gl" => println!("{:7.3} gl: {}", t0.elapsed().as_secs_f64(), tinydroid_core::fw::gl::holds(&mut m.vm, &|a, n| { let p = cold::packed_bytes(a, n); [cold::open_bytes(a, n), p.0, p.1] })),
             #[cfg(feature = "trace")]
+            "asleep" => { ASLEEP.fetch_add(f(1) as i64, std::sync::atomic::Ordering::Relaxed); }
             "say" => println!("== {}", w[1..].join(" ")),
             #[cfg(feature = "trace")]
             "pacu" => cold::PACE.store(w.get(1).and_then(|n| n.parse().ok()).unwrap_or(0), std::sync::atomic::Ordering::Relaxed),

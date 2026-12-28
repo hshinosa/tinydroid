@@ -290,7 +290,7 @@ fn br(c: &mut Cpu, i: u32) {
 fn clock(c: &mut Cpu) -> bool {
     let (k, p) = (c.x[0], c.x[1]);
     if p < 4096 || p & 7 != 0 || p >> 47 != 0 { return false; }
-    let ns = match (k, unsafe { (CLOCK, WALL) }) { (1 | 4 | 6 | 7, (Some(f), _)) => f(), (0 | 5, (_, Some(f))) => f(), _ => return false };
+    let ns = match (k, unsafe { (CLOCK, WALL) }) { (1 | 4 | 6, (Some(f), _)) => f(), (7, (Some(f), _)) => f() + crate::fw::guests::slept(), (0 | 5, (_, Some(f))) => f(), _ => return false };
     c.st(p, [ns / 1_000_000_000, ns % 1_000_000_000]);
     if c.stop.is_none() { c.x[0] = 0; }
     true

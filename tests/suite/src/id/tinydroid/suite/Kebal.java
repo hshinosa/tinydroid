@@ -148,6 +148,8 @@ final class Kebal {
         });
         s.test("OpenGL with wrong numbers", () -> {
             Gl.open(3); int[] i = new int[2]; ByteBuffer b = ByteBuffer.allocateDirect(64 * 48 * 4);
+            // the driver of a graphics card reads two thousand million points from wherever that is, on a phone as well: only our own renderer promises this
+            if (!glGetString(GL_RENDERER).contains("Tinydroid")) { Gl.close(); return; }
             // textureSize in a program that reads no texture, drawn twice
             int[] t = { Gl.texture(GL_TEXTURE_2D) }; glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, 32, 8, 0, GL_RGBA, GL_UNSIGNED_BYTE, null);
             Gl.program("#version 300 es\nin vec2 a; uniform sampler2D s; out float w; void main() { w = float(textureSize(s, 0).x) / 64.; gl_Position = vec4(a, 0., 1.); }", "#version 300 es\nprecision mediump float; in float w; out vec4 o; void main() { o = vec4(w, 0., 0., 1.); }");

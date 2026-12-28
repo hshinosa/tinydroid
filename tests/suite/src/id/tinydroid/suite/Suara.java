@@ -29,6 +29,7 @@ class Suara {
     }
     static native int gambarNdk(int fd, long off, long len);
     static native int ndk(int fd, long off, long len);
+    static native int panggil(int fd, long off, long len);
     static void all(Suite s) {
         s.test("SoundPool", () -> {
             SoundPool p = new SoundPool.Builder().setMaxStreams(2).build();
@@ -348,6 +349,7 @@ class Suara {
         if (Suara.class.getClassLoader().getResource("lib/arm64-v8a/libmedia_uji.so") != null) s.test("AMediaCodec", () -> {
             System.loadLibrary("media_uji"); try (AssetFileDescriptor a = s.getResources().openRawResourceFd(R.raw.mp4_gambar); AssetFileDescriptor h = s.getResources().openRawResourceFd(R.raw.hevc_gambar)) { eq(ndk(h.getParcelFileDescriptor().getFd(), h.getStartOffset(), h.getLength()), 0); eq(ndk(a.getParcelFileDescriptor().getFd(), a.getStartOffset(), a.getLength()), 0); }
         });
+        if (Suara.class.getClassLoader().getResource("lib/arm64-v8a/libmedia_uji.so") != null) s.test("AMediaCodec that calls", () -> { System.loadLibrary("media_uji"); try (AssetFileDescriptor a = s.getResources().openRawResourceFd(R.raw.mp4_gambar)) { eq(panggil(a.getParcelFileDescriptor().getFd(), a.getStartOffset(), a.getLength()), 0); } });
         s.test("music in the media store", () -> {
             File d = new File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MUSIC), "uji"); d.mkdirs(); android.content.ContentResolver c = s.getContentResolver();
             String[] n = { "a.m4a", "b.ogg" }; int[] id = { R.raw.m4a_judul, R.raw.ogg_judul };

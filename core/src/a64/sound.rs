@@ -4,7 +4,7 @@
 //! is one function of this file: it waits, goes on in the application's callback, and comes back behind it.
 use super::hle::*;
 use super::proc::*;
-use crate::fw::audio::Voice;
+use crate::fw::audio::{From, Voice};
 use crate::fw::record::{self, MicRc};
 use crate::vm::*;
 use std::collections::{HashMap, VecDeque};
@@ -35,7 +35,7 @@ struct Player {
     // a recorder writes into those buffers as well; `zero`: bytes that the first one has
     mic: Option<MicRc>,
     // AAudio: the callback fills `buf` with `burst` frames
-    a: bool, state: i32, burst: u32, buf: Vec<u8>, cap: u32, fmt: u32, ch: u32, base: u64, busy: bool,
+    a: bool, state: i32, burst: u32, buf: Vec<u8>, cap: u32, fmt: u32, ch: u32, base: u64, busy: bool, /* what it is for, and who may record it: AAUDIO_USAGE_* and AAUDIO_ALLOW_CAPTURE_*, 0 if nobody has said it */ usage: i32, policy: i32,
 }
 fn player(h: u64) -> &'static mut Player { unsafe { &mut *(h as usize as *mut Player) } }
 fn stub(vm: &mut Vm, n: &str) -> u64 { vm.proc().stubs + id(n).unwrap() as u64 * 8 }
@@ -229,7 +229,7 @@ const TABLES: &[(&str, &[&str])] = &[
     ("SL_IID_BUFFERQUEUE", &["Enqueue", "Clear", "QueueState", "QueueCallback"]),
     ("SL_IID_VOLUME", &["SetLevel", "GetLevel", "GetMax", "SetMute", "GetMute", "yes", "zero0", "SetPan", "GetPan"]),
     ("SL_IID_PLAYBACKRATE", &["SetRate", "GetRate", "yes", "RateProps", "RateProps1", "RateRange"]),
-    ("SL_IID_ANDROIDCONFIGURATION", &["yes", "no", "no", "yes"]),
+    ("SL_IID_ANDROIDCONFIGURATION", &["SetConfig", "no", "no", "yes"]),
     ("SL_IID_EFFECTSEND", &["yes", "zero1", "yes", "zero0", "yes", "zero1"]),
     ("SL_IID_SEEK", &["SetPosition", "SetLoop", "zero0"]),
     ("SL_IID_METADATAEXTRACTION", &["MetaCount", "MetaKeySize", "MetaKey", "MetaValueSize", "MetaValue", "yes", "yes"]),
@@ -334,7 +334,7 @@ pub fn functions(r: &mut dyn Table) {
             let i = t.as_ref().map_or(Default::default(), |t| t.info());
             // into buffers of the application: that is how games have their sounds decoded
             let room = if to != 0 && r64(to) != 0 && matches!(r32(r64(to)), 6 | 0x8000_07bd) { Some(VecDeque::new()) } else { None };
-            let voice = t.as_ref().filter(|_| room.is_none()).map(|_| Voice::new(vm, i.rate, i.ch, 2));
+            let voice = t.as_ref().filter(|_| room.is_none()).map(|_| { let from = From::stream(vm, 3); Voice::new(vm, i.rate, i.ch, 2, from) });
             let h = crate::handle(Player { bad: t.is_none(), voice, tune: t, room, rate: i.rate.max(1), speed: 1000, frame: i.ch * 2, ..Default::default() });
             let e = face(vm, "SL_IID_OBJECT", PLAYER, h).unwrap();
             w64(out, e);
@@ -346,7 +346,8 @@ pub fn functions(r: &mut dyn Table) {
         let float = r32(f) == 4 && r32(f + 28) == 3;
         let fmt = match (bits, float) { (8, _) => 3, (16, _) => 2, (32, true) => 4, _ => return Ok(9) };
         if !(1..=8).contains(&ch) || !(4000..=192_000).contains(&rate) { return Ok(9); }
-        let v = Voice::new(vm, rate, ch, fmt);
+        let from = From::stream(vm, 3);
+        let v = Voice::new(vm, rate, ch, fmt, from);
         let p = Player { voice: Some(v), rate, speed: 1000, frame: ch * bits / 8, ..Default::default() };
         let h = crate::handle(p);
         let e = face(vm, "SL_IID_OBJECT", PLAYER, h).unwrap();
@@ -442,6 +443,14 @@ pub fn functions(r: &mut dyn Table) {
     r.f("<sl Clear>", |vm, c| { let p = of(c); if let Some(v) = &p.voice { v.clear(vm); } p.ends.clear(); if let Some(r) = &mut p.room { r.clear(); } Ok(0) });
     r.f("<sl QueueState>", |vm, c| { let p = of(c); let heard = p.voice.as_ref().map_or(0, |v| v.count(vm).0); let n = p.room.as_ref().map_or_else(|| p.ends.iter().filter(|e| **e > heard).count(), |r| r.len()); w32(x!(c, 1), n as u32); w32(x!(c, 1) + 4, p.done); Ok(0) });
     r.f("<sl QueueCallback>", |_, c| { let p = of(c); p.call = x!(c, 1); p.user = x!(c, 2); if p.itf == 0 { p.itf = x!(c, 0); } Ok(0) });
+    // SL_ANDROID_STREAM_* are the numbers of AudioManager
+    r.f("<sl SetConfig>", |vm, c| {
+        if x!(c, 1) == 0 || x!(c, 2) == 0 || x!(c, 3) as u32 != 4 || unsafe { cstr(x!(c, 1)) } != "androidPlaybackStreamType" { return Ok(0); }
+        let s = r32(x!(c, 2)) as i32;
+        if !(0..=5).contains(&s) { return Ok(2); }
+        if of(c).voice.is_some() { let from = From::stream(vm, s); of(c).voice.as_ref().unwrap().aim(from); }
+        Ok(0)
+    });
     // ---- volume and speed ----
     r.f("<sl SetLevel>", |_, c| { let p = of(c); p.level = (x!(c, 1) as i16 as i32).min(0); volume(p); Ok(0) });
     r.f("<sl GetLevel>", |_, c| { let p = of(c); unsafe { *(x!(c, 1) as usize as *mut i16) = p.level as i16; } Ok(0) });
@@ -462,7 +471,9 @@ pub fn functions(r: &mut dyn Table) {
     const NULL: u64 = -885i32 as u32 as u64;
     r.f("AAudio_createStreamBuilder", |_, c| { w64(x!(c, 0), crate::handle(Player { a: true, state: 2, ..Default::default() })); Ok(0) });
     r.f("AAudioStreamBuilder_delete", |_, c| { if x!(c, 0) == 0 { return Ok(NULL); } unsafe { drop(Box::from_raw(player(x!(c, 0)))) } Ok(0) });
-    for n in ["DeviceId", "SharingMode", "PerformanceMode", "Usage", "ContentType", "InputPreset", "SessionId", "AllowedCapturePolicy", "PrivacySensitive"] { r.f(Box::leak(format!("AAudioStreamBuilder_set{n}").into_boxed_str()), |_, _| Ok(0)); }
+    for n in ["DeviceId", "SharingMode", "PerformanceMode", "ContentType", "InputPreset", "SessionId", "PrivacySensitive"] { r.f(Box::leak(format!("AAudioStreamBuilder_set{n}").into_boxed_str()), |_, _| Ok(0)); }
+    r.f("AAudioStreamBuilder_setUsage", |_, c| { player(x!(c, 0)).usage = x!(c, 1) as i32; Ok(0) });
+    r.f("AAudioStreamBuilder_setAllowedCapturePolicy", |_, c| { player(x!(c, 0)).policy = x!(c, 1) as i32; Ok(0) });
     r.f("AAudioStreamBuilder_setSampleRate", |_, c| { player(x!(c, 0)).rate = x!(c, 1) as u32; Ok(0) });
     for n in ["AAudioStreamBuilder_setChannelCount", "AAudioStreamBuilder_setSamplesPerFrame"] { r.f(n, |_, c| { player(x!(c, 0)).ch = x!(c, 1) as u32; Ok(0) }); }
     r.f("AAudioStreamBuilder_setFormat", |_, c| { player(x!(c, 0)).fmt = x!(c, 1) as u32; Ok(0) });
@@ -487,9 +498,11 @@ pub fn functions(r: &mut dyn Table) {
         let ch = if b.ch == 0 { 2 } else { b.ch };
         let fmt = if b.fmt == 0 { 2 } else { b.fmt };
         if !matches!(fmt, 1 | 2) || ch > 8 || !(4000..=192_000).contains(&rate) { return Ok(-883i32 as u32 as u64); }
-        let v = Voice::new(vm, rate, ch, if fmt == 1 { 2 } else { 4 });
+        let (usage, policy) = (if b.usage == 0 { 1 } else { b.usage }, if b.policy == 0 { 1 } else { b.policy });
+        let from = From::new(vm, usage, if policy > 1 { 1 << 10 } else { 0 });
+        let v = Voice::new(vm, rate, ch, if fmt == 1 { 2 } else { 4 }, from);
         let burst = if b.burst > 0 { b.burst } else { rate / 100 };
-        let p = Player { a: true, voice: Some(v), rate, ch, fmt, frame: ch * if fmt == 1 { 2 } else { 4 }, call: b.call, user: b.user, burst, cap: b.cap.max(burst * 4), level: (burst * 2) as i32, state: 2, ..Default::default() };
+        let p = Player { a: true, voice: Some(v), rate, ch, fmt, frame: ch * if fmt == 1 { 2 } else { 4 }, call: b.call, user: b.user, burst, cap: b.cap.max(burst * 4), level: (burst * 2) as i32, state: 2, usage, policy, ..Default::default() };
         w64(x!(c, 1), crate::handle(p));
         Ok(0)
     });
@@ -557,7 +570,7 @@ pub fn functions(r: &mut dyn Table) {
     });
     macro_rules! ag { ($($n:expr, $p:ident => $v:expr;)*) => { $(r.f(concat!("AAudioStream_get", $n), |_, c| { let $p = player(x!(c, 0)); let _ = &$p; Ok(($v) as u32 as u64) });)* } }
     ag! { "SampleRate", p => p.rate; "ChannelCount", p => p.ch; "SamplesPerFrame", p => p.ch; "Format", p => p.fmt; "FramesPerBurst", p => p.burst; "FramesPerDataCallback", p => if p.call != 0 { p.burst } else { 0 }; "BufferCapacityInFrames", p => p.cap; "BufferSizeInFrames", p => p.level;
-        "DeviceId", _p => 1; "SharingMode", _p => 1; "PerformanceMode", _p => 10; "Direction", p => p.mic.is_some(); "SessionId", _p => -1i32; "Usage", _p => 1; "ContentType", _p => 2; "InputPreset", _p => 6; "AllowedCapturePolicy", _p => 1; }
+        "DeviceId", _p => 1; "SharingMode", _p => 1; "PerformanceMode", _p => 10; "Direction", p => p.mic.is_some(); "SessionId", _p => -1i32; "Usage", p => p.usage.max(1); "ContentType", _p => 2; "InputPreset", _p => 6; "AllowedCapturePolicy", p => p.policy.max(1); }
     r.f("AAudioStream_setBufferSizeInFrames", |_, c| { let p = player(x!(c, 0)); p.level = (x!(c, 1) as i32).clamp(p.burst as i32, p.cap as i32); Ok(p.level as u64) });
     r.f("AAudioStream_getXRunCount", |vm, c| { let p = player(x!(c, 0)); Ok(match &p.mic { Some(m) => m.borrow().lost, None => p.voice.as_ref().map_or(0, |v| v.count(vm).2 as u64) }) });
     r.f("AAudioStream_getFramesWritten", |vm, c| { let p = player(x!(c, 0)); Ok(match &p.mic { Some(m) => { record::pump(vm, m); m.borrow().pos } None => p.voice.as_ref().map_or(0, |v| v.count(vm).1) }) });

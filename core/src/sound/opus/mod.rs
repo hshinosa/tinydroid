@@ -2,6 +2,7 @@
 //! Opus (RFC 6716, 7845): what the web, web radio and chats play. Always 48000 samples a second.
 mod celt;
 mod ec;
+pub mod encode;
 mod silk;
 mod tab;
 use super::ogg::Ogg;
@@ -127,8 +128,9 @@ impl Stream {
 /// The decoder for a whole file or a line of packets: one or more streams, their order, how much louder
 pub struct Opus { i: Info, l: Vec<Stream>, map: Vec<u8>, pairs: usize, gain: f32, skip: u64, head: Vec<u8>, room: Vec<f32>, o: Ogg, first: u64, pos: u64, drop: u64, buf: Vec<u8>, /* for whoever has only packets: so much at the front is left out */ pub ahead: u64 }
 impl Opus {
-    /// From "OpusHead"
+    /// From "OpusHead", also as it lies in what an encoder of Android gives (java/tinydroid/Tones.java)
     pub fn new(h: &[u8]) -> Option<Opus> {
+        let h = if h.starts_with(b"AOPUSHDR") { h.get(16..)?.get(..le16(h, 8) as usize)? } else { h };
         if h.len() < 19 || !h.starts_with(b"OpusHead") || h[8] >> 4 != 0 { return None; }
         let ch = h[9] as usize;
         let (many, pairs, map) = if h[18] == 0 { if !(1..=2).contains(&ch) { return None; } (1, ch - 1, vec![0u8, 1][..ch].to_vec()) } else { (*h.get(19)? as usize, *h.get(20)? as usize, h.get(21..21 + ch)?.to_vec()) };

@@ -36,6 +36,12 @@ public final class Sys {
     static native void guest(String pkg, int uid, ClassLoader l);
     /** That one is no longer there: no sensor speaks to it any more. */
     static native void still(int uid);
+    /** And its threads do not go on, as soon as they would do the next thing in its own code. */
+    static native void end(int uid);
+    /** This guest has so many ms from now on for what it does in the background; then it is ended (Guest.late). 0: that is over */
+    static native void limit(int uid, int ms);
+    /** So many ms ago somebody has touched the screen or a key. */
+    static native long idle();
     /** From now on this thread deals with a message from one package to another, and until `near` it works for the latter. */
     static native void far(int from, int to);
     static native void near();

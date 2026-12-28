@@ -634,8 +634,26 @@ Izinkan {0} memasang aplikasi lain?
 Let {0} always run in the background?
 Izinkan {0} selalu berjalan di latar belakang?
 
-Always run in the background
-Selalu berjalan di latar belakang
+Work in the background
+Bekerja di latar belakang
+
+Let it work in the background
+Izinkan bekerja di latar belakang
+
+Don't let it work in the background
+Jangan bekerja di latar belakang
+
+{0} does nothing while it is not open
+{0} tidak melakukan apa-apa selama tidak dibuka
+
+Alarms and syncs of {0} go on while it is not open, as long as Tinydroid is
+Alarm dan sinkronisasi {0} tetap berjalan saat tidak dibuka, selama Tinydroid terbuka
+
+An alarm is set for {0}. Quit anyway?
+Ada alarm untuk {0}. Tetap keluar?
+
+Alarms only go off while Tinydroid is open and the Mac is awake.
+Alarm hanya berbunyi selama Tinydroid terbuka dan Mac tidak tidur.
 
 Set {0} as your default SMS app?
 Tetapkan {0} sebagai aplikasi SMS default Anda?

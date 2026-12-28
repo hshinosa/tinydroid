@@ -288,32 +288,6 @@ public final class Misc {
         public boolean isPowerSaveWhitelistApp(String p) { return Setelan.stays(p); }
         public boolean isPowerSaveWhitelistExceptIdleApp(String p) { return Setelan.stays(p); }
     }
-    /** Alarms are delayed messages: there is no other process to wake. */
-    public abstract static class Alarm extends IAlarmManager.Stub {
-        private class One implements Runnable {
-            long at, every; boolean clock; PendingIntent op; IAlarmListener l; AlarmManager.AlarmClockInfo info;
-            void later() { h.postDelayed(this, Math.max(0, at - (clock ? System.currentTimeMillis() : SystemClock.elapsedRealtime()))); }
-            public void run() {
-                synchronized (all) { if (!all.contains(this)) return; if (every > 0) { at += every; later(); } else all.remove(this); }
-                try { if (l != null) l.doAlarm(new IAlarmCompleteListener.Stub() { public void alarmComplete(IBinder b) { } }); else if (op != null) op.send(); } catch (Exception e) { }
-            }
-        }
-        private final ArrayList<One> all = new ArrayList<>();
-        private final Handler h = new Handler(Looper.getMainLooper());
-        /** One that is set again takes the place of the one before. */
-        public void set(String pkg, int type, long at, long win, long every, int flags, PendingIntent op, IAlarmListener l, String tag, WorkSource ws, AlarmManager.AlarmClockInfo info) {
-            One o = new One();
-            o.at = at; o.every = every; o.clock = type == AlarmManager.RTC || type == AlarmManager.RTC_WAKEUP; o.op = op; o.l = l; o.info = info;
-            synchronized (all) { remove(op, l); all.add(o); o.later(); }
-        }
-        public void remove(PendingIntent op, IAlarmListener l) {
-            synchronized (all) {
-                for (int i = all.size() - 1; i >= 0; i--) { One o = all.get(i); if (op != null && op.equals(o.op) || l != null && o.l != null && l.asBinder() == o.l.asBinder()) { h.removeCallbacks(o); all.remove(i); } }
-            }
-        }
-        public AlarmManager.AlarmClockInfo getNextAlarmClock(int user) { synchronized (all) { AlarmManager.AlarmClockInfo n = null; for (One o : all) if (o.info != null && (n == null || o.info.getTriggerTime() < n.getTriggerTime())) n = o.info; return n; } }
-        public long currentNetworkTimeMillis() { return System.currentTimeMillis(); }
-    }
     /** How many listen to the media store */
     static int gallery;
     public abstract static class Content extends IContentService.Stub {

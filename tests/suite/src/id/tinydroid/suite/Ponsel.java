@@ -137,7 +137,7 @@ class Ponsel {
             eq(new Intent("android.settings.APP_LOCALE_SETTINGS").resolveActivity(m), null); eq(m.isAutoRevokeWhitelisted(), true);
             Intent stay = new Intent("android.settings.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS", android.net.Uri.parse("package:" + p)), own = new Intent("android.intent.action.AUTO_REVOKE_PERMISSIONS", android.net.Uri.parse("package:" + p));
             eq(w.isIgnoringBatteryOptimizations(p), false); eq(page(s, stay, "Don't allow"), "9 0"); eq(w.isIgnoringBatteryOptimizations(p), false); eq(page(s, stay, "Allow"), "9 -1"); eq(w.isIgnoringBatteryOptimizations(p), true); eq(page(s, stay), "9 -1");
-            eq(page(s, own, "*Always run in the background", "Done"), "9 0"); eq(w.isIgnoringBatteryOptimizations(p), false);
+            eq(page(s, own, "*Work in the background", "Done"), "9 0"); eq(w.isIgnoringBatteryOptimizations(p), false); eq(page(s, own, "*Work in the background", "Done"), "9 0"); eq(w.isIgnoringBatteryOptimizations(p), false);
         });
         s.test("around the device", () -> {
             log.clear();
