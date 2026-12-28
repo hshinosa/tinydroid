@@ -5,6 +5,7 @@ use tinydroid_core::gl::jit::{provide as shaders, ROOM};
 use std::ffi::{c_char, c_int, c_void};
 extern "C" {
     fn mmap(a: *mut c_void, n: usize, p: c_int, f: c_int, fd: c_int, o: i64) -> *mut c_void;
+    fn munmap(a: *mut c_void, n: usize) -> c_int;
     fn madvise(a: *mut c_void, n: usize, k: c_int) -> c_int;
     fn ftruncate(fd: c_int, n: i64) -> c_int;
     fn fallocate(fd: c_int, mode: c_int, o: i64, n: i64) -> c_int;
@@ -25,6 +26,39 @@ fn drop_(a: usize, n: usize, all: bool) {
     // punch a hole, keep the size
     unsafe { if all { fallocate(FD, 3, a as i64, (e - a) as i64); } madvise((RW + a) as *mut c_void, e - a, 4); }
 }
+/// Two addresses for the first `len` bytes of the file `fd`: where code is written, and where it runs. `run` maps the second one. A processor sees at once what has changed, whichever way it was
+/// written. A program that translates this one for another processor (Rosetta in a Linux machine on a Mac, QEMU) keeps what it has made of code, and may look out only for writes to the very
+/// address where it runs. So this tries it, and takes one address for both if that is the case. None: that does not help either, or the system does not want it.
+unsafe fn twins(len: usize, fd: c_int, run: impl FnOnce() -> *mut c_void) -> Option<(usize, usize)> {
+    let bad = -1isize as *mut c_void;
+    // for tests: what would it do if only one address worked (one), or not even that (none)?
+    let as_if = if cfg!(feature = "trace") { std::env::var("TINYDROID_TWINS").unwrap_or_default() } else { String::new() };
+    let rx = run();
+    if rx == bad { return None; }
+    let rw = mmap(std::ptr::null_mut(), len, 3, 1, fd, 0);
+    if rw != bad && as_if.is_empty() && fresh(rw as usize, rx as usize) { return Some((rw as usize, rx as usize)); }
+    if rw != bad { munmap(rw, len); }
+    // (in the same place, as others count on what lies near it and behind it)
+    if mmap(rx, len, 7, 0x11, fd, 0) != rx || as_if == "none" || !fresh(rx as usize, rx as usize) { munmap(rx, len); return None; }
+    Some((rx as usize, rx as usize))
+}
+/// Does a function that changes give the new answer each time? Its bytes are zeros again afterwards.
+#[cfg(target_arch = "x86_64")]
+unsafe fn fresh(rw: usize, rx: usize) -> bool {
+    let f: extern "C" fn() -> u32 = std::mem::transmute(rx);
+    let ok = (1..9u32).all(|k| {
+        // mov eax, k; ret
+        let c = 0xc300_0000_00b8 | (k as u64 * 0x0101_0101) << 8;
+        std::ptr::write_volatile(rw as *mut u64, c);
+        // (what was written at one address and runs at another one is certain to be seen after this)
+        std::arch::x86_64::__cpuid(0);
+        (0..3).all(|_| f() == k * 0x0101_0101)
+    });
+    std::ptr::write_volatile(rw as *mut u64, 0);
+    ok
+}
+#[cfg(not(target_arch = "x86_64"))]
+unsafe fn fresh(_: usize, _: usize) -> bool { true }
 /// Reserve address space for `len` bytes of code, near `near` if there is room, and some more for shaders. Says why if the system
 /// does not want that.
 pub fn provide(len: usize, less: bool, near: usize) -> Result<(), &'static str> {
@@ -35,17 +69,14 @@ pub fn provide(len: usize, less: bool, near: usize) -> Result<(), &'static str> 
         if fd < 0 { fd = memfd_create(c"code".as_ptr(), 1); }
         if fd < 0 { return Err("no memory for code (memfd)"); }
         if ftruncate(fd, all as i64) != 0 { close(fd); return Err("no memory for code (size)"); }
-        let bad = -1isize as *mut c_void;
-        let rw = mmap(std::ptr::null_mut(), all, 3, 1, fd, 0);
         // constants are shorter if the code is not far from the libraries of the app
-        let rx = mmap((near.max(len * 4) - len * 4) as *mut c_void, all, 5, 1, fd, 0);
-        if rw == bad || rx == bad { close(fd); return Err("the system does not allow translated code"); }
+        let Some((rw, rx)) = twins(all, fd, || mmap((near.max(len * 4) - len * 4) as *mut c_void, all, 5, 1, fd, 0)) else { close(fd); return Err("the system does not allow translated code"); };
         FD = fd;
-        RW = rw as usize;
+        RW = rw;
         catch(8);
         catch(7);
-        jit::provide(jit::Space { rw: rw as usize, rx: rx as usize, len, drop: drop_, traps: true }, less);
-        shaders(rw as usize + len, rx as usize + len, ROOM);
+        jit::provide(jit::Space { rw, rx, len, drop: drop_, traps: true }, less);
+        shaders(rw + len, rx + len, ROOM);
     }
     Ok(())
 }
@@ -89,14 +120,12 @@ pub fn java(len: usize, more: usize) -> Result<tinydroid_core::dj::Space, &'stat
         if fd < 0 { return Err("no memory for code (memfd)"); }
         if ftruncate(fd, len as i64) != 0 { close(fd); return Err("no memory for code (size)"); }
         let bad = -1isize as *mut c_void;
-        let rw = mmap(std::ptr::null_mut(), len, 3, 1, fd, 0);
         // nothing is there, and nobody may touch it (private, anonymous, no memory set aside)
         let all = mmap(std::ptr::null_mut(), len + more, 0, 0x4022, -1, 0);
-        let rx = if all == bad { bad } else { mmap(all, len, 5, 0x11, fd, 0) };
-        if rw == bad || rx == bad { close(fd); return Err("the system does not allow translated code"); }
+        let Some((rw, rx)) = twins(len, fd, || if all == bad { bad } else { mmap(all, len, 5, 0x11, fd, 0) }) else { close(fd); return Err("the system does not allow translated code"); };
         DFD = fd;
-        DRW = rw as usize;
-        Ok(tinydroid_core::dj::Space { rw: rw as usize, rx: rx as usize, len, more, drop: ddrop })
+        DRW = rw;
+        Ok(tinydroid_core::dj::Space { rw, rx, len, more, drop: ddrop })
     }
 }
 /// A file with code comes to this address, where there is `room`: how long it is. Its pages can be read and executed, and nobody writes them.
@@ -113,3 +142,21 @@ pub fn shelf(p: &str, at: usize, room: usize) -> Option<usize> {
 /// Its pages need not be in memory: whoever wants one gets it again.
 pub fn rest(at: usize, n: usize) { unsafe { madvise(at as *mut c_void, n, 4); } }
 pub fn unshelf(at: usize, n: usize) { unsafe { mmap(at as *mut c_void, n, 0, 0x4032, -1, 0); } }
+
+#[cfg(all(test, target_arch = "x86_64"))]
+mod tests {
+    /// Whatever `twins` chooses, code that changes runs as it was written last. (Under qemu-x86_64 it has to choose one address, on a processor two)
+    #[test]
+    fn code_that_changes() {
+        unsafe {
+            let fd = super::memfd_create(c"test".as_ptr(), 1);
+            assert_eq!(super::ftruncate(fd, 65536), 0);
+            let (rw, rx) = super::twins(65536, fd, || super::mmap(std::ptr::null_mut(), 65536, 5, 1, fd, 0)).expect("no place for code");
+            println!("{} for code", if rw == rx { "one address" } else { "two addresses" });
+            for at in [0, 4096, 40000] { assert!((0..50).all(|_| super::fresh(rw + at, rx + at)), "at {at}"); }
+            super::munmap(rw as *mut _, 65536);
+            if rx != rw { super::munmap(rx as *mut _, 65536); }
+            super::close(fd);
+        }
+    }
+}

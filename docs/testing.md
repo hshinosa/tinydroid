@@ -76,6 +76,7 @@ These variables make rare paths common. `semua.sh` uses some of them for `suite2
 | `TINYDROID_NEAR=3` | a random third of all classes and methods counts as used often, so their order changes |
 | `TINYDROID_FAKTA=check` | what is stored about methods is compared with the DEX file |
 | `TINYDROID_DEX=all` | all Java code is translated at once; `0`: none |
+| `TINYDROID_TWINS=one` | translated code is written where it runs, as under Rosetta or QEMU, and not at a second address; `none`: as if the system allowed neither, so everything is interpreted |
 | `TINYDROID_SLICE=50` | time slices as short as that |
 | `TINYDROID_ALONE=0` | a thread in a system service is protected from the others for so many microseconds, not for 3 ms. Together with short slices this shows what lacks a lock |
 | `TINYDROID_SLOW=8` | every file takes 8 ms to open for the first time |

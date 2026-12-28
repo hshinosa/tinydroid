@@ -107,8 +107,11 @@ pub fn heap_end() -> usize { unsafe { sbrk(0) as usize } }
 /// Where the program's heap starts, if everything that cold.rs needs is there.
 pub fn prepare() -> Option<usize> {
     unsafe {
+        let end = heap_end();
         let maps = std::fs::read_to_string("/proc/self/maps").unwrap_or_default();
-        let lo = maps.lines().find(|l| l.ends_with("[heap]")).and_then(|l| usize::from_str_radix(l.split('-').next()?, 16).ok())?;
+        let (lo, hi) = maps.lines().find(|l| l.ends_with("[heap]")).and_then(|l| l.split(' ').next()?.split_once('-')).and_then(|(a, e)| Some((usize::from_str_radix(a, 16).ok()?, usize::from_str_radix(e, 16).ok()?)))?;
+        // where another program translates this one (Rosetta, QEMU), what the kernel calls the heap may be that of the other one
+        if !(lo..=hi).contains(&end) { return None; }
         let mem = libc::open(c"/proc/self/mem".as_ptr(), libc::O_RDWR | libc::O_CLOEXEC);
         if mem < 0 { return None; }
         // can the kernel reach a locked page for us? Some systems do not allow it

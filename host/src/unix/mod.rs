@@ -114,8 +114,9 @@ pub fn map(p: &str) -> Result<&'static [u8], String> {
         Ok(std::slice::from_raw_parts(a as *const u8, n))
     }
 }
-/// Start this program again in the same process, with other arguments.
-pub fn again(args: &[String]) -> ! { use std::os::unix::process::CommandExt; one::keep(); let e = std::process::Command::new("/proc/self/exe").args(args).exec(); panic!("exec: {e}") }
+/// Start this program again in the same process, with other arguments. By its name, as long as there is something of that name: where another program translates this one (Rosetta, QEMU), the link
+/// may lead to that one. The link still leads here when the file has been replaced.
+pub fn again(args: &[String]) -> ! { use std::os::unix::process::CommandExt; one::keep(); let p = std::env::current_exe().ok().filter(|p| p.exists()).unwrap_or("/proc/self/exe".into()); let e = std::process::Command::new(p).args(args).exec(); panic!("exec: {e}") }
 /// A game runs: this process may take more of the computer than others. Not without asking somebody here.
 pub fn game(_on: bool) {}
 pub fn crowd() { sock::crowd(); }
