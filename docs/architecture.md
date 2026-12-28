@@ -390,13 +390,19 @@ The protocol of adb, the shell and its hundred or so commands are in `core/src/a
 
 It is the shell of a phone that somebody has bought: no root, and `run-as` only for debuggable apps.
 
+### The debugger
+
+`core/src/debug/` speaks JDWP, the protocol of `jdb` and Android Studio, with whoever comes through `adb forward tcp:N jdwp:4321`; `core/src/adb/wire.rs` lets in one at a time, and only to an app under development. A second copy of the interpreter (`exec_::<true>`) asks before every instruction whether a thread has to halt there. It is used only while a debugger is attached, so without one nobody pays for it: what is left is one flag that is looked at when a thread gets its turn.
+
+With a debugger, translated code still runs, but methods with a breakpoint have none and lie inside no other one, and a thread that steps is interpreted. Steps over a call run at full speed: the frame above the one that waits is marked, and code hands over to the interpreter when such a frame returns. When a debugger comes, all code is made anew, and from then on keeps every variable of an app in its frame, also those that nobody reads any more. Halted threads just get no turn. The rest of the device goes on, except for what needs them.
+
 ## What is fixed in the source
 
 Tinydroid is for one person at a window and for developing apps. Some limits belong to that. They are part of the code, and no option, file, variable or build profile changes them:
 
 - One device per computer (`host/src/one.rs`). A second start brings the first one to the front or ends with a message, whichever user, folder or copy of the program it comes from.
 - What a program does to an app (taps, keys, text, a random monkey, reading its views) works only while the app in front is debuggable or belongs to Tinydroid (`core/src/robot.rs`). This holds for adb and for scripts in the same way.
-- No root, and no data of other apps through adb, unless they are debuggable.
+- No root, and no data of other apps through adb, unless they are debuggable. A debugger gets at debuggable apps only (`debuggee` in `core/src/robot.rs`), and at none while a page of a released app lies among theirs.
 - The device says what it is. It does not take the name of another phone, it does not claim that a store installed an app, and it reports no check as passed that was not made.
 
 [CONTRIBUTING.md](../CONTRIBUTING.md) says why changes to these are not accepted.

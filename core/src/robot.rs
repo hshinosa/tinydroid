@@ -19,6 +19,8 @@ pub fn refused(vm: &Vm) -> Option<String> {
     if !f.guests.closed.is_empty() { return Some(why(&f.guests.closed)); }
     if f.robot { None } else if f.pkg.is_empty() { Some("the device is still starting".into()) } else { Some(why(&f.pkg)) }
 }
+/// May this process be debugged? Whoever may use it by a program may, but our own home screen is not under development.
+pub fn debuggee(vm: &Vm) -> bool { refused(vm).is_none() && vm.ext.fw.pkg != HOME.0 }
 /// The hands of a program: whoever has them was asked.
 pub struct Robot<'a>(&'a mut Machine);
 impl Machine { pub fn robot(&mut self) -> Result<Robot<'_>, String> { match refused(&self.vm) { None => Ok(Robot(self)), Some(e) => Err(e) } } }

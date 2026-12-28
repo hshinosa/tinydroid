@@ -179,14 +179,25 @@ final class Adb {
         public int onCommand(String c) { return 0; }
         public void onHelp() { }
     }
-    private boolean wait, stop;
-    private void debug() { e.append("Warning: Tinydroid has no debugger (JDWP), so nothing waits for one.\n"); }
+    private boolean wait, stop, debug;
+    /** Which app is to be debugged (`am set-debug-app`): its name, whether it waits for the debugger before anything of it runs, and whether that stays so after the next start */
+    private static final File DEBUG = new File("/data/system/debug-app");
+    private static void debug(String pkg, boolean wait, boolean stays) throws java.io.IOException { Apps.write(DEBUG, (pkg + " " + wait + " " + stays).getBytes()); }
+    /** How ActivityThread is to begin with this app: 0 as always, 1 it may be debugged, 2 it waits. A released app has nothing to wait for: nobody gets at it. */
+    static int debug(ApplicationInfo i) {
+        if (!DEBUG.exists()) return 0;
+        String[] w;
+        try { w = new String(java.nio.file.Files.readAllBytes(DEBUG.toPath())).split(" "); } catch (java.io.IOException e) { return 0; }
+        if (w.length != 3 || !w[0].equals(i.packageName)) return 0;
+        if (w[2].equals("false")) DEBUG.delete();
+        return (i.flags & ApplicationInfo.FLAG_DEBUGGABLE) == 0 ? 0 : w[1].equals("true") ? 2 : 1;
+    }
     private Intent intent(String[] a, int from) throws java.net.URISyntaxException {
         return Intent.parseCommandArgs(new Args(a, from), (x, c) -> {
             switch (x) {
                 case "-W": wait = true; return true;
                 case "-S": stop = true; return true;
-                case "-D": debug(); return true;
+                case "-D": debug = true; return true;
                 case "-N": case "--splashscreen-show-icon": case "--streaming": case "--track-allocation": case "--task-overlay": case "--lock-task": case "--allow-background-activity-starts": return true;
                 case "-P": case "-R": case "--start-profiler": case "--sampling": case "--attach-agent": case "--attach-agent-bind": case "--user": case "--receiver-permission": case "--display": case "--windowingMode": case "--activityType": case "--task": c.getNextArgRequired(); return true;
             }
@@ -230,8 +241,15 @@ final class Adb {
             case "stack": case "task": stacks(); return 0;
             case "get-standby-bucket": o.append("10\n"); return 0;
             case "to-uri": case "to-intent-uri": o.append(intent(a, 2).toUri(c.equals("to-uri") ? 0 : Intent.URI_INTENT_SCHEME)).append('\n'); return 0;
-            case "set-debug-app": debug(); return 0;
-            case "idle-maintenance": case "clear-debug-app": case "wait-for-broadcast-idle": case "unlock-user": case "switch-user": case "package-importance": return 0;
+            case "set-debug-app": {
+                String p = a[a.length - 1];
+                if (a.length < 3 || p.startsWith("-")) return fail("Error: Argument expected after \"" + c + "\"");
+                List<String> l = Arrays.asList(a);
+                debug(p, l.contains("-w"), l.contains("--persistent"));
+                return 0;
+            }
+            case "clear-debug-app": DEBUG.delete(); return 0;
+            case "idle-maintenance": case "wait-for-broadcast-idle": case "unlock-user": case "switch-user": case "package-importance": return 0;
             case "instrument": return instrument(a);
             case "": return fail("Activity manager (activity) commands:\n  start [-S] [-W] <INTENT>\n  startservice <INTENT>\n  broadcast <INTENT>\n  force-stop <PACKAGE>\n  kill <PACKAGE>\n  get-current-user\n  stack list");
             default: return fail("Unknown command: " + c) + 254;
@@ -285,7 +303,7 @@ final class Adb {
         try { for (PackageParser.Activity x : new PackageParser().parsePackage(new File(p.file), 0).activities) if (x.info.name.equals(cls)) return true; } catch (Exception t) { }
         return false;
     }
-    private int start(Intent i) {
+    private int start(Intent i) throws java.io.IOException {
         Pm pm = Pm.get();
         String cur = pm.app.packageName;
         ComponentName n = i.getComponent();
@@ -300,6 +318,14 @@ final class Adb {
             ResolveInfo r = pm.resolveIntent(i, i.getType(), 0x10000, 0);
             if (r == null && !i.hasCategory(Intent.CATEGORY_HOME) && !Intent.ACTION_VIEW.equals(i.getAction())) return fail("Error: Activity not started, unable to resolve " + i);
         } else if (to == null) return fail("Error: Activity not started, unable to resolve " + i);
+        if (debug) {
+            String q = p != null ? p : cur;
+            ApplicationInfo x = pm.getApplicationInfo(q, 0, 0);
+            if (x == null || (x.flags & ApplicationInfo.FLAG_DEBUGGABLE) == 0) throw new SecurityException("Process not debuggable: " + q);
+            debug(q, true, false);
+            // it begins anew, and waits then
+            stop = true; p = q;
+        }
         if (stop && p != null) {
             Apps.rm(Apps.state(p));
             // the app in front starts afresh, without a word to the old one

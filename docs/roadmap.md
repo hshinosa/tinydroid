@@ -20,7 +20,7 @@ Nothing here has a date.
 | Services that a manifest puts into a second process are not started | `java/tinydroid/Am.java` |
 | Another app beside the one that is open cannot ask for permissions, has services and receivers that an intent without a package does not find, and takes the whole process with it if its native code fails | `java/tinydroid/Guest.java`, `Atm.java`, `Pm.java` |
 | `<queries>` in a manifest is not looked at: an app for Android 11 without `QUERY_ALL_PACKAGES` does not see the others | `sees` in `java/tinydroid/Pm.java` |
-| Debugger (JDWP) | `core/src/adb/`, `core/src/interp.rs` |
+| The debugger cannot change code while it runs ("Apply Changes"), drop frames, count the objects of a class, or tell when threads wait for each other's locks; there is none for native code | `core/src/debug/jdwp.rs`, `core/src/a64/` |
 | Camera, location, sensors | `java/tinydroid/Services.java`, `core/src/fw/bits.rs` |
 | A decoder for AV1, and one for VP9 with more than 8 bits; now only apps that bring their own can play these | `core/src/vp9/` shows how one is built in |
 | HE-AAC with its high frequencies | `core/src/sound/` |

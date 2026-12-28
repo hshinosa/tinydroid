@@ -367,8 +367,8 @@ def tools(d):
     d.like('list of packages', f'^package:{DEV}$', d.out(f'pm list packages --user 0 {DEV}')); d.like('path', f'^package:/data/app/.*apk$', d.out(f'pm path --user 0 {DEV}')); d.says('no path', 1, r'\A\Z', 'shell', 'pm path no.such')
     d.out(f'am force-stop {DEV}'); d.front(HOME); d.like('am start', '^Starting: Intent { act=android.intent.action.MAIN cat=\\[android.intent.category.LAUNCHER\\] flg=0x10000000 cmp=id.tinydroid.dev/.Main }$', d.out(f'am start -n "{A}" -a android.intent.action.MAIN -c android.intent.category.LAUNCHER')); d.front(DEV)
     d.eq('pidof', (d.sh(f'pidof {DEV}'), d.sh(f'pidof -s {DEV}'), d.sh('pidof no.such')), ((0, '4321'), (0, '4321'), (1, ''))); d.says('an activity that is not there', 1, '^Error: Activity class {id.tinydroid.dev/id.tinydroid.dev.None} does not exist.$', 'shell', f'am start -n {DEV}/.None')
-    # a debugger: there is none, and nobody waits for one
-    d.says('am start -D', 0, 'Warning: Tinydroid has no debugger \\(JDWP\\)', 'shell', f'am start -D -S -n {A}'); d.ok('it opens all the same', d.front(DEV)); d.says('am set-debug-app', 0, 'no debugger \\(JDWP\\)', 'shell', f'am set-debug-app -w {DEV}'); d.says('adb jdwp', 0, r'\ATinydroid has no debugger \(JDWP\)\Z', 'jdwp')
+    # a debugger finds the app (tests/debug.py)
+    d.says('adb jdwp', 0, r'\A4321\Z', 'jdwp')
     # how long a start takes, in another process and in this one
     for how, first in (('COLD', f'am force-stop {DEV}; sleep 0.5'), ('COLD', 'true'), ('HOT', 'true')):
         if first != 'true': d.out(first); d.front(HOME)

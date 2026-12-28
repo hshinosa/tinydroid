@@ -1095,3 +1095,6 @@ Mikrofon tidak bisa dipakai
 
 The recording can't be saved
 Rekaman tidak bisa disimpan
+
+The app waits for a debugger
+Aplikasi menunggu debugger
