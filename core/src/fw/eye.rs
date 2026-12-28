@@ -42,20 +42,23 @@ const TAGS: &[(&str, &str)] = &[
     ("heic.info", "supported:b maxJpegAppSegmentsCount:b"),
 ];
 /// The types by their letters above, and how many bytes a value has
-const TYPES: [(u8, usize); 6] = [(b'b', 1), (b'i', 4), (b'f', 4), (b'l', 8), (b'd', 8), (b'r', 8)];
+pub const TYPES: [(u8, usize); 6] = [(b'b', 1), (b'i', 4), (b'f', 4), (b'l', 8), (b'd', 8), (b'r', 8)];
 /// "android.sensor.info.activeArraySize"
-fn tag(name: &str) -> Option<u32> {
+pub fn tag(name: &str) -> Option<u32> {
     let (sec, name) = name.strip_prefix("android.")?.rsplit_once('.')?;
     let s = TAGS.iter().position(|t| t.0 == sec)?;
     let k = TAGS[s].1.split(' ').position(|t| t[..t.len() - 2] == *name)?;
     Some((s << 16 | k) as u32)
 }
 /// Which of TYPES the values of a tag have
-fn kind(tag: u32) -> Option<usize> { let c = TAGS.get(tag as usize >> 16)?.1.split(' ').nth(tag as usize & 0xffff)?.as_bytes(); TYPES.iter().position(|t| t.0 == c[c.len() - 1]) }
+pub fn kind(tag: u32) -> Option<usize> { let c = TAGS.get(tag as usize >> 16)?.1.split(' ').nth(tag as usize & 0xffff)?.as_bytes(); TYPES.iter().position(|t| t.0 == c[c.len() - 1]) }
+
+/// Is a tag in a list that names its sections and tags like TAGS, without the types?
+pub fn among(tag: u32, l: &[(&str, &str)]) -> bool { TAGS.get(tag as usize >> 16).and_then(|(s, n)| Some((s, n.split(' ').nth(tag as usize & 0xffff)?))).is_some_and(|(s, n)| l.iter().any(|x| x.0 == *s && x.1.split(' ').any(|x| x == &n[..n.len() - 2]))) }
 
 /// Tags and the bytes of their values: a CameraMetadataNative
-type Meta = BTreeMap<u32, Vec<u8>>;
-fn meta(h: i64) -> Result<&'static mut Meta, Trap> { if h == 0 { return err("Ljava/lang/IllegalStateException;", "Metadata object was already closed"); } Ok(unsafe { &mut *(h as usize as *mut Meta) }) }
+pub type Meta = BTreeMap<u32, Vec<u8>>;
+pub fn meta(h: i64) -> Result<&'static mut Meta, Trap> { if h == 0 { return err("Ljava/lang/IllegalStateException;", "Metadata object was already closed"); } Ok(unsafe { &mut *(h as usize as *mut Meta) }) }
 fn tag_of(vm: &Vm, name: Ref) -> NRes { let s = vm.str_get(name); match tag(&s) { Some(t) => Ok(t as u64), None => err("Ljava/lang/IllegalArgumentException;", format!("Could not find tag for key '{s}')")) } }
 fn kind_of(tag: u32) -> Result<usize, Trap> { match kind(tag) { Some(k) => Ok(k), None => err("Ljava/lang/IllegalArgumentException;", format!("Tag ({}) did not have a type", tag as i32)) } }
 

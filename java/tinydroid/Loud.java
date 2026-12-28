@@ -3,7 +3,8 @@ package tinydroid;
 
 import android.content.Intent;
 import android.media.*;
-import android.media.audiopolicy.IAudioPolicyCallback;
+import android.media.audiopolicy.*;
+import android.media.projection.IMediaProjection;
 import android.os.*;
 import java.io.File;
 import java.util.ArrayList;
@@ -91,6 +92,12 @@ public abstract class Loud extends IAudioService.Stub {
     public java.util.List<AudioRecordingConfiguration> getActiveRecordingConfigurations() { return Mic.active(); }
     public void registerRecordingCallback(IRecordingConfigDispatcher d) { Mic.on(d); }
     public void unregisterRecordingCallback(IRecordingConfigDispatcher d) { Mic.off(d); }
+    // (recording what the device plays, and who will not have that)
+    public String registerAudioPolicy(AudioPolicyConfig c, IAudioPolicyCallback of, boolean ears, boolean focus, boolean test, boolean volume, IMediaProjection by) throws RemoteException { return Mic.tap(c, of, ears || focus || test || volume, by); }
+    public void unregisterAudioPolicyAsync(IAudioPolicyCallback of) { Mic.untap(of); }
+    public void unregisterAudioPolicy(IAudioPolicyCallback of) { Mic.untap(of); }
+    public int setAllowedCapturePolicy(int p) { return Mic.policy(p); }
+    public int getAllowedCapturePolicy() { return Mic.policy(); }
     public int trackPlayer(PlayerBase.PlayerIdCard c) { return player++; }
 
     // ---- who has the word: the last one who has asked, and the one before when it is done ----
