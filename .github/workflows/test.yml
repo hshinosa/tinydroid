@@ -1,15 +1,14 @@
-# What docs/testing.md describes, on GitHub's computers. Only while the repository is public: there the minutes cost nothing.
+# What docs/testing.md describes, on GitHub's computers. Only while the repository is public, where the minutes cost nothing, and only when somebody starts it (Actions, test, Run workflow):
+# each run builds everything, and GitHub turns off the workflows of a fork that uses many of them.
 name: test
 on:
-  push: { branches: [main] }
-  pull_request:
-  public:
+  workflow_dispatch: { inputs: { what: { description: 'What to build and test', type: choice, options: [linux, windows, browser, all], default: linux } } }
 permissions: { contents: read }
 concurrency: { group: "test-${{ github.ref }}", cancel-in-progress: true }
 
 jobs:
   linux:
-    if: ${{ !github.event.repository.private }}
+    if: ${{ !github.event.repository.private && (inputs.what == 'linux' || inputs.what == 'all') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
@@ -41,7 +40,7 @@ jobs:
         run: tail -n 60 target/tes/*.log /tmp/web.log
 
   windows:
-    if: ${{ !github.event.repository.private }}
+    if: ${{ !github.event.repository.private && (inputs.what == 'windows' || inputs.what == 'all') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -50,7 +49,7 @@ jobs:
       - run: cargo zigbuild --profile quick -p tinydroid --no-default-features --target x86_64-pc-windows-gnu
 
   browser:
-    if: ${{ !github.event.repository.private }}
+    if: ${{ !github.event.repository.private && (inputs.what == 'browser' || inputs.what == 'all') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:

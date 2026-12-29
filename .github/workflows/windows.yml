@@ -1,8 +1,6 @@
-# Tries the Windows package of a release on a real Windows, with the check that is in the package (tinydroid.exe --check): when the repository is opened to the public, by hand, and before
-# release.yml publishes something.
+# Tries the Windows package of a release on a real Windows, with the check that is in the package (tinydroid.exe --check): by hand, and before release.yml publishes something.
 name: windows
 on:
-  public:
   workflow_dispatch: { inputs: { tag: { description: 'Which release? Empty for the newest one', type: string } } }
   workflow_call: { inputs: { tag: { type: string } } }
 # (only those who may write can see a draft)
