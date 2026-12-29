@@ -1,1 +1,0 @@
-window.dariAset=7
