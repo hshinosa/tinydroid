@@ -3,13 +3,14 @@
 pub mod browser;
 pub mod code;
 pub mod fs;
+pub mod glass;
 #[cfg(not(target_os = "macos"))]
 pub mod gl;
 pub mod link;
 #[cfg(target_os = "macos")]
 pub mod mac;
 #[cfg(target_os = "macos")]
-pub use mac::{gl, glass, one, page};
+pub use mac::{gl, one, page};
 #[cfg(not(target_os = "macos"))]
 pub mod one;
 #[cfg(not(target_os = "macos"))]

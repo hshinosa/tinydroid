@@ -57,7 +57,7 @@ public class Atur extends Activity {
         section(l, tr("Game graphics (OpenGL)"));
         String[] gl = { tr("Automatic"), tr("Graphics card"), tr("Processor") }, for_ = { tr("The graphics card for games, the processor for other apps."), tr("For all apps. The driver alone can use hundreds of MB of RAM."), tr("Uses the least RAM. Choose this if a game looks wrong.") };
         for (int i = 0; i < Setelan.GL.length; i++) { String n = Setelan.GL[i]; row(l, gl[i], for_[i], true, () -> Setelan.gl().equals(n), () -> Setelan.gl(n)); }
-        row(l, tr("Straight to the window"), tr("What the graphics card draws is shown without being copied first, which is faster. Turn this off if a game stays blank or flickers."), false, Setelan::straight, () -> Setelan.straight(!Setelan.straight()));
+        row(l, tr("Straight to the window"), tr("Moving pictures go to the window without a detour, which is faster. Turn this off if a game stays blank or the screen flickers."), false, Setelan::straight, () -> Setelan.straight(!Setelan.straight()));
         t = text(tr("Applies from the next app you open."), 13, 0xff5b6b8a, "sans-serif");
         t.setPadding(dp(20), 0, dp(20), dp(8));
         l.addView(t);

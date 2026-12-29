@@ -90,6 +90,7 @@ pub fn rt_schedule(vm: &mut Vm) {
     if l == 0 || vm.ext.fw.rt_at != 0 { return; }
     let at = super::pulse::next(vm);
     vm.ext.fw.rt_at = at;
+    vm.ext.fw.ledger.motion.due(at);
     vm.ext.fw.loopers[l as usize].timers.push((at, 0));
     for t in vm.threads.iter_mut().flatten() { if t.wait == Wait::Poll(l) && t.wake_at > at { t.wake_at = at; } }
 }
@@ -280,7 +281,7 @@ pub fn compose(vm: &mut Vm) -> bool {
         if s.empty == 0 { s.empty = now + 4_000_000_000; }
         if s.seq != 0 || now < s.empty { s.damage = all; return false; }
     }
-    if !vm.host.ready() { let s = &mut vm.ext.fw.screen; s.damage = all; s.held = true; return false; }
+    if !vm.host.ready() { let s = &mut vm.ext.fw.screen; s.damage = all; s.held = true; let now = vm.host.now(); vm.ext.fw.ledger.motion.stuck(now); return false; }
     if drawn { vm.ext.fw.screen.above = None; }
     let from_card = ticks();
     if straight(vm, &vis, &full) { vm.ext.fw.ledger.add(HAND, from_card); let sc = &mut vm.ext.fw.screen; sc.straight = true; sc.seq += 1; super::pulse::there(vm, from); return true; }
@@ -310,6 +311,7 @@ pub fn compose(vm: &mut Vm) -> bool {
         l.add(PAINT, a);
         inked += crate::gl::show::now() - a0;
         l.px += size(&new.paint);
+        l.new += size(&new.paint);
         l.gone += size(&new.copy);
         let a = ticks();
         let changed = few(new.paint.iter().chain(&new.copy).copied().collect());
@@ -361,6 +363,7 @@ fn bands(vm: &mut Vm, vis: &[Vis], parts: &[IRect], fmt: Fmt, seen: bool) -> u64
             t = part.b;
         }
         vm.ext.fw.ledger.px += r.w() as u64 * r.h() as u64;
+        vm.ext.fw.ledger.new += r.w() as u64 * r.h() as u64;
     }
     vm.ext.fw.screen.band = band;
     inked

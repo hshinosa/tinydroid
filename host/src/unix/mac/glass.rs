@@ -1,16 +1,14 @@
-//! Pictures of the graphics card go into the window of Tinydroid.app without being fetched. The device draws into pieces of memory that belong to the card and that other programs may look at
+//! Pictures of the device in the window of Tinydroid.app, without its page (../glass.rs is the device's side). It draws into pieces of memory that the graphics card and other programs may look at
 //! (IOSurface); the process of the window lays them behind its page, which is clear there. The right to look at one is a Mach port, and that only a Mach message can carry: the window has a name
-//! for its end, as macOS no longer lets everybody look up surfaces by their number. A pair of sockets, which the device has from its start, says for each picture in sixteen bytes which surface
-//! it is. (Both are in TINYDROID_GLASS, "socket:name", and last when the device starts itself again.) One byte comes back if the window cannot use them, and then pictures go through the page
-//! as without this.
+//! for its end, as macOS no longer lets everybody look up surfaces by their number. A pair of sockets says for each picture which
+//! surface it is.
 //! The page is over it, so what it asks its user stays to be seen, and it goes on to hear the mouse.
 use super::objc::*;
 use std::ffi::{c_char, CStr, CString};
-use std::cell::Cell;
 use std::io::{Read, Write};
-use std::os::fd::{AsRawFd, FromRawFd};
+use std::os::fd::AsRawFd;
 use std::os::unix::net::UnixStream;
-use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU8, Ordering::Relaxed};
+use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
 use std::sync::OnceLock;
 
 const SURF: &CStr = c"/System/Library/Frameworks/IOSurface.framework/IOSurface";
@@ -72,34 +70,18 @@ fn find(name: &str) -> Result<u32, String> { let mut p = 0; match unsafe { boots
 /// `--gl check`: does a surface get through such a port? (Here both ends are in one process.)
 pub fn through() -> Result<(), String> {
     let (n, at) = named()?;
-    let p = Pane::new(64, 32).ok_or("no surface")?;
+    let p = Mem::new(64, 32).ok_or("no surface")?;
     unsafe { send(find(&n)?, p.s, p.id)?; let (id, s) = take(at)?; let c = Sys::get().unwrap(); let got = (id, (c.id)(s), (c.wide)(s), (c.high)(s)); (c.drop)(s); if got == (p.id, p.id, 64, 32) { Ok(()) } else { Err(format!("another one came: {got:?} for {}", p.id)) } }
 }
 
-// ---- the device ----
-/// The way to the window; None: there is no such window, or it could do nothing with it
-static LINE: OnceLock<Option<UnixStream>> = OnceLock::new();
-static SHUT: AtomicBool = AtomicBool::new(false);
-/// What the window shows: 0 nobody knows, 1 our pictures, 2 the page. And whether the last picture went through the page
-static SHOWS: AtomicU8 = AtomicU8::new(0);
-static PAGE: AtomicBool = AtomicBool::new(false);
-fn line() -> Option<&'static UnixStream> { LINE.get_or_init(|| { let f = std::env::var("TINYDROID_GLASS").ok()?.split_once(':')?.0.parse().ok()?; let s = unsafe { UnixStream::from_raw_fd(f) }; s.peer_addr().ok()?; let _ = s.set_nonblocking(true); Some(s) }).as_ref().filter(|_| !SHUT.load(Relaxed)) }
-fn tell(w: [u32; 4]) -> bool { let Some(mut l) = line() else { return false }; let b: Vec<u8> = w.iter().flat_map(|v| v.to_le_bytes()).collect(); /* (a window that does not listen for so long that nothing goes in any more is missing nothing) */ l.write(&b).is_ok_and(|n| n == 16) }
+// ---- the memory ----
+/// A surface, and its number (os/glass.rs has the rest)
+pub struct Mem { pub s: Id, pub id: u32 }
 /// The end of the window for surfaces
-fn door() -> Result<u32, String> { static D: OnceLock<Result<u32, String>> = OnceLock::new(); D.get_or_init(|| find(std::env::var("TINYDROID_GLASS").unwrap_or_default().split_once(':').ok_or("no name")?.1)).clone() }
-/// How often the window has let go of all surfaces
-static ROUND: AtomicU32 = AtomicU32::new(1);
-/// Can pictures go there?
-pub fn there() -> bool { let Some(mut l) = line() else { return false }; let mut b = [0u8; 16]; if l.read(&mut b).is_ok() { eprintln!("glass: the window can't show them"); SHUT.store(true, Relaxed); return false; } true }
-/// A picture is about to go through the page, and the page has it now.
-pub fn page() { PAGE.store(true, Relaxed); }
-pub fn paged() { if PAGE.load(Relaxed) && SHOWS.load(Relaxed) != 2 && tell([0; 4]) { SHOWS.store(2, Relaxed); ROUND.fetch_add(1, Relaxed); } }
-
-/// One piece of memory, and its number
-pub struct Pane { pub s: Id, pub id: u32, /* the round in which the window got it */ sent: Cell<u32> }
-impl Drop for Pane { fn drop(&mut self) { if let Some(c) = Sys::get() { unsafe { (c.drop)(self.s) } } } }
-impl Pane {
-    pub fn new(w: i32, h: i32) -> Option<Pane> {
+fn door() -> Result<u32, String> { static D: OnceLock<Result<u32, String>> = OnceLock::new(); D.get_or_init(|| find(&crate::os::glass::name().ok_or("no name")?)).clone() }
+impl Drop for Mem { fn drop(&mut self) { if let Some(c) = Sys::get() { unsafe { (c.drop)(self.s) } } } }
+impl Mem {
+    pub fn new(w: i32, h: i32) -> Option<Mem> {
         let c = Sys::get()?;
         unsafe {
             let text = |s: &CStr| (c.text)(NIL, s.as_ptr(), 0x0800_0100);
@@ -112,21 +94,19 @@ impl Pane {
             // the colours are those that a page has
             let n = far(DRAW, c"kCGColorSpaceSRGB");
             if n != 0 { let q = (c.space)(*(n as *const Id)); if !q.is_null() { let (p, k) = ((c.plist)(q), text(c"IOSurfaceColorSpace")); if !p.is_null() { (c.set)(s, k, p); (c.drop)(p); } (c.drop)(k); (c.drop)(q); } }
-            Some(Pane { s, id: (c.id)(s), sent: Cell::new(0) })
+            Some(Mem { s, id: (c.id)(s) })
         }
     }
-    /// Does somebody look at it?
     pub fn used(&self) -> bool { Sys::get().is_some_and(|c| unsafe { (c.used)(self.s) != 0 }) }
-    pub fn show(&self, w: i32, h: i32) {
-        let (r, mut what) = (ROUND.load(Relaxed), 1);
-        if self.sent.get() != r { if let Err(e) = door().and_then(|d| unsafe { send(d, self.s, self.id) }) { eprintln!("glass: {e}"); SHUT.store(true, Relaxed); return; } what = 2; }
-        if tell([what, self.id, w as u32, h as u32]) { self.sent.set(r); PAGE.store(false, Relaxed); SHOWS.store(1, Relaxed); }
-    }
+    pub fn give(&self) -> Result<(), String> { door().and_then(|d| unsafe { send(d, self.s, self.id) }) }
+    /// For the processor, until `shut`: where it begins, and bytes from one line to the next
+    pub fn open(&self, write: bool) -> Option<(*mut u8, usize)> { let c = Sys::get()?; unsafe { let e = (c.lock)(self.s, !write as u32, std::ptr::null_mut()); if e != 0 { eprintln!("glass: no way to surface {}: {}", self.id, why(mach_error_string(e), e)); return None; } Some(((c.at)(self.s) as *mut u8, (c.row)(self.s))) } }
+    pub fn shut(&self, write: bool) { if let Some(c) = Sys::get() { unsafe { (c.open)(self.s, !write as u32, std::ptr::null_mut()); } } }
 }
 
 // ---- the window ----
-struct Behind { layer: Id, /* what is known by its number */ seen: Vec<(u32, Id)>, on: bool, now: Id }
-static mut B: Behind = Behind { layer: NIL, seen: vec![], on: false, now: NIL };
+struct Behind { layer: Id, /* the first line is the lowest one */ flat: bool, /* answers that wait for somebody who looks */ owed: u32, /* what is known by its number */ seen: Vec<(u32, Id)>, on: bool, now: Id }
+static mut B: Behind = Behind { layer: NIL, flat: false, owed: 0, seen: vec![], on: false, now: NIL };
 #[allow(static_mut_refs)]
 fn b() -> &'static mut Behind { unsafe { &mut B } }
 /// The pictures that came: how many, and how many of them were seen on the screen's side
@@ -140,10 +120,9 @@ pub unsafe fn behind(web: Id, size: Rect) -> Id {
         send!(v, c"setWantsLayer:", 1 => i8; ());
         let all = Rect { x: 0., y: 0., ..size };
         send!(l, c"setFrame:", all => Rect; ());
-        // as wide and as high as the view; the whole picture, whatever its shape; the first line of a picture of the card is the lowest one
+        // as wide and as high as the view; the whole picture, whatever its shape;
         send!(l, c"setAutoresizingMask:", 18 => u32; ());
         send!(l, c"setContentsGravity:", text("resizeAspect") => Id; ());
-        send!(l, c"setAffineTransform:", Turn { a: 1., d: -1., ..Default::default() } => Turn; ());
         send!(l, c"setOpaque:", 1 => i8; ());
         send!(l, c"setHidden:", 1 => i8; ());
         send!(send!(v, c"layer"), c"addSublayer:", l => Id; ());
@@ -156,27 +135,36 @@ pub unsafe fn behind(web: Id, size: Rect) -> Id {
     v
 }
 #[repr(C)] #[derive(Clone, Copy, Default)] struct Turn { a: f64, b: f64, c: f64, d: f64, x: f64, y: f64 }
+static BACK: OnceLock<UnixStream> = OnceLock::new();
+fn answer(w: &[u8]) { if let Some(mut l) = BACK.get() { let _ = l.write(w); } }
+/// Somebody sees the window again.
+pub fn seen() { if super::window::visible() { pay(); } }
+fn pay() { let n = std::mem::take(&mut b().owed); if n > 0 { answer(&vec![b'k'; n as usize]); } }
+/// (the system says when that is so; whoever misses it would wait for ever)
+fn look() { if b().owed > 0 { seen(); later(1000, look); } }
 fn listen() {
     let Ok((mut near, far)) = UnixStream::pair() else { return };
     let (name, port) = match named() { Ok(n) => n, Err(e) => { eprintln!("glass: {e}"); return; } };
     crate::os::inherit(far.as_raw_fd());
     std::env::set_var("TINYDROID_GLASS", format!("{}:{name}", far.as_raw_fd()));
     std::mem::forget(far);
+    let Ok(back) = near.try_clone() else { return };
+    let _ = BACK.set(back);
     let _ = std::thread::Builder::new().name("glass".into()).stack_size(128 << 10).spawn(move || {
         let mut m = [0u8; 16];
         while near.read_exact(&mut m).is_ok() {
             let v = |k: usize| u32::from_le_bytes(m[k * 4..k * 4 + 4].try_into().unwrap());
-            let (on, id, n) = (v(0) > 0, v(1), CAME.fetch_add(1, Relaxed) + 1);
+            let (how, id, n) = (v(0), v(1), CAME.fetch_add(1, Relaxed) + 1);
             // the surface is on its way before the word about it (as an address: what goes to another thread may not be a pointer)
             let mut new = vec![];
-            if v(0) == 2 { loop { match unsafe { take(port) } { Ok((i, s)) => { new.push((i, s as usize)); if i == id { break; } } Err(e) => { eprintln!("glass: {e}"); break; } } } }
-            let Ok(mut back) = near.try_clone() else { break };
+            if how & 2 != 0 { loop { match unsafe { take(port) } { Ok((i, s)) => { new.push((i, s as usize)); if i == id { break; } } Err(e) => { eprintln!("glass: {e}"); break; } } } }
             soon(move || unsafe {
                 for (i, s) in new { keep(i, s as Id); }
-                if !on { return off(); }
-                // the next one is there already
-                if CAME.load(Relaxed) > n + 1 { return; }
-                if !show(id) { let _ = back.write(b"n"); off(); }
+                if how == 0 { off(); }
+                // (or the next one is there already)
+                else if CAME.load(Relaxed) <= n + 1 && !show(id, how & 4 == 0) { answer(b"n"); return off(); }
+                // a window that nobody sees needs no more of them: the device waits for this word
+                if how == 0 || super::window::visible() { answer(b"k"); } else { b().owed += 1; if b().owed == 1 { later(1000, look); } }
             });
         }
     });
@@ -189,10 +177,10 @@ unsafe fn keep(id: u32, s: Id) {
     t.seen.push((id, s));
     eprintln!("glass: surface {id}, {}x{}", (c.wide)(s), (c.high)(s));
 }
-unsafe fn show(id: u32) -> bool {
+unsafe fn show(id: u32, flat: bool) -> bool {
     let t = b();
     let Some(s) = t.seen.iter().find(|s| s.0 == id).map(|s| s.1) else { eprintln!("glass: nobody has the surface {id}"); return false };
-    quietly(|| { send!(t.layer, c"setContents:", s => Id; ()); if !t.on { send!(t.layer, c"setHidden:", 0 => i8; ()); } });
+    quietly(|| { if t.flat != flat { t.flat = flat; send!(t.layer, c"setAffineTransform:", Turn { a: 1., d: if flat { -1. } else { 1. }, ..Default::default() } => Turn; ()); } send!(t.layer, c"setContents:", s => Id; ()); if !t.on { send!(t.layer, c"setHidden:", 0 => i8; ()); } });
     t.now = s;
     SHOWN.fetch_add(1, Relaxed);
     if !std::mem::replace(&mut t.on, true) { again(); }
@@ -204,6 +192,7 @@ unsafe fn quietly(f: impl FnOnce()) { let c = class(c"CATransaction"); send!(c, 
 pub fn again() { super::window::js(&format!("tiny.glass({})", b().on)); }
 /// The page is what counts again. It gets a moment to be there before the last picture goes.
 pub fn off() {
+    pay();
     if !std::mem::take(&mut b().on) { return; }
     again();
     later(150, || unsafe { let t = b(); if !t.on { quietly(|| { send!(t.layer, c"setHidden:", 1 => i8; ()); send!(t.layer, c"setContents:", NIL => Id; ()); }); t.now = NIL; if let Some(c) = Sys::get() { for s in t.seen.drain(..) { (c.drop)(s.1); } } } });
@@ -216,7 +205,7 @@ pub fn check(to: &str) -> String {
         if (c.lock)(t.now, 1, std::ptr::null_mut()) == 0 {
             let p = (c.at)(t.now);
             let mut o = format!("P6 {w} {h} 255\n").into_bytes();
-            for y in (0..h).rev() { for q in std::slice::from_raw_parts(p.add(y * row), w * 4).chunks_exact(4) { o.extend([q[2], q[1], q[0]]); } }
+            for k in 0..h { let y = if t.flat { h - 1 - k } else { k }; for q in std::slice::from_raw_parts(p.add(y * row), w * 4).chunks_exact(4) { o.extend([q[2], q[1], q[0]]); } }
             (c.open)(t.now, 1, std::ptr::null_mut());
             let _ = std::fs::write(to, o);
         }

@@ -179,8 +179,8 @@ Paling hemat RAM. Pilih ini kalau gambar sebuah game rusak.
 Straight to the window
 Langsung ke jendela
 
-What the graphics card draws is shown without being copied first, which is faster. Turn this off if a game stays blank or flickers.
-Gambar dari kartu grafis tampil tanpa disalin dulu, jadi lebih cepat. Matikan kalau gambar sebuah game kosong atau berkedip.
+Moving pictures go to the window without a detour, which is faster. Turn this off if a game stays blank or the screen flickers.
+Gambar yang bergerak langsung masuk ke jendela tanpa memutar, jadi lebih cepat. Matikan kalau gambar sebuah game kosong atau layar berkedip.
 
 Web pages
 Halaman web

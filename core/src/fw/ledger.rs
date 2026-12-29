@@ -32,6 +32,8 @@ pub struct Ledger {
     pub t: [u64; KINDS], pub n: [u64; KINDS],
     /// Pixels that were drawn, and those that have only gone somewhere else
     pub px: u64, pub gone: u64,
+    /// the first since the last picture, and all there ever were
+    pub new: u64, all: u64,
     /// for each thread: ticks in code of the app
     each: Vec<(u32, u64)>,
     /// ticks and time when it began, pictures then, time that nobody needed
@@ -42,6 +44,52 @@ pub struct Ledger {
     row: Row,
     /// Until when slow pictures are looked at, and from when on that may be again; how often it was told
     until: u64, again: u64, slow: u32,
+    pub motion: Motion,
+}
+/// One movement, from its first picture to its last: did each beat get its picture? What is above speaks only of apps that are much too slow; somebody who scrolls sees fifty pictures
+/// instead of sixty, too. Always counted, and told when the movement is over.
+#[derive(Default, Clone, Copy)]
+pub struct Motion {
+    /// time and ticks at the first picture, when the last one was there, how many since the first, the longest time between two
+    from: (u64, u64), last: u64, n: u32, worst: u64,
+    /// Beats without a picture; those of them for which one was wanted and the window could not take it. Since when that is so (0: it is not), whether it was so since the last picture, how long altogether
+    miss: u32, shut: u32, /* and beats for which nobody wanted one; when the next one is due, if somebody does */ idle: u32, due: u64, since: u64, met: bool, wait: u64, /* pauses in between, that are no slow pictures */ rest: u64,
+    /// ticks for each kind, pixels
+    t: [u64; KINDS], px: u64,
+    /// when it may be told again, how often it was
+    again: u64, told: u32,
+}
+impl Motion {
+    /// A picture was to be drawn, and the window has not finished with the last one.
+    pub fn stuck(&mut self, now: u64) { if self.since == 0 { self.since = now; } self.met = true; }
+    pub fn free(&mut self, now: u64) { let s = std::mem::take(&mut self.since); if s != 0 { self.wait += now.saturating_sub(s); } }
+    pub fn due(&mut self, at: u64) { if self.due == 0 { self.due = at; } }
+    /// `next`: when another one is due already, or 0
+    fn there(&mut self, now: u64, every: u64, px: u64, next: u64) {
+        let due = std::mem::replace(&mut self.due, next);
+        let d = now.saturating_sub(std::mem::replace(&mut self.last, now));
+        let met = std::mem::take(&mut self.met);
+        if self.n == 0 && d > STILL || self.from.0 == 0 { *self = Motion { from: (now, ticks()), last: now, due: next, px, again: self.again, told: self.told, ..Default::default() }; return; }
+        if d > STILL { self.rest += d; return; }
+        let k = ((d + every / 2) / every.max(1)).saturating_sub(1) as u32;
+        let late = if due == 0 { 0 } else { ((now.saturating_sub(due) + every / 2) / every.max(1)).min(k as u64) as u32 };
+        (self.n, self.worst, self.miss, self.idle) = (self.n + 1, self.worst.max(d), self.miss + late, self.idle + k - late);
+        if met { self.shut += late; }
+    }
+    /// Is it over? Then what there is to say, and whether that is worth a warning
+    fn over(&mut self, now: u64, every: u64, px: u64) -> Option<(String, bool)> {
+        if self.from.0 == 0 || now < self.last + 2 * STILL { return None; }
+        let m = std::mem::replace(self, Motion { again: self.again, told: self.told, ..Default::default() });
+        let ns = (m.last - m.from.0).saturating_sub(m.rest);
+        if m.n < 20 || ns == 0 { return None; }
+        let (n, per) = (m.n as f64, ticks().wrapping_sub(m.from.1) as f64 / (now - m.from.0) as f64 * 1e6);
+        let f = |k: usize| m.t[k] as f64 / per / n;
+        let bad = m.miss * 25 > m.n + m.miss;
+        let mut s = format!("moved for {:.1} s: {:.1} frames per second of {:.0}, {} missed, {} of them because the window was not ready ({:.1} ms for each frame), {:.0} ms at most between two, {} beats with nothing new to show; ms for each:", ns as f64 / 1e9, n * 1e9 / ns as f64, 1e9 / every as f64, m.miss, m.shut, m.wait as f64 / 1e6 / n, m.worst as f64 / 1e6, m.idle);
+        for k in [LOOK, COPY, PAINT, HAND] { let _ = write!(s, " {} {:.1},", NAMES[k], f(k)); }
+        let _ = write!(s, " {:.0} thousand pixels drawn", px.saturating_sub(m.px) as f64 / n / 1e3);
+        Some((s, bad))
+    }
 }
 #[derive(Default, Clone, Copy)]
 struct Row { last: u64, n: u32, ns: u64, worst: u64, late: u32 }
@@ -245,7 +293,7 @@ fn held(vm: &mut Vm, now: u64, on: bool) {
 impl Ledger {
     /// `from` 0: when that began nobody counted yet.
     #[inline(always)]
-    pub fn add(&mut self, k: usize, from: u64) { if from != 0 { self.t[k] += ticks().wrapping_sub(from); self.n[k] += 1; } }
+    pub fn add(&mut self, k: usize, from: u64) { if from != 0 { let d = ticks().wrapping_sub(from); self.t[k] += d; self.motion.t[k] += d; self.n[k] += 1; } }
     pub fn arm(&mut self, tid: u32, from: u64) {
         if from == 0 { return; }
         let d = ticks().wrapping_sub(from);
@@ -268,6 +316,7 @@ impl Ledger {
 /// Between two steps of the device: is it time to tell?
 pub fn tick(vm: &mut Vm, now: u64) {
     let game = vm.ext.fw.game;
+    moved(vm, now);
     // what holds pictures up is told in the middle of a movement, too, and as soon as it is over
     let (at, busy) = (vm.ext.fw.held.at, !game && vm.ext.fw.pulse.busy(now));
     if busy && at == 0 || at != 0 && (!busy || now > at + 2 * SPELL) { held(vm, now, busy); }
@@ -278,7 +327,7 @@ pub fn tick(vm: &mut Vm, now: u64) {
     // nothing moves any more, or it was looked at for long enough
     else if on && now < l.row.last + 2 * STILL { return; }
     let l = std::mem::take(&mut vm.ext.fw.ledger);
-    let keep = Ledger { again: now + PAUSE, slow: l.slow, told: l.told, ..Default::default() };
+    let keep = Ledger { again: now + PAUSE, slow: l.slow, told: l.told, all: l.all, motion: l.motion, ..Default::default() };
     // in an app that waits itself nothing is slow: a video, or something that turns with thirty pictures a second
     if !game && (l.row.n < 20 || l.idle * 2 > now - l.at) { vm.ext.fw.ledger = keep; return; }
     let ms = (now - l.at) as f64 / 1e6;
@@ -315,13 +364,25 @@ pub fn tick(vm: &mut Vm, now: u64) {
     vm.ext.fw.ledger = Ledger { slow: keep.slow + !game as u32, told: keep.told + game as u32, ..keep };
     if game { begin(vm, now); }
 }
+fn moved(vm: &mut Vm, now: u64) {
+    let every = vm.ext.fw.pulse.every();
+    let l = &mut vm.ext.fw.ledger;
+    let Some((mut s, bad)) = l.motion.over(now, every, l.all) else { return };
+    let all = SINGLE.with(single);
+    // (a game tells all the time)
+    if vm.ext.fw.game || !all && (!bad || now < l.motion.again || l.motion.told >= MANY) { return; }
+    (l.motion.again, l.motion.told) = (now + PAUSE, l.motion.told + 1);
+    if !l.on { s += &vm.host.way(u32::MAX); }
+    vm.log(5, "tinydroid", &s);
+}
+fn single(s: &std::cell::OnceCell<bool>) -> bool { *s.get_or_init(|| std::env::var_os("TINYDROID_JANK").is_some()) }
 /// Count from now on.
 fn begin(vm: &mut Vm, now: u64) {
     let _ = (vm.host.way(0), crate::gl::host::lagged());
     vm.ext.fw.pulse.even = Default::default();
     let ran = vm.threads.iter().flatten().map(|t| (t.id, t.ns)).collect();
     let l = &mut vm.ext.fw.ledger;
-    *l = Ledger { on: true, told: l.told, slow: l.slow, until: l.until, t0: ticks(), at: now, frames: vm.ext.fw.screen.seq, ran, row: Row { last: now, ..Default::default() }, ..Default::default() };
+    *l = Ledger { on: true, all: l.all, motion: l.motion, told: l.told, slow: l.slow, until: l.until, t0: ticks(), at: now, frames: vm.ext.fw.screen.seq, ran, row: Row { last: now, ..Default::default() }, ..Default::default() };
 }
 thread_local! { static SINGLE: std::cell::OnceCell<bool> = const { std::cell::OnceCell::new() }; }
 /// A picture is there. With TINYDROID_JANK each that is late while `jank` measures is told by itself.
@@ -333,15 +394,29 @@ pub fn there(vm: &mut Vm, now: u64) {
         if l.began != 0 { if let Some(Some(t)) = vm.threads.get(vm.main_tid as usize) { l.worked(vm, t, now, 0); } }
         let one = l.there(now, every, p, vm.ext.fw.pulse.cost.as_mut());
         vm.ext.fw.held.late = l;
-        if let Some(o) = one { if SINGLE.with(|s| *s.get_or_init(|| std::env::var_os("TINYDROID_JANK").is_some())) { let s = o.tell(vm); vm.log(5, "one", &s); } }
+        if let Some(o) = one { if SINGLE.with(single) { let s = o.tell(vm); vm.log(5, "one", &s); } }
     }
+    let next = vm.ext.fw.rt_at;
     let l = &mut vm.ext.fw.ledger;
+    l.all += std::mem::take(&mut l.new);
+    l.motion.there(now, every, l.all, next);
     if l.there(now, every) && !vm.ext.fw.game { vm.ext.fw.ledger.until = now + SPELL; }
 }
 #[cfg(test)]
 mod tests {
     use super::*;
     const MS: u64 = 1_000_000;
+    /// One of six beats without a picture is 50 a second: nothing else here says a word about it
+    #[test]
+    fn fifty_of_sixty() {
+        let every = 16_666_667;
+        let run = |shut: bool, asked: bool| { let mut m = Motion::default(); let mut t = 1000 * MS; for i in 0..120 { if shut && i % 5 == 4 { m.stuck(t + MS); m.free(t + 5 * MS); } let due = t + every; if asked { m.due(due); } t += if i % 5 == 4 { 2 * every } else { every }; m.there(t, every, 0, 0); } assert!(m.over(t + MS, every, 0).is_none()); m.over(t + 2 * STILL, every, 0).unwrap() };
+        let (s, bad) = run(true, true);
+        assert!(bad && s.contains(": 49.9 frames per second of 60, 24 missed, 24 of them because"), "{s}");
+        assert!(run(false, true).0.contains(" 24 missed, 0 of them because"));
+        let (s, bad) = run(false, false);
+        assert!(!bad && s.contains(" 0 missed") && s.contains(" 24 beats with nothing new"), "{s}");
+    }
     #[test]
     fn pauses() {
         let every = 16_666_667;

@@ -23,17 +23,21 @@ pub unsafe fn back<T: FromRawSocket>(s: &str) -> Option<T> { Some(T::from_raw_so
 /// `data`: the storage folder, for files that are dropped on the page. `open`: an app that came that way.
 /// `asked`: what is wanted of its camera and so on just now: a page that comes later has to know it, too.
 /// `own`: the page is in a window that belongs to this program (unix/mac/window.rs), which has brought files into the storage folder itself.
-pub struct Serve { asked: Vec<String>, l: TcpListener, c: Option<Client>, pub data: String, pub open: Option<String>, pub own: bool }
+pub struct Serve { #[cfg(unix)] glass: crate::os::glass::Sheets, way: std::cell::Cell<Way>, asked: Vec<String>, l: TcpListener, c: Option<Client>, pub data: String, pub open: Option<String>, pub own: bool }
 /// A file on its way in: what is there so far, where it goes, and how many bytes are missing
 struct Gift { f: std::fs::File, part: String, dir: String, name: String, left: u64 }
 /// `busy`: so many parts of the picture are on their way to the window; `new`: it has not got any yet
-struct Client { gift: Option<Gift>, s: TcpStream, up: bool, sound: bool, /* its browser has Bluetooth */ blue: bool, inp: Vec<u8>, /* a message whose end has not come yet */ part: Option<(u8, Vec<u8>)>, out: Vec<u8>, busy: u32, new: bool }
+struct Client { gift: Option<Gift>, s: TcpStream, up: bool, sound: bool, /* its browser has Bluetooth */ blue: bool, inp: Vec<u8>, /* a message whose end has not come yet */ part: Option<(u8, Vec<u8>)>, out: Vec<u8>, busy: u32, new: bool, /* when it got the last picture */ sent: Option<std::time::Instant>, /* it has had a whole one of this size */ size: (i32, i32) }
+/// How many, ns altogether, ns at most
+type Took = (u32, u64, u64);
+#[derive(Default, Clone, Copy)]
+struct Way { ok: Took, late: Took, bytes: u64 }
 /// The longest message that the page may send: a picture of its camera
 const LONGEST: usize = 16 << 20;
 fn sha1(d: &[u8]) -> Vec<u8> { let mut h = tinydroid_core::crypto::Hash::new(tinydroid_core::crypto::SHA1); h.update(d); h.finish() }
 fn b64(d: &[u8]) -> String { let a = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"; d.chunks(3).map(|c| { let n = (c[0] as u32) << 16 | (*c.get(1).unwrap_or(&0) as u32) << 8 | *c.get(2).unwrap_or(&0) as u32; (0..4).map(|i| if i <= c.len() { a[(n >> (18 - 6 * i) & 63) as usize] as char } else { '=' }).collect::<String>() }).collect() }
 impl Client {
-    fn new(s: TcpStream, up: bool) -> Client { let _ = s.set_nonblocking(true); let _ = s.set_nodelay(true); Client { gift: None, s, up, sound: false, blue: false, inp: vec![], part: None, out: vec![], busy: 0, new: true } }
+    fn new(s: TcpStream, up: bool) -> Client { let _ = s.set_nonblocking(true); let _ = s.set_nodelay(true); Client { gift: None, s, up, sound: false, blue: false, inp: vec![], part: None, out: vec![], busy: 0, new: true, sent: None, size: (0, 0) } }
     fn send(&mut self, op: u8, d: &[u8]) { self.piece(op, d, true) }
     /// A message can come in pieces: the first one says what it is, the others are 0.
     fn piece(&mut self, op: u8, d: &[u8], last: bool) {
@@ -118,16 +122,31 @@ impl Gift {
     }
 }
 impl Serve {
-    pub fn new(port: u16) -> Result<Serve, String> { let l = TcpListener::bind((Ipv4Addr::LOCALHOST, port)).map_err(|e| format!("port {port}: {e}"))?; let _ = l.set_nonblocking(true); Ok(Serve { asked: vec![], l, c: None, data: String::new(), open: None, own: false }) }
+    pub fn new(port: u16) -> Result<Serve, String> { let l = TcpListener::bind((Ipv4Addr::LOCALHOST, port)).map_err(|e| format!("port {port}: {e}"))?; let _ = l.set_nonblocking(true); Ok(Serve { #[cfg(unix)] glass: Default::default(), way: Default::default(), asked: vec![], l, c: None, data: String::new(), open: None, own: false }) }
     /// Descriptors for `resume`, which keep the window connected over the change to another app.
     pub fn keep(&self) -> Option<String> { let f = |s: Sock| { crate::os::inherit(s); s.to_string() }; let mut s = f(raw(&self.l)); if let Some(c) = &self.c { if c.up && c.out.is_empty() { s += &format!(",{},{}", f(raw(&c.s)), c.sound as i32 | (c.blue as i32) << 1); } } Some(s) }
-    pub fn resume(s: &str) -> Option<Serve> { let v: Vec<&str> = s.split(',').collect(); unsafe { let l: TcpListener = back(v.first()?)?; let _ = l.set_nonblocking(true); crate::os::sock::alone(raw(&l)); Some(Serve { asked: vec![], data: String::new(), open: None, own: false, l, c: v.get(1).and_then(|f| back(f)).map(|f| { crate::os::sock::alone(raw(&f)); let mut c = Client::new(f, true); let k: i32 = v.get(2).and_then(|x| x.parse().ok()).unwrap_or(0); c.sound = k & 1 != 0; c.blue = k & 2 != 0; c }) }) } }
+    pub fn resume(s: &str) -> Option<Serve> { let v: Vec<&str> = s.split(',').collect(); unsafe { let l: TcpListener = back(v.first()?)?; let _ = l.set_nonblocking(true); crate::os::sock::alone(raw(&l)); Some(Serve { #[cfg(unix)] glass: Default::default(), way: Default::default(), asked: vec![], data: String::new(), open: None, own: false, l, c: v.get(1).and_then(|f| back(f)).map(|f| { crate::os::sock::alone(raw(&f)); let mut c = Client::new(f, true); let k: i32 = v.get(2).and_then(|x| x.parse().ok()).unwrap_or(0); c.sound = k & 1 != 0; c.blue = k & 2 != 0; c }) }) } }
     /// Sleep until something happens on a socket, at most `ns`.
     pub fn sleep(&self, ns: u64, more: Vec<(crate::os::sock::Sock, bool)>) {
         let mut l = more;
         l.push((raw(&self.l), false));
         if let Some(c) = &self.c { l.push((raw(&c.s), !c.out.is_empty())); }
+        #[cfg(unix)]
+        let ns = { l.extend(self.glass.sock().map(|s| (s, false))); ns.min(self.glass.until()) };
         crate::os::sock::wait(&l, ns);
+    }
+    /// Something to do was due in `ns`, and we come back after `took`. If nothing else has woken us, the difference is what the system makes us late by.
+    pub fn woke(&self, ns: u64, took: u64) { if took >= ns { let mut w = self.way.get(); w.late = (w.late.0 + 1, w.late.1 + (took - ns), w.late.2.max(took - ns)); self.way.set(w); } }
+    /// For the log (fw/ledger.rs): how pictures went since the last time
+    pub fn way(&mut self) -> String {
+        let w = self.way.take();
+        let ms = |t: (u32, u64, u64)| format!("{:.1} ms, {:.0} at most", t.1 as f64 / 1e6 / t.0.max(1) as f64, t.2 as f64 / 1e6);
+        let mut s = String::new();
+        #[cfg(unix)]
+        { let n = std::mem::take(&mut self.glass.count); if n.0 > 0 { s += &format!("; {} pictures straight into the window, {} new pieces of memory for them", n.0, n.1); } }
+        if w.ok.0 > 0 { s += &format!("; the page has had {} pictures of {:.0} KB, its answer took {}", w.ok.0, w.bytes as f64 / 1024. / w.ok.0 as f64, ms(w.ok)); }
+        if w.late.0 > 0 { s += &format!("; woken too late {} times by {}", w.late.0, ms(w.late)); }
+        s
     }
     pub fn tell(&mut self, s: &str) { if let Some(c) = &mut self.c { if c.up { c.send(1, s.as_bytes()); } } }
     /// A line for its camera, its microphone and so on (core/src/fw/senses.rs)
@@ -177,17 +196,41 @@ impl Serve {
                 ("done", _) => { let r = c.gift.take().and_then(|g| g.done()); match r { Some((n, true)) => self.open = Some(format!("/data/app/{n}")), r => { tinydroid_core::fw::sysui::toast(&mut m.vm, &r.map_or(tr!("The file can't be copied").into(), |x| tr!("Copied to Downloads: {0}", x.0)), 5000); } } }
                 ("open", _) if self.own => { let n = w.get(1).unwrap_or(&""); if !n.is_empty() && !n.starts_with('.') && !n.contains('/') { self.open = Some(format!("/data/app/{n}")); } }
                 ("toast", _) if self.own => { tinydroid_core::fw::sysui::toast(&mut m.vm, w.get(1).unwrap_or(&""), 5000); }
-                ("ok", _) => { c.busy = c.busy.saturating_sub(1); #[cfg(target_os = "macos")] if c.busy == 0 { crate::os::glass::paged(); } } ("sound", _) => c.sound = true, ("turn", _) => m.turn(""), ("meter", _) => m.tell("Ltinydroid/Setelan;", "meter(Ljava/lang/String;)V", ""), ("fps", 1) => m.fps(v[0] as u32), ("t", 3) => m.touch(v[0] as i32, v[1], v[2]), ("w", 5) => m.wheel(v[0], v[1], v[2], v[3], v[4] != 0.), ("k", 3) => m.key(v[0] as i32, v[1] as i32, v[2] as i32), ("x", _) => m.text(w.get(1).unwrap_or(&"")), ("c", _) => m.compose(w.get(1).unwrap_or(&"")), _ => {} }
+                ("ok", _) => { c.busy = c.busy.saturating_sub(1); if let (0, Some(t)) = (c.busy, c.sent.take()) { let (t, w) = (t.elapsed().as_nanos() as u64, self.way.get_mut()); w.ok = (w.ok.0 + 1, w.ok.1 + t, w.ok.2.max(t)); } #[cfg(unix)] if c.busy == 0 { self.glass.paged(); } } ("sound", _) => c.sound = true, ("turn", _) => m.turn(""), ("meter", _) => m.tell("Ltinydroid/Setelan;", "meter(Ljava/lang/String;)V", ""), ("fps", 1) => m.fps(v[0] as u32), ("t", 3) => m.touch(v[0] as i32, v[1], v[2]), ("w", 5) => m.wheel(v[0], v[1], v[2], v[3], v[4] != 0.), ("k", 3) => m.key(v[0] as i32, v[1] as i32, v[2] as i32), ("x", _) => m.text(w.get(1).unwrap_or(&"")), ("c", _) => m.compose(w.get(1).unwrap_or(&"")), _ => {} }
         }
         if !ok { if c.blue { m.sensed("bluetooth no page"); } self.c = None; }
+        #[cfg(unix)]
+        {
+            if self.glass.lost() { m.expose(IRect::new(0, 0, i32::MAX >> 1, i32::MAX >> 1)); }
+            if self.idle() { let mut g = std::mem::take(&mut self.glass); g.rest(&mut |all, part, px, stride| self.lines((all.r, all.b), all, part, px, stride)); self.glass = g; }
+        }
     }
+    /// Memory for a picture that goes straight into the window (os/glass.rs), if there is one that can do that. The page says how big the window has to be, so it has to have had one of that size.
+    #[cfg(unix)]
+    pub fn kept(&mut self, w: i32, h: i32, moving: bool) -> Option<tinydroid_core::vm::Sheets> {
+        let (size, data) = (self.c.as_ref().map(|c| c.size), &self.data);
+        if size != Some((w, h)) { self.glass.clear(); return None; }
+        self.glass.room(w, h, moving, || !std::fs::read_to_string(format!("{data}/data/system/prefs")).is_ok_and(|p| p.lines().any(|l| l.trim() == "straight=0")))
+    }
+    #[cfg(unix)]
+    pub fn there(&mut self) { self.glass.there(); }
     /// One picture on its way at a time: a slow window skips, it does not lag. Nobody there: nothing is drawn.
-    pub fn ready(&self) -> bool { self.c.as_ref().map_or(false, |c| c.up && c.busy == 0 && !c.new && c.out.is_empty()) }
+    pub fn ready(&self) -> bool {
+        #[cfg(unix)]
+        if self.glass.on() { return self.glass.free() && self.c.as_ref().is_some_and(|c| c.up && !c.new); }
+        #[cfg(unix)]
+        if crate::os::glass::full() { return false; }
+        self.idle()
+    }
+    fn idle(&self) -> bool { self.c.as_ref().map_or(false, |c| c.up && c.busy == 0 && !c.new && c.out.is_empty()) }
     /// New lines, as runs of equal pixels and of others
-    pub fn show(&mut self, screen: (i32, i32), all: &IRect, part: &IRect, px: &[u8], stride: usize) {
+    pub fn show(&mut self, screen: (i32, i32), all: &IRect, part: &IRect, px: &[u8], stride: usize) { #[cfg(unix)] self.glass.old(); self.lines(screen, all, part, px, stride) }
+    fn lines(&mut self, screen: (i32, i32), all: &IRect, part: &IRect, px: &[u8], stride: usize) {
         let c = match &mut self.c { Some(c) => c, None => return };
-        #[cfg(target_os = "macos")]
-        crate::os::glass::page();
+        let whole = (all.l, all.t, all.r, all.b) == (0, 0, screen.0, screen.1);
+        if whole { c.size = screen; } else if c.size != screen { c.size = (0, 0); }
+        #[cfg(unix)]
+        crate::os::glass::page(whole);
         let w = part.w() as usize;
         let short = stride < w * 4;
         let mut o: Vec<u8> = Vec::with_capacity(64 << 10);
@@ -207,7 +250,8 @@ impl Serve {
             }
         }
         c.piece(if part.t == all.t { 2 } else { 0 }, &o, part.b == all.b);
-        if part.b == all.b { c.busy += 1; }
+        self.way.get_mut().bytes += o.len() as u64;
+        if part.b == all.b { c.busy += 1; c.sent = Some(std::time::Instant::now()); }
         // what the system does not take at once would have to stay here: rather wait a moment
         for _ in 0..50 { if !c.flow() || c.out.len() < 128 << 10 { break; } crate::os::sock::wait(&[(raw(&c.s), true)], 4_000_000); }
         if c.out.is_empty() { c.out = vec![]; }

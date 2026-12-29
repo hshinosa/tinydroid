@@ -33,7 +33,7 @@ pub fn run() -> i32 {
         println!("{}: {name}: {some} of {} pixels differ by more than 2, {far} by more than 24, at most {}; error {:x}", if ok { "ok" } else { "FAILED" }, d.len(), d.iter().max().unwrap(), p[1].2);
     }
     #[cfg(target_os = "macos")]
-    match crate::os::glass::through() { Ok(()) => println!("ok: a surface goes through a port"), Err(e) => { bad += 1; println!("FAILED: a surface does not go through a port: {e}"); } }
+    match crate::os::mac::glass::through() { Ok(()) => println!("ok: a surface goes through a port"), Err(e) => { bad += 1; println!("FAILED: a surface does not go through a port: {e}"); } }
     // what a phone in a window of a Mac has
     let (w, h) = (900, 1600);
     let Some(mut o) = own(3, w, h, true) else { return bad + 1 };

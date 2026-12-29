@@ -55,4 +55,4 @@ pub mod objc {
 pub mod driver;
 /// (without a window)
 #[cfg(target_os = "macos")]
-pub mod glass { pub struct Pane { pub s: super::objc::Id } impl Pane { pub fn new(_: i32, _: i32) -> Option<Pane> { None } pub fn used(&self) -> bool { false } pub fn show(&self, _: i32, _: i32) {} } pub fn there() -> bool { false } }
+pub mod os { pub mod glass { pub struct Pane; impl Pane { pub fn surface(&self) -> crate::objc::Id { std::ptr::null_mut() } pub fn new(_: i32, _: i32) -> Option<Pane> { None } pub fn used(&self) -> bool { false } pub fn show(&self, _: i32, _: i32, _: bool) -> bool { false } } pub fn there() -> bool { false } } }
