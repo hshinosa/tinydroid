@@ -29,6 +29,10 @@ jobs:
       - run: bash tools/dev/java.sh
       - run: mkdir -p out && FOR=tests bash tools/dev/macos.sh out/mac.tar.xz
       - run: bash tests/apk.sh tests/hello out/hello.apk && bash tests/apk.sh tests/suite out/suite.apk && bash tests/apk.sh tests/bangun out/bangun.apk && cp ~/tinydroid-alat/android-15/lib/apksigner.jar out/
+      # OpenGL by the graphics card (tests/macgl.sh)
+      - run: |
+          bash tests/apk.sh tests/putaran out/putaran.apk; bash tests/apk.sh tests/letters out/letters.apk; cp tests/macgl.sh out/run.sh; cp tests/macletters.sh out/letters.sh; cp tests/macall.sh out/all.sh; cp tests/kabar/do.js out/
+          (cd tools/gl/harness && MACOSX_DEPLOYMENT_TARGET=11.0 cargo zigbuild --release --target x86_64-apple-darwin --target-dir /tmp/glh) && cp /tmp/glh/x86_64-apple-darwin/release/glh out/
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with: { name: program, path: out, retention-days: 1, compression-level: 0 }
       # the one to use, as somebody would build it for themselves
@@ -46,11 +50,21 @@ jobs:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with: { name: program, path: out }
-      - run: bash tests/macos.sh out shots
+      - run: mkdir -p shots && tar -xJf out/mac.tar.xz -C ~ && cp ~/tinydroid-macos-x86_64/Tinydroid.app/Contents/MacOS/tinydroid out/ && bash out/all.sh ~/tinydroid-macos-x86_64/Tinydroid.app shots/all; cut -c1-400 shots/all/all.txt
+      - if: always()
+        run: bash tests/macnote.sh ~/tinydroid-macos-x86_64/Tinydroid.app 2>&1 | tee shots/note.txt
+      - if: always()
+        run: python3 -I tests/macprobe.py > shots/probe2.txt 2>&1; head -c 4000 shots/probe2.txt
+      - if: always()
+        run: bash tests/macos.sh out shots
       - if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with: { name: 'logs-${{ matrix.mac }}', path: shots, retention-days: 7, if-no-files-found: ignore }
       - if: always()
-        run: cargo test --profile quick -p tinydroid-core --lib
+        run: |
+          cargo test --profile quick -p tinydroid-core --lib && exit 0
+          # which one takes the others down, and where
+          T=$(ls -t target/quick/build/tinydroid-core/*/out/tinydroid_core-* target/quick/deps/tinydroid_core-* 2> /dev/null | grep -v '\.' | head -1)
+          "$T" --test-threads=1 2>&1 | tail -4; lldb --batch -o run -k 'bt 12' -k 'register read' -k 'disassemble -c 6' -k quit -- "$T" --test-threads=1 2>&1 | tail -60; exit 1
       - if: always()
         run: cargo test --profile quick -p tinydroid
