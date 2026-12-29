@@ -209,8 +209,10 @@ struct Own {
     /// How often it has come to blocks without a translation (`count_at`)
     counts: AtomicPtr<AtomicU32>,
     trips: AtomicU64, looks: AtomicU64, ends: AtomicU64, stops: AtomicU64, walked: AtomicU64,
+    /// Ticks of the processor in the interpreter, while a game runs
+    slowly: AtomicU64,
 }
-static OWN: [Own; HANDS] = [const { Own { inside: AtomicPtr::new(null_mut()), counts: AtomicPtr::new(null_mut()), trips: AtomicU64::new(0), looks: AtomicU64::new(0), ends: AtomicU64::new(0), stops: AtomicU64::new(0), walked: AtomicU64::new(0) } }; HANDS];
+static OWN: [Own; HANDS] = [const { Own { inside: AtomicPtr::new(null_mut()), counts: AtomicPtr::new(null_mut()), trips: AtomicU64::new(0), looks: AtomicU64::new(0), ends: AtomicU64::new(0), stops: AtomicU64::new(0), walked: AtomicU64::new(0), slowly: AtomicU64::new(0) } }; HANDS];
 /// Only its owner writes there.
 #[inline(always)]
 fn more(x: &AtomicU64, n: u64) { x.store(x.load(Relaxed) + n, Relaxed); }
@@ -269,6 +271,8 @@ fn first() -> bool { unsafe { match OFFER { Some(f) => if let Err(e) = f() { WHY
 pub fn why() -> Option<&'static str> { unsafe { let w = WHY; WHY = None; w } }
 /// Bytes of memory that hold code
 pub fn held() -> usize { jit().map_or(0, |j| j.held()) }
+/// Units translated so far, instructions in them and ns for that; ticks in the interpreter
+pub fn sofar() -> [u64; 4] { let s = jit().map_or(Stats::default(), |j| j.stats); [s.units, s.ins, s.ns, OWN.iter().map(|o| o.slowly.load(Relaxed)).sum()] }
 pub fn report() -> String { jit().map_or("jit: off".into(), |j| j.report()) }
 #[allow(static_mut_refs)]
 pub fn jit() -> Option<&'static mut Jit> { unsafe { J.as_deref_mut() } }
@@ -712,6 +716,9 @@ pub(super) fn further(c: &mut Cpu) -> bool {
     }
     true
 }
+/// When something begins that is only timed while a game runs; 0: none does
+#[inline(always)]
+fn since() -> u64 { if unsafe { GAME } { crate::fw::ledger::ticks() } else { 0 } }
 /// Like `Cpu::interpret`, but what runs often gets translated. `n` and the second result are a measure of time, so that
 /// threads get equal parts of it: one instruction that is translated, a tenth of one that is interpreted.
 pub fn run(c: &mut Cpu, n: u32) -> (Stop, u32) {
@@ -759,7 +766,9 @@ pub fn run(c: &mut Cpu, n: u32) -> (Stop, u32) {
         if walk {
             link = None;
             (c.halt, c.blocks) = (false, 1);
+            let t0 = since();
             let (s, k) = c.stroll((c.left / one).max(1) as u32);
+            if t0 != 0 { more(&own.slowly, crate::fw::ledger::ticks().wrapping_sub(t0)); }
             own.inside.store(null_mut(), Release);
             more(&own.walked, c.blocks as u64);
             c.left -= k as i32 * one;
@@ -787,7 +796,9 @@ pub fn run(c: &mut Cpu, n: u32) -> (Stop, u32) {
                 drop(held);
                 more(&own.walked, 1);
                 let l = c.left.max(1) as u32;
+                let t0 = since();
                 let (s, k) = c.walk(l);
+                if t0 != 0 { more(&own.slowly, crate::fw::ledger::ticks().wrapping_sub(t0)); }
                 c.left -= k as i32 * one;
                 match s { Stop::Budget => continue, s => return (s, used(c)) }
             };

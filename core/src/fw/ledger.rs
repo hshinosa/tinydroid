@@ -40,6 +40,8 @@ pub struct Ledger {
     t0: u64, at: u64, frames: u32, idle: u64, told: u32,
     /// the same for all threads together, from the scheduler
     ran: Vec<(u32, u64)>,
+    /// what the translator had done by then (`jit::sofar`)
+    code: [u64; 4],
     /// Pictures that came one after the other: when the last one was there, how many, how long that took altogether, and how long the slowest one of them
     row: Row,
     /// Until when slow pictures are looked at, and from when on that may be again; how often it was told
@@ -92,7 +94,7 @@ impl Motion {
     }
 }
 #[derive(Default, Clone, Copy)]
-struct Row { last: u64, n: u32, ns: u64, worst: u64, late: u32 }
+struct Row { last: u64, n: u32, ns: u64, worst: u64, late: u32, /* that came one, two, three, four or more beats after the one before */ beats: [u32; 4] }
 #[cfg(target_arch = "x86_64")]
 #[inline(always)]
 pub fn ticks() -> u64 { unsafe { core::arch::x86_64::_rdtsc() } }
@@ -310,6 +312,7 @@ impl Ledger {
         r.ns += d;
         r.worst = r.worst.max(d);
         r.late += (d > every + every / 2) as u32;
+        r.beats[((d + every / 2) / every.max(1)).clamp(1, 4) as usize - 1] += 1;
         !self.on && r.n >= 20 && r.ns / r.n as u64 > every + every / 3 && now >= self.again && self.slow < MANY
     }
 }
@@ -323,7 +326,7 @@ pub fn tick(vm: &mut Vm, now: u64) {
     let l = &mut vm.ext.fw.ledger;
     let on = game || now < l.until;
     if !l.on { if on { begin(vm, now); } return; }
-    if game { if now < l.at + if l.told < 6 { 10_000_000_000 } else { 60_000_000_000 } { return; } }
+    if game { if now < l.at + match l.told { 0..6 => 5_000_000_000, 6..12 => 10_000_000_000, _ => 60_000_000_000 } { return; } }
     // nothing moves any more, or it was looked at for long enough
     else if on && now < l.row.last + 2 * STILL { return; }
     let l = std::mem::take(&mut vm.ext.fw.ledger);
@@ -354,6 +357,12 @@ pub fn tick(vm: &mut Vm, now: u64) {
     let _ = write!(s, " Java {:.1}, idle {:.1}; threads: {}", ((all as f64 / 1e6 - known) / n).max(0.), l.idle as f64 / 1e6 / n, w.join(", "));
     let r = l.row;
     if r.n > 0 { let _ = write!(s, "; late {} of {}, {} ms at most", r.late, r.n, r.worst / 1_000_000); }
+    if game {
+        // thirty pictures a second that all take two beats, with a processor that rests: the game wants no more
+        let c = crate::a64::jit::sofar();
+        let d = |k: usize| c[k].wrapping_sub(l.code[k]);
+        let _ = write!(s, "; beats for a picture 1: {}, 2: {}, 3: {}, more: {}; of all {ms:.0} ms: translating {} units of ARM code, {} instructions, {} ms, interpreting {:.0} ms", r.beats[0], r.beats[1], r.beats[2], r.beats[3], d(0), d(1), d(2) / 1_000_000, d(3) as f64 / per);
+    }
     let e = std::mem::take(&mut vm.ext.fw.pulse.even);
     if e.all > 0 { let _ = write!(s, "; uneven {} and not seen {} of {}", e.uneven, e.lost, e.all); }
     let (all, late) = crate::gl::host::lagged();
@@ -382,7 +391,7 @@ fn begin(vm: &mut Vm, now: u64) {
     vm.ext.fw.pulse.even = Default::default();
     let ran = vm.threads.iter().flatten().map(|t| (t.id, t.ns)).collect();
     let l = &mut vm.ext.fw.ledger;
-    *l = Ledger { on: true, all: l.all, motion: l.motion, told: l.told, slow: l.slow, until: l.until, t0: ticks(), at: now, frames: vm.ext.fw.screen.seq, ran, row: Row { last: now, ..Default::default() }, ..Default::default() };
+    *l = Ledger { on: true, all: l.all, motion: l.motion, told: l.told, slow: l.slow, until: l.until, t0: ticks(), at: now, frames: vm.ext.fw.screen.seq, ran, code: crate::a64::jit::sofar(), row: Row { last: now, ..Default::default() }, ..Default::default() };
 }
 thread_local! { static SINGLE: std::cell::OnceCell<bool> = const { std::cell::OnceCell::new() }; }
 /// A picture is there. With TINYDROID_JANK each that is late while `jank` measures is told by itself.
