@@ -1,8 +1,7 @@
 # The program for Intel Macs (tools/dev/macos.sh) on a real one: does it start, does it translate code, do the tests of the app pass? Built on Linux, as the image can only be made there.
-# Only while the repository is public: there the minutes cost nothing.
+# Only while the repository is public, where the minutes cost nothing, and only when somebody starts it: GitHub stops the workflows of a fork that uses many of them.
 name: macos
 on:
-  push: { branches: [main, mac-test] }
   workflow_dispatch:
 permissions: { contents: read }
 concurrency: { group: "macos-${{ github.ref }}", cancel-in-progress: true }
