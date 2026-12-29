@@ -336,7 +336,7 @@ fn edge() -> u64 {
     #[cfg(windows)]
     extern "system" { fn VirtualAlloc(a: usize, n: usize, t: u32, p: u32) -> usize; }
     #[cfg(unix)]
-    return unsafe { let p = mmap(0, 8192, 3, 0x22, -1, 0); mprotect(p + 4096, 4096, 0); p as u64 + 4096 };
+    return unsafe { let p = mmap(0, 8192, 3, if cfg!(target_os = "macos") { 0x1002 } else { 0x22 }, -1, 0); mprotect(p + 4096, 4096, 0); p as u64 + 4096 };
     #[cfg(windows)]
     return unsafe { let p = VirtualAlloc(0, 65536, 0x2000, 4); VirtualAlloc(p, 4096, 0x1000, 4); p as u64 + 4096 };
 }
