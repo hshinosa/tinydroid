@@ -370,6 +370,8 @@ fn faults() {
             let i = instruction(&mut r, k, l.at + w.len() as u64 * 4);
             let n = if KINDS[k].0 == "zva" { i & 31 } else { i >> 5 & 31 } as usize;
             c.wsp(n, bad);
+            // for an exclusive store to get as far as the memory
+            if r.below(2) == 0 { c.excl = bad; }
             let f = info::info(i, 0);
             // what a load has brought before it fell is anybody's guess
             skip = (f.w & !(1 << n), f.vw);
@@ -429,11 +431,12 @@ fn a_crowd() {
     let lse = [0xf822_0004u32, 0xf100_0421, 0x54ff_ffc1, HLT]; // ldadd x2, x4, [x0]
     let cas = [0xf940_0003u32, 0x9100_0465, 0xaa03_03e6, 0xc8e3_fc05, 0xeb06_007f, 0x54ff_ff61, 0xf100_0421, 0x54ff_ff21, HLT]; // ldr x3; add x5; mov x6, x3; casal x3, x5; cmp x3, x6; b.ne; ...
     let pair = [0xc87f_1003u32, 0x9100_0463, 0x9100_0484, 0xc825_1003, 0x35ff_ff85, 0xf100_0421, 0x54ff_ff41, HLT]; // ldxp x3, x4; add; add; stxp w5; cbnz; ...
+    let narrow = [0x887f_1003u32, 0x1100_0463, 0x1100_0484, 0x8825_1003, 0x35ff_ff85, 0xf100_0421, 0x54ff_ff41, HLT]; // ldxp w3, w4; add; add; stxp w5; ...
     // a lock at x0 (ldaxr, stxr, stlr) and behind it what it guards
     let lock = [0x885f_fc03u32, 0x35ff_ffe3, 0x8804_7c02, 0x35ff_ffa4, 0xf940_0405, 0x9100_04a5, 0xf900_0405, 0x889f_fc1f, 0xf100_0421, 0x54ff_fee1, HLT];
     const EACH: u64 = 40_000;
     let mut l = Lab::new();
-    for (name, w, at, per) in [("ldxr", &ldxr[..], 0, 1u64), ("ldxrb", &small[..], 0, 1), ("ldadd", &lse[..], 0, 1), ("cas", &cas[..], 0, 1), ("ldxp", &pair[..], 1, 1), ("lock", &lock[..], 1, 1)] {
+    for (name, w, at, per) in [("ldxr", &ldxr[..], 0, 1u64), ("ldxrb", &small[..], 0, 1), ("ldadd", &lse[..], 0, 1), ("cas", &cas[..], 0, 1), ("ldxp", &pair[..], 1, 1), ("ldxp w", &narrow[..], 1, 1), ("lock", &lock[..], 1, 1)] {
         l.put(w);
         let j = jit().unwrap();
         j.forget(l.at, l.at + 16384);
@@ -449,7 +452,9 @@ fn a_crowd() {
                 loop { let (s, _) = if k == 3 { c.interpret(777) } else { run(&mut c, 1000 + 300 * k as u32) }; match s { Stop::Budget => {} s => { assert_eq!(s, Stop::Hle(0), "{name}"); break } } }
             });
         });
-        let v = unsafe { (p as usize as *const [u64; 2]).read_volatile() }[at];
+        let v = unsafe { (p as usize as *const [u64; 2]).read_volatile() };
+        // (of the two of 32 bits, the second one)
+        let v = if name == "ldxp w" { v[0] >> 32 } else { v[at] };
         let want = 4 * EACH * per;
         assert_eq!(if name == "ldxrb" { v & 255 } else { v }, if name == "ldxrb" { want & 255 } else { want }, "{name}");
     }
@@ -729,4 +734,61 @@ fn matrices() {
         }
         println!("{name}: {best:.1} ns for a turn of 19 instructions, {} traps", jit().unwrap().stats.traps - before.traps);
     }
+}
+/// Goals whose addresses share a place among those looked for last take turns there, and each finds its own code, also after one of them has changed.
+#[test]
+fn goals_in_one_place() {
+    let _g = start(false);
+    let far = NEAR as usize + 4;
+    let code = vec![0u32; (far * 3 + 8192) / 4];
+    let at = (code.as_ptr() as u64 + 4095) & !4095;
+    let put = |o: usize, w: &[u32]| for (k, w) in w.iter().enumerate() { unsafe { *((at + (o + k * 4) as u64) as *mut u32) = *w; } };
+    // x20 times: blr x1; add x3, x3, x0; blr x2; add x4, x4, x0
+    put(0, &[0xd63f_0020, 0x8b00_0063, 0xd63f_0040, 0x8b00_0084, 0xf100_0694, 0x54ff_ff61, HLT]);
+    let f = |k: u32| [0xd280_0000 | k << 5, 0xd65f_03c0];
+    for round in 0..20u32 {
+        put(far, &f(round + 1));
+        put(far * 2, &f(1000));
+        jit().unwrap().forget(at + far as u64, at + far as u64 + 8);
+        let mut c = Cpu::default();
+        (c.pc, c.x[1], c.x[2], c.x[20]) = (at, at + far as u64, at + far as u64 * 2, 50);
+        // (x30 of the last call leads back)
+        assert_eq!(run(&mut c, 100_000).0, Stop::Hle(0));
+        assert_eq!((c.x[3], c.x[4]), (50 * (round as u64 + 1), 50_000));
+    }
+}
+/// LDXP and STXP, with addresses as they have to be (8 or 16 bytes), for one thread and for several: with what was read still there or not, with the
+/// address in the monitor or not, and with every kind of register, also the zero register and those that the translator borrows.
+#[test]
+fn pairs() {
+    let _g = start(false);
+    let mut r = Rng(env("SEED", 0x2b99_2ddf_a232_49d5) | 1);
+    let mut l = Lab::new();
+    // (code that is made once there were several is for several from then on: they come second)
+    let all = env("TRIALS", 1_000) * 6;
+    for k in 0..all {
+        crowd(k >= all / 2);
+        let w = (r.below(2) as u32) << 30;
+        let n = r.pick(&[26u32, 27, 31]);
+        // ldxp, ldaxp and stxp, stlxp
+        let load = |r: &mut Rng| loop { let (t, t2) = (r.below(32) as u32, r.below(32) as u32); if t != t2 && t != 26 && t2 != 26 && t != 27 && t2 != 27 { break 0x887f_0000 | w | (r.below(2) as u32) << 15 | t2 << 10 | n << 5 | t; } };
+        let store = |r: &mut Rng| loop { let (s, t, t2) = (r.below(32) as u32, r.below(32) as u32, r.below(32) as u32); if s != t && s != t2 && (s != n || n == 31) && s != 26 && s != 27 { break 0x8820_0000 | w | s << 16 | (r.below(2) as u32) << 15 | t2 << 10 | n << 5 | t; } };
+        let mut code = vec![];
+        for _ in 0..1 + r.below(4) {
+            match r.below(3) { 0 => code.push(load(&mut r)), 1 => code.push(store(&mut r)), _ => code.extend([load(&mut r), store(&mut r)]) }
+            // other registers in use, so that some of those in the pair have one of this machine and others do not
+            for _ in 0..r.below(4) { let (d, a, b) = (r.below(26) as u32, r.below(26) as u32, r.below(26) as u32); code.push(0x8b00_0000 | b << 16 | a << 5 | d); }
+        }
+        code.push(HLT);
+        let mut c = state(&mut r, &l);
+        for b in [26, 27] { c.x[b] = l.base + r.below(16) * 16 + if w == 0 { r.below(2) * 8 } else { 0 }; }
+        let a = if n == 31 { c.sp } else { c.x[n as usize] };
+        c.excl = if r.below(4) == 0 { 0 } else { a };
+        c.seen = unsafe { (a as usize as *const [u64; 2]).read_unaligned() };
+        if w == 0 { c.seen = [c.seen[0] as u32 as u64, c.seen[0] >> 32]; }
+        if r.below(3) == 0 { c.seen[r.below(2) as usize] ^= 1 << r.below(32); }
+        check(&mut l, &c, &code, if k & 2 != 0 { 1 + r.below(8) as u32 } else { 10_000 }, "pairs");
+        assert!(jit().unwrap().slow.is_empty(), "left to the interpreter: {code:x?}");
+    }
+    crowd(false);
 }

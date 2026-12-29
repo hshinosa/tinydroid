@@ -225,6 +225,9 @@ fn more(x: &AtomicU64, n: u64) { x.store(x.load(Relaxed) + n, Relaxed); }
 #[repr(align(128))]
 struct Lone(Mutex<()>);
 static LOCK: Lone = Lone(Mutex::new(()));
+/// Nothing is near any more. An empty place says goal 0, which nobody who looks there wants; only the first place is where goal 0 itself
+/// would be looked for, and says where to go then. Places that are empty already are not written, so that their memory is never taken.
+fn wipe(q: &mut [[u64; 2]], far: u64) { for e in q.iter_mut() { if e[0] != 0 { *e = [0, 0]; } } if let Some(e) = q.first_mut() { *e = [0, far]; } }
 fn lock() -> Option<MutexGuard<'static, ()>> { if many() { let _p = prof::enter(prof::LOCK, 0); Some(LOCK.0.lock().unwrap_or_else(|e| e.into_inner())) } else { None } }
 /// Which of them am I? 0 is the one that everything began in.
 thread_local! { static ME: std::cell::Cell<usize> = const { std::cell::Cell::new(0) }; }
@@ -356,7 +359,7 @@ impl Jit {
     /// What a hand needs before it can go anywhere without asking
     fn equip(&mut self, me: usize, careful: bool) {
         let q = &mut self.near[me][careful as usize];
-        if q.is_empty() { *q = vec![[0, self.st.far]; NEAR as usize / 4 + 1]; }
+        if q.is_empty() { *q = vec![[0; 2]; NEAR as usize / 4 + 1]; q[0] = [0, self.st.far]; }
         if OWN[me].counts.load(Relaxed).is_null() { OWN[me].counts.store(Box::into_raw((0..self.slots).map(|_| AtomicU32::new(0)).collect::<Box<[AtomicU32]>>()) as *mut AtomicU32, Release); }
     }
     /// Everybody may know where the tables are now.
@@ -499,7 +502,7 @@ impl Jit {
         for o in &OWN { let t = o.counts.load(Relaxed); if !t.is_null() { for k in 0..self.slots { unsafe { (*t.add(k)).store(0, Relaxed); } } } }
         self.tabs = [Tab::new(), Tab::new()];
         self.publish();
-        for q in self.near.iter_mut().flatten() { q.fill([0, self.st.far]); }
+        for q in self.near.iter_mut().flatten() { wipe(q, self.st.far); }
         self.old.clear();
         (self.s.drop)(FIXED, self.held().saturating_sub(FIXED), true);
         (self.top, self.free, self.high) = (FIXED, self.s.len, 0);
@@ -630,7 +633,7 @@ impl Jit {
         let mut dead: Vec<(u32, u32)> = self.regions.iter().filter(|r| r.dead).map(|r| (r.at, r.len)).collect();
         dead.sort_unstable();
         let is = |h: u32| { let k = dead.partition_point(|d| d.0 <= h); k > 0 && h - dead[k - 1].0 < dead[k - 1].1 };
-        for q in self.near.iter_mut().flatten() { q.fill([0, self.st.far]); }
+        for q in self.near.iter_mut().flatten() { wipe(q, self.st.far); }
         self.old.clear();
         for t in self.tabs.iter_mut() { t.retain(|h| !is(h)); }
         self.publish();
