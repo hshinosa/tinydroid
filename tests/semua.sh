@@ -1,6 +1,6 @@
 #!/bin/bash
 # semua.sh [which ...]: the tests, one after the other, because a computer has one device: a line for each, and what went wrong. Without names all of them.
-#   one suite adb debug bagian tamu bangun tautan biru jendela pergi kabar letters  look at the clock, so they run first and nothing else runs with them
+#   one suite adb debug bagian tamu bangun tautan biru jendela layar tutup pergi kabar letters  look at the clock, so they run first and nothing else runs with them
 #   plain                                         suite with a program as in a package, which has no options for tests
 #   suite2 suite3 mati rusak simpan simpan-rusak tambal (translated Java from files) services acak gc              suite2: with several hands, which come and go as often as they can; suite3: many collections, and a look at every reference, and classes in other places (near.rs); both: pages of the Java heap are packed with a dictionary from the start (pack/heap.rs); acak: random programs; gc: a few, with a collection after every object
 #   lang (the texts and their translations), mac (tools/mac.sh on a made-up Mac), jit, and making the programs of acak and gc   need no device, so they run beside those
@@ -24,6 +24,8 @@ want bangun && run bangun bash tests/bangun.sh
 want tautan && run tautan bash tests/tautan.sh $B $SYS
 want biru && run biru bash tests/biru.sh $B $SYS
 want jendela && run jendela bash tests/jendela.sh $B $SYS
+want layar && run layar bash tests/layar.sh $B $SYS
+want tutup && run tutup bash tests/tutup.sh $B $SYS
 want pergi && run pergi bash tests/pergi.sh $B $SYS
 want letters && run letters bash tests/letters.sh
 want kabar && run kabar bash tests/kabar.sh $B $SYS

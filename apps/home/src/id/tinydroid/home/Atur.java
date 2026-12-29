@@ -82,9 +82,10 @@ public class Atur extends Activity {
         }
         if (Setelan.desk()) {
             section(l, tr("Screen"));
-            String[] screen = { tr("Automatic"), "1080 x 2316" }, as = { tr("The biggest usual size that this computer's screen shows without scaling."), tr("Long and narrow, as on many large phones. Games have more to draw.") };
-            for (int i = 0; i < Setelan.SCREEN.length; i++) { String n = Setelan.SCREEN[i]; row(l, screen[i], as[i], true, () -> Setelan.screen().equals(n), () -> Setelan.screen(n)); }
-            t = text(tr("Applies the next time you open Tinydroid."), 13, 0xff5b6b8a, "sans-serif");
+            String[] as = { tr("The biggest usual size that this computer's screen shows without scaling."), tr("Small and quick. Games have the least to draw."), tr("As wide as most phones, and shorter than they are today."), tr("Long and narrow, as on many large phones."), tr("A tablet. Apps that know tablets show more at once.") };
+            for (int i = 0; i < Setelan.SCREEN.length; i++) { String n = Setelan.SCREEN[i]; row(l, n.isEmpty() ? tr("Automatic") : size(n), as[i], true, () -> Setelan.screen().equals(n), () -> screen(n)); }
+            mine = row(l, tr("Another size"), own(), true, () -> !own().equals(tr("Width, height and dots per inch as you like.")), this::measure);
+            t = text(tr("More pixels are more work for games. If a screen is bigger than that of this computer, the window shows it smaller."), 13, 0xff5b6b8a, "sans-serif");
             t.setPadding(dp(20), 0, dp(20), dp(8));
             l.addView(t);
             section(l, tr("Battery"));
@@ -149,6 +150,32 @@ public class Atur extends Activity {
             case "never": return tr("macOS refuses the notifications of apps and does not say why. It does so while Tinydroid.app is in a folder for temporary files: move it to Applications. The icon in the Dock counts them instead.");
             default: return tr("Notifications of apps also appear among those of this computer. A click on one opens its app here.");
         }
+    }
+    private static String size(String s) { String[] n = s.split("x"); return n[0] + " x " + n[1]; }
+    private static String own() { String s = Setelan.screen(); return Arrays.asList(Setelan.SCREEN).contains(s) ? tr("Width, height and dots per inch as you like.") : size(s) + ", " + s.split("x")[2] + " dpi"; }
+    /** The device has to start anew for it, and whoever is in the middle of something may do that later. */
+    private void screen(String n) {
+        if (Setelan.screen().equals(n)) return;
+        Setelan.screen(n); mine.setText(own());
+        new android.app.AlertDialog.Builder(this).setTitle(tr("Restart now?")).setMessage(tr("The new screen is there after a restart of Tinydroid, which takes a moment. Apps stay installed."))
+            .setPositiveButton(tr("Restart"), (d, w) -> Setelan.renew()).setNegativeButton(tr("Later"), null).show();
+    }
+    private TextView mine;
+    private void measure() {
+        String now = Setelan.screen(); String[] n = (now.isEmpty() ? "1080x2316x450" : now).split("x"), hint = { tr("Width"), tr("Height"), "dpi" };
+        LinearLayout f = new LinearLayout(this);
+        f.setPadding(dp(20), 0, dp(20), 0);
+        EditText[] e = new EditText[3];
+        for (int i = 0; i < 3; i++) { e[i] = new EditText(this); e[i].setSingleLine(); e[i].setInputType(android.text.InputType.TYPE_CLASS_NUMBER); e[i].setHint(hint[i]); e[i].setContentDescription(hint[i]); e[i].setText(n[i]); f.addView(e[i], new LinearLayout.LayoutParams(0, -2, 1)); }
+        android.app.AlertDialog d = new android.app.AlertDialog.Builder(this).setTitle(tr("Another size")).setView(f)
+            .setMessage(tr("Width and height in pixels, then dots per inch: the more of those, the bigger everything looks."))
+            .setPositiveButton(tr("OK"), null).setNegativeButton(tr("Cancel"), null).create();
+        d.show(); e[0].requestFocus();
+        d.getButton(-1).setOnClickListener(v -> {
+            String s = Setelan.screen(e[0].getText().toString(), e[1].getText().toString(), e[2].getText().toString());
+            if (s == null) { e[2].setError(tr("Sides from 320 to 4096, the long one at most three times the short one, and 120 to 800 dpi, but not so many that nothing fits any more.")); return; }
+            d.dismiss(); screen(s); for (Runnable q : marks) q.run();
+        });
     }
     private void locate(TextView about) {
         EditText e = new EditText(this);

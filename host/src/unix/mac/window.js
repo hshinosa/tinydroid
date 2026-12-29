@@ -60,6 +60,7 @@
     if (S.gatt) { const f = S.gatt; S.gatt = a => { if (a[1] === 'miss') say(`sense gatt ${a[0]} ok 0`); else return f(a); }; S.gatt.off = f.off; }
     // (note.rs; without a word from the device another app is there now)
     S.note = a => tell('note ' + a.join(' ')); S.note.off = () => say('sense desk yes');
+    S.screen = () => tell('screen'); S.screen.off = () => {};
     addEventListener('contextmenu', e => e.preventDefault());
     c.focus();
   });

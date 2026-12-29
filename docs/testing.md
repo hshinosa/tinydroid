@@ -43,6 +43,7 @@ The [rule about automation](usage.md#what-tinydroid-does-not-do-and-why) holds f
 | `tests/tautan.sh target/quick/tinydroid image` | an app that signs in through the browser of the computer |
 | `tests/biru.sh target/quick/tinydroid image` | Bluetooth from an app through the page of `--serve` to a device that Chromium plays; needs Node.js and Playwright, and is left out without them |
 | `tests/jendela.sh target/quick/tinydroid image` | the window of a Mac without a Mac: its page, Bluetooth and location with a made-up CoreBluetooth and CoreLocation, an app that is brought, and how the device ends, and pictures that go straight into the window, with files in the place of IOSurfaces (`tests/kaca.js`); needs Node.js and Playwright |
+| `tests/layar.sh target/quick/tinydroid image` | another size for the screen, chosen in Settings as in the window of a Mac, and the restart for it |
 | `P=quick tests/bangun.sh` | alarms and jobs of an app that is not open: beside the home screen and another app, after an end of the program or a sleep of the computer, with a receiver that falls or takes too long, and what that costs in memory. Names behind it (`home other jobs missed wrong open clock memory`) choose parts |
 | `tests/pergi.sh target/quick/tinydroid image` | apps that go away, come back, or crash |
 | `tests/ulang.sh target/quick/tinydroid image` | an app that ends its process and starts itself again |

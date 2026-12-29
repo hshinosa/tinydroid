@@ -19,9 +19,9 @@ struct State {
     /// the size of the device, points of the window for one of its pixels, and when nobody has chosen that yet
     dev: (i32, i32), zoom: f64, fresh: bool,
     /// the page is there, and what it is to be told when it is
-    up: bool, wait: Vec<String>, net: bool, fps: u32, /* the page has a panel for how the device is held */ tilt: bool, clip: Option<std::time::SystemTime>, shot: String,
+    up: bool, wait: Vec<String>, net: bool, fps: u32, /* the command line has the size of the screen; its density */ fixed: bool, dots: bool, /* the page has a panel for how the device is held */ tilt: bool, clip: Option<std::time::SystemTime>, shot: String,
 }
-static mut S: State = State { me: NIL, app: NIL, wnd: NIL, web: NIL, port: 0, door: -1, args: vec![], data: String::new(), langs: vec![], pid: 0, since: None, fell: false, again: false, dev: (0, 0), zoom: 0., fresh: true, up: false, wait: vec![], net: true, fps: 0, tilt: false, clip: None, shot: String::new() };
+static mut S: State = State { me: NIL, app: NIL, wnd: NIL, web: NIL, port: 0, door: -1, args: vec![], data: String::new(), langs: vec![], pid: 0, since: None, fell: false, again: false, dev: (0, 0), zoom: 0., fresh: true, up: false, wait: vec![], net: true, fps: 0, fixed: false, dots: false, tilt: false, clip: None, shot: String::new() };
 #[allow(static_mut_refs)]
 fn s() -> &'static mut State { unsafe { &mut S } }
 
@@ -62,12 +62,9 @@ pub fn run(o: &mut Opt, args: &[String]) -> ! {
         while let Some(x) = a.next() { match x.as_str() { "--shot" => t.shot = a.next().cloned().unwrap_or_default(), "--data" | "--serve" | "--under" | "--fds" => { a.next(); } "--net" => {} _ => t.args.push(x.clone()) } }
         t.args.extend(["--data".into(), t.data.clone()]);
         if !has("--adb") && !has("--no-adb") { t.args.push("--adb".into()); }
-        if has("--size") { t.dev = (o.cfg.w, o.cfg.h); } else {
-            let (w, h, d) = chosen(&crate::disk::text(format!("{}/data/system/prefs", t.data)).unwrap_or_default()).unwrap_or_else(|| fit());
-            t.dev = (w, h);
-            t.args.extend(["--size".into(), format!("{w}x{h}")]);
-            if !has("--dpi") { t.args.extend(["--dpi".into(), d.to_string()]); }
-        }
+        (t.fixed, t.dots) = (has("--size"), has("--dpi"));
+        if t.fixed { t.dev = (o.cfg.w, o.cfg.h); }
+        screen();
         t.me = send!(send!(make(c"TinydroidWindow", METHODS), c"alloc"), c"init");
         // a key that is held down repeats, as games want it, instead of offering accents
         let set = send!(class(c"NSDictionary"), c"dictionaryWithObject:forKey:", yes(false) => Id, text("ApplePressAndHoldEnabled") => Id);
@@ -95,11 +92,22 @@ unsafe fn fit() -> (i32, i32, i32) {
     [(900, 1600, 400), (720, 1280, 320), (600, 1066, 266), (540, 960, 240), (480, 854, 213)].into_iter().find(|s| s.0 as f64 <= a.w * k && s.1 as f64 <= (a.h - 28.) * k).unwrap_or((432, 768, 192))
 }
 
-/// The screen that somebody has chosen in Settings (`Setelan.screen`), as "1080x2316x450". It may be bigger than this one: then the window shows it smaller.
+/// The screen that somebody has chosen in Settings (`Setelan.screen`, with the same limits), as "1080x2316x450". It may be bigger than this one: then the window shows it smaller.
 fn chosen(prefs: &str) -> Option<(i32, i32, i32)> {
-    let mut v = prefs.lines().find_map(|l| l.strip_prefix("screen="))?.trim().split('x').map(|n| n.parse().ok());
-    let r = (v.next()??, v.next()??, v.next()??);
-    (v.next().is_none() && (320..=4096).contains(&r.0) && (320..=4096).contains(&r.1) && (120..=800).contains(&r.2)).then_some(r)
+    let v: Vec<i32> = prefs.lines().find_map(|l| l.strip_prefix("screen="))?.trim().split('x').map(|n| n.parse().ok()).collect::<Option<_>>()?;
+    let &[w, h, d] = &v[..] else { return None };
+    (w >= 320 && w <= h && h <= 4096 && h <= w * 3 && (120..=800).contains(&d) && w * 160 / d >= 240).then_some((w, h, d))
+}
+/// The screen for the next start of the device, unless the command line has one
+unsafe fn screen() {
+    let t = s();
+    if t.fixed { return; }
+    let (w, h, d) = chosen(&crate::disk::text(format!("{}/data/system/prefs", t.data)).unwrap_or_default()).unwrap_or_else(|| fit());
+    let mut put = |k: &str, v: String| match t.args.iter().position(|a| a == k) { Some(i) => t.args[i + 1] = v, None => t.args.extend([k.into(), v]) };
+    put("--size", format!("{w}x{h}"));
+    if !t.dots { put("--dpi", d.to_string()); }
+    // (the window takes its new shape when the device says that it has it)
+    if t.wnd.is_null() { t.dev = (w, h); }
 }
 
 // ---- the device ----
@@ -162,6 +170,8 @@ fn heard(m: &str) {
         "mem" => unsafe { if knows(t.wnd, c"setSubtitle:") { let n = v.split(',').next().unwrap_or(""); send!(t.wnd, c"setSubtitle:", text(if n.starts_with("0 ") { "" } else { n }) => Id; ()); } copied(); },
         "fps" => t.fps = v.parse().unwrap_or(0),
         "tilt" => t.tilt = true,
+        // another one was chosen in Settings
+        "screen" => { unsafe { screen(); } if t.pid != 0 { t.again = true; end(); } }
         "pick" => unsafe { pick() },
         "reveal" => unsafe { show(v) },
         "language" => { lang::speak(v); unsafe { bar(); buttons(); } }

@@ -122,10 +122,19 @@ public final class Setelan {
     public static final String[] GL = { "auto", "gpu", "cpu" };
     public static String gl() { return get("gl", "auto"); }
     public static void gl(String v) { put("gl", v.equals("auto") ? null : v); }
-    /** The screen, as "width x height x dots per inch": nothing for the one that fits on this computer. The window of the Mac makes it, so it holds from the next start of Tinydroid on. */
-    public static final String[] SCREEN = { "", "1080x2316x450" };
+    /** The screen, as "width x height x dots per inch", the short side first: nothing for the one that fits on this computer. The window of the Mac makes it (host/src/unix/mac/window.rs). */
+    public static final String[] SCREEN = { "", "720x1280x320", "1080x1920x480", "1080x2316x450", "1600x2560x320" };
     public static String screen() { return get("screen", ""); }
     public static void screen(String v) { put("screen", v.isEmpty() ? null : v); }
+    /** The device ends and comes back with the screen that is chosen now. */
+    public static void renew() { Senses.ask("screen"); }
+    /** null if that is no screen on which one can still find the way back to these settings; window.rs has the same limits */
+    public static String screen(String w, String h, String dpi) {
+        try {
+            int a = Integer.parseInt(w.trim()), b = Integer.parseInt(h.trim()), d = Integer.parseInt(dpi.trim()), s = Math.min(a, b), l = Math.max(a, b);
+            return s >= 320 && l <= 4096 && l <= s * 3 && d >= 120 && d <= 800 && s * 160 / d >= 240 ? s + "x" + l + "x" + d : null;
+        } catch (NumberFormatException e) { return null; }
+    }
     /** Do pictures that the graphics card has drawn go into the window by themselves? */
     public static boolean straight() { return !get("straight", "1").equals("0"); }
     public static void straight(boolean on) { put("straight", on ? null : "0"); }

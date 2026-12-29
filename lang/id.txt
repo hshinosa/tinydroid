@@ -1340,8 +1340,47 @@ Layar
 The biggest usual size that this computer's screen shows without scaling.
 Ukuran umum terbesar yang muat di layar komputer ini tanpa diperkecil.
 
-Long and narrow, as on many large phones. Games have more to draw.
-Panjang dan ramping, seperti di banyak ponsel besar. Game harus menggambar lebih banyak.
+Small and quick. Games have the least to draw.
+Kecil dan cepat. Paling ringan untuk game.
 
-Applies the next time you open Tinydroid.
-Berlaku saat Tinydroid dibuka lagi.
+As wide as most phones, and shorter than they are today.
+Selebar kebanyakan ponsel, tapi lebih pendek dari ponsel sekarang.
+
+Long and narrow, as on many large phones.
+Panjang dan ramping, seperti di banyak ponsel besar.
+
+A tablet. Apps that know tablets show more at once.
+Tablet. Aplikasi yang mendukung tablet menampilkan lebih banyak sekaligus.
+
+Another size
+Ukuran lain
+
+Width, height and dots per inch as you like.
+Lebar, tinggi, dan kerapatan (dpi) sesuai keinginanmu.
+
+More pixels are more work for games. If a screen is bigger than that of this computer, the window shows it smaller.
+Makin banyak piksel, makin berat untuk game. Kalau layarnya lebih besar dari layar komputer ini, jendela menampilkannya lebih kecil.
+
+Restart now?
+Mulai ulang sekarang?
+
+The new screen is there after a restart of Tinydroid, which takes a moment. Apps stay installed.
+Layar baru dipakai setelah Tinydroid dimulai ulang. Hanya sebentar, dan aplikasi tetap terpasang.
+
+Restart
+Mulai ulang
+
+Later
+Nanti
+
+Width
+Lebar
+
+Height
+Tinggi
+
+Width and height in pixels, then dots per inch: the more of those, the bigger everything looks.
+Lebar dan tinggi dalam piksel, lalu dpi: makin besar dpi, makin besar semuanya terlihat.
+
+Sides from 320 to 4096, the long one at most three times the short one, and 120 to 800 dpi, but not so many that nothing fits any more.
+Sisi 320 sampai 4096, yang panjang paling banyak tiga kali yang pendek, dan 120 sampai 800 dpi, tapi jangan terlalu besar sampai tidak ada yang muat.
