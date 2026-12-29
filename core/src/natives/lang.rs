@@ -147,6 +147,11 @@ pub fn deadline(vm: &Vm, ms: i64, ns: i32) -> u64 {
     vm.host.now().saturating_add((ms.max(0) as u64).saturating_mul(1_000_000)).saturating_add(ns.max(0) as u64)
 }
 
+/// The units of a string from the one at `from` on, as many as there is room for
+fn units(vm: &Vm, s: Ref, from: u32, to: &mut [u16]) {
+    let r = from as usize..from as usize + to.len();
+    if vm.str_wide(s) { to.copy_from_slice(&vm.str_units(s)[r]) } else { for (t, &c) in to.iter_mut().zip(&vm.str_bytes(s)[r]) { *t = c as u16 } }
+}
 fn sindex(vm: &mut Vm, s: Ref, c: u32, from: i32) -> i32 {
     let n = vm.str_len(s) as i32;
     let from = from.max(0);
@@ -363,7 +368,8 @@ pub fn register(n: &mut Nats) {
         let (x, y) = (a.r(0), a.r(1));
         if y == 0 { return err(NPE, "compareTo(null)"); }
         let (n, m) = (vm.str_len(x), vm.str_len(y));
-        for i in 0..n.min(m) { let d = vm.str_at(x, i) as i32 - vm.str_at(y, i) as i32; if d != 0 { return Ok(d as u32 as u64); } }
+        if !vm.str_wide(x) && !vm.str_wide(y) { if let Some((&p, &q)) = vm.str_bytes(x).iter().zip(vm.str_bytes(y)).find(|(p, q)| p != q) { return Ok((p as i32 - q as i32) as u32 as u64); } }
+        else { for i in 0..n.min(m) { let d = vm.str_at(x, i) as i32 - vm.str_at(y, i) as i32; if d != 0 { return Ok(d as u32 as u64); } } }
         Ok((n as i32 - m as i32) as u32 as u64)
     });
     n.q("concat", |vm, a| {
@@ -386,14 +392,14 @@ pub fn register(n: &mut Nats) {
     n.q("fastSubstring", |vm, a| Ok(substring(vm, a.r(0), a.u(1), a.u(2)) as u64));
     n.q("getCharsNoCheck", |vm, a| {
         let (s, b, e, d, o) = (a.r(0), a.u(1), a.u(2), a.r(3), a.u(4));
-        for i in b..e { vm.heap.w16(d, 8 + (o + i - b) * 2, vm.str_at(s, i)); }
+        if e > b { units(vm, s, b, unsafe { std::slice::from_raw_parts_mut(vm.heap.ptr(d).add(8 + o as usize * 2) as *mut u16, (e - b) as usize) }); }
         Ok(0)
     });
     n.q("toCharArray", |vm, a| {
         let s = a.r(0);
         let n = vm.str_len(s);
         let r = vm.new_array(vm.k.c_arr, n)?;
-        for i in 0..n { vm.heap.w16(r, 8 + i * 2, vm.str_at(s, i)); }
+        units(vm, s, 0, unsafe { std::slice::from_raw_parts_mut(vm.heap.ptr(r).add(8) as *mut u16, n as usize) });
         Ok(r as u64)
     });
     n.l("indexOf(I)I", |vm, a| Ok(sindex(vm, a.r(0), a.u(1), 0) as u32 as u64));
@@ -454,6 +460,7 @@ pub fn register(n: &mut Nats) {
         if cs == 0 { return err(NPE, "charset == null"); }
         let n = vm.get_field(cs, "name") as u32;
         match vm.str_get(n).as_str() {
+            "UTF-8" | "US-ASCII" if d.is_ascii() => Ok(vm.str_latin1(&d) as u64),
             "UTF-8" => { let u: Vec<u16> = String::from_utf8_lossy(&d).encode_utf16().collect(); Ok(vm.str_utf16(&u) as u64) }
             "ISO-8859-1" => Ok(vm.str_latin1(&d) as u64),
             "US-ASCII" => { let u: Vec<u16> = d.iter().map(|&c| if c < 128 { c as u16 } else { 0xfffd }).collect(); Ok(vm.str_utf16(&u) as u64) }

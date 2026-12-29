@@ -199,9 +199,23 @@ pub fn register(n: &mut Nats) {
         Ok(rc)
     });
     n.class("Llibcore/util/CharsetUtils;");
-    n.n("toUtf8Bytes", |vm, a| { let s = a.r(0); let (o, l) = (a.u(1), a.u(2)); let u: Vec<u16> = (o..o + l).map(|i| vm.str_at(s, i)).collect(); let v: Vec<u8> = char::decode_utf16(u).flat_map(|c| { let mut b = [0; 4]; c.unwrap_or('?').encode_utf8(&mut b).as_bytes().to_vec() }).collect(); Ok(vm.arr_bytes(&v) as u64) });
-    n.n("toIsoLatin1Bytes", |vm, a| { let v: Vec<u8> = (a.u(1)..a.u(1) + a.u(2)).map(|i| { let c = vm.str_at(a.r(0), i); if c < 256 { c as u8 } else { b'?' } }).collect(); Ok(vm.arr_bytes(&v) as u64) });
-    n.n("toAsciiBytes", |vm, a| { let v: Vec<u8> = (a.u(1)..a.u(1) + a.u(2)).map(|i| { let c = vm.str_at(a.r(0), i); if c < 128 { c as u8 } else { b'?' } }).collect(); Ok(vm.arr_bytes(&v) as u64) });
+    // (whole pages of text at once, on the way to the network: what is plain, and most is, goes over as it is)
+    n.n("toUtf8Bytes", |vm, a| {
+        let (s, o, l) = (a.r(0), a.u(1) as usize, a.u(2) as usize);
+        if vm.str_wide(s) { let v = utf8(&vm.str_units(s)[o..o + l]); return Ok(vm.arr_bytes(&v) as u64); }
+        let b = &vm.str_bytes(s)[o..o + l];
+        if b.is_ascii() { return Ok(vm.arr_bytes(b) as u64); }
+        let mut v = Vec::with_capacity(l + l / 2);
+        for &c in b { if c < 128 { v.push(c) } else { v.extend([0xc0 | c >> 6, 0x80 | c & 63]) } }
+        Ok(vm.arr_bytes(&v) as u64)
+    });
+    fn upto(vm: &mut Vm, s: u32, o: usize, l: usize, top: u16) -> u32 {
+        let v: Vec<u8> = if vm.str_wide(s) { vm.str_units(s)[o..o + l].iter().map(|&c| if c < top { c as u8 } else { b'?' }).collect() }
+            else { vm.str_bytes(s)[o..o + l].iter().map(|&c| if (c as u16) < top { c } else { b'?' }).collect() };
+        vm.arr_bytes(&v)
+    }
+    n.n("toIsoLatin1Bytes", |vm, a| Ok(upto(vm, a.r(0), a.u(1) as usize, a.u(2) as usize, 256) as u64));
+    n.n("toAsciiBytes", |vm, a| Ok(upto(vm, a.r(0), a.u(1) as usize, a.u(2) as usize, 128) as u64));
     n.n("asciiBytesToChars", |vm, a| { let b = vm.heap.bytes(a.r(0)); for i in 0..a.u(2) { let c = b[(a.u(1) + i) as usize]; vm.heap.w16(a.r(3), 8 + i * 2, if c < 128 { c as u16 } else { 0xfffd }); } Ok(0) });
     n.n("isoLatin1BytesToChars", |vm, a| { let b = vm.heap.bytes(a.r(0)); for i in 0..a.u(2) { vm.heap.w16(a.r(3), 8 + i * 2, b[(a.u(1) + i) as usize] as u16); } Ok(0) });
 
@@ -240,4 +254,39 @@ pub fn register(n: &mut Nats) {
     n.class("Ljava/util/TimeZone;");
     n.n("getSystemGMTOffsetID", |vm, _| Ok(vm.str_new("GMT") as u64));
     n.n("getSystemTimeZoneID", |vm, _| Ok(vm.str_new("Asia/Jakarta") as u64));
+}
+
+/// Half of a pair without the other half becomes a question mark, as in Android.
+fn utf8(u: &[u16]) -> Vec<u8> {
+    let mut v = Vec::with_capacity(u.len() + u.len() / 2);
+    let mut i = 0;
+    while i < u.len() {
+        let c = u[i] as u32;
+        i += 1;
+        match c {
+            0..=0x7f => v.push(c as u8),
+            0x80..=0x7ff => v.extend([0xc0 | (c >> 6) as u8, 0x80 | (c & 63) as u8]),
+            0xd800..=0xdbff if i < u.len() && u[i] & 0xfc00 == 0xdc00 => {
+                let c = 0x10000 + ((c & 0x3ff) << 10 | u[i] as u32 & 0x3ff);
+                i += 1;
+                v.extend([0xf0 | (c >> 18) as u8, 0x80 | (c >> 12 & 63) as u8, 0x80 | (c >> 6 & 63) as u8, 0x80 | (c & 63) as u8]);
+            }
+            0xd800..=0xdfff => v.push(b'?'),
+            _ => v.extend([0xe0 | (c >> 12) as u8, 0x80 | (c >> 6 & 63) as u8, 0x80 | (c & 63) as u8]),
+        }
+    }
+    v
+}
+
+#[cfg(test)]
+mod tests {
+    /// Against the standard library, with every unit alone and between all kinds of neighbours
+    #[test]
+    fn text_to_utf8() {
+        let want = |u: &[u16]| char::decode_utf16(u.iter().copied()).map(|c| c.unwrap_or('?')).collect::<String>().into_bytes();
+        let kinds = [0x41, 0x7f, 0x80, 0x7ff, 0x800, 0xd7ff, 0xd800, 0xdbff, 0xdc00, 0xdfff, 0xe000, 0xffff];
+        for c in 0..=0xffffu16 { assert_eq!(super::utf8(&[c]), want(&[c]), "{c:x}"); }
+        for a in kinds { for b in kinds { for c in kinds { for d in kinds { let u = [a, b, c, d]; assert_eq!(super::utf8(&u), want(&u), "{u:x?}"); } } } }
+        assert!(super::utf8(&[]).is_empty());
+    }
 }

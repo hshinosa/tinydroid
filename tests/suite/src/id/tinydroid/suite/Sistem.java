@@ -179,6 +179,27 @@ class Sistem {
             // whoever stops everybody for half a second each time does not get away with it
             t = (System.nanoTime() - t) / 1_000_000; if (t > 4500) eq(t, "less than 4500 ms");
         });
+        s.test("text to bytes and back", () -> {
+            java.nio.charset.Charset u8 = java.nio.charset.StandardCharsets.UTF_8, l1 = java.nio.charset.StandardCharsets.ISO_8859_1, us = java.nio.charset.StandardCharsets.US_ASCII;
+            for (String t : new String[]{"", "plain", "caf\u00e9 \u00ff\u0080", "\u20ac 1", "\ud83d\ude00", "a\u00e9\u0800\ud83d\ude00z", "\uffff"}) {
+                ByteArrayOutputStream o = new ByteArrayOutputStream();
+                for (int x : t.codePoints().toArray()) {
+                    if (x < 0x80) { o.write(x); continue; }
+                    if (x < 0x800) o.write(0xc0 | x >> 6); else { if (x < 0x10000) o.write(0xe0 | x >> 12); else { o.write(0xf0 | x >> 18); o.write(0x80 | x >> 12 & 63); } o.write(0x80 | x >> 6 & 63); }
+                    o.write(0x80 | x & 63);
+                }
+                eq(Arrays.toString(t.getBytes(u8)), Arrays.toString(o.toByteArray())); eq(new String(t.getBytes(u8), u8), t); eq(new String(t.toCharArray()), t); eq(t.toCharArray().length, t.length());
+            }
+            eq(new String("x\ud83dy\ude00".getBytes(u8), us), "x?y?"); eq(new String("a\u00e9\u20ac".getBytes(l1), l1), "a\u00e9?"); eq(new String("a\u00e9\u20ac".getBytes(us), us), "a??"); eq(new String(new byte[] { 65, -23 }, us), "A\ufffd");
+            char[] c = new char[6]; "plain".getChars(1, 4, c, 2); eq((int) c[1], 0); eq(new String(c, 2, 3), "lai"); "a\u20acb".getChars(1, 3, c, 0); eq(new String(c, 0, 3), "\u20acbl"); "abc".getChars(2, 2, c, 6);
+            eq("abc".compareTo("abd"), -1); eq("abc".compareTo("ab"), 1); eq("\u00ff".compareTo("a"), 0xff - 'a'); eq("a\u20ac".compareTo("ab"), 0x20ac - 'b'); eq("ab".compareTo("ab"), 0);
+            char[] big = new char[1 << 18]; Arrays.fill(big, 'q'); String t = new String(big); big[9] = '\u20ac'; String w = new String(big); byte[] by = t.getBytes(u8); int n = 0;
+            long t0 = System.nanoTime(); for (int i = 0; i < 8; i++) n += t.getBytes(u8).length;
+            long t1 = System.nanoTime(); for (int i = 0; i < 8; i++) n += w.getBytes(u8).length;
+            long t2 = System.nanoTime(); for (int i = 0; i < 8; i++) n += new String(by, u8).length();
+            long t3 = System.nanoTime(); eq(n, (8 << 18) * 3 + 16);
+            android.util.Log.i("Suite", "256 thousand letters to bytes: " + (t1 - t0) / 8000 + " us, with one that is not plain " + (t2 - t1) / 8000 + " us, back " + (t3 - t2) / 8000 + " us");
+        });
         s.test("encodings older than Unicode", () -> {
             for (String[] x : new String[][] { { "Cp850", "Gr\u00f6\u00dfe \u00bd \u2591", "477294e16520ab20b0" },
                 { "windows-1252", "\u201ckutip\u201d \u2013 \u20ac", "936b757469709420962080" },
