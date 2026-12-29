@@ -60,6 +60,7 @@ The [rule about automation](usage.md#what-tinydroid-does-not-do-and-why) holds f
 | `tests/acak.sh [first] [count]` | random Java programs: translated, interpreted, and on the JVM of the computer |
 | `tests/hdr.sh` | films in PQ, HLG and BT.2020, in H.265, AV1 and VP9, against the same way worked out in double precision (needs numpy) |
 | `tests/avc.sh`, `tests/hevc.sh`, `tests/vp9.sh`, `tests/av1.sh` | H.264, H.265, VP9 and AV1 streams with many settings, and for H.265 and AV1 public test streams, bit for bit against ffmpeg |
+| `tests/macall.sh`, with `macletters.sh`, `macgl.sh` and `kabar/do.js` | on a Mac: emoji and other letters with its fonts, its notifications, its graphics cards; the package `program` of the workflow `macos.yml` has all of it, as `all.sh` |
 | `tests/pdf.sh [folder]` | pages of PDF files from LaTeX, cairo, Chromium, LibreOffice and others beside those of poppler (needs pdftoppm, numpy, Pillow and reportlab); with a folder, the files in it. `cargo test … pdf_fuzz -- --ignored` with `TINYDROID_PDFS=folder` damages them |
 | `tests/aac.sh` | AAC and HE-AAC against ffmpeg and against what the makers of the files say, in dB; the files are fetched and kept outside of the source code |
 | `tests/avcenc.sh` | what the encoder for H.264 writes: ffmpeg and our decoder have to show exactly the picture that it has in mind, the bit rate has to be right, and the quality near that of x264 with its quickest settings |
