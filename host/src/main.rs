@@ -626,6 +626,8 @@ fn run(mut o: Opt, raw: Vec<String>) -> Result<(), String> {
             // what an input method is working on
             "compose" => { hand!().compose(c[7..].trim()); run_for(&mut m, 100, false); }
             "fps" => { m.fps(f(1) as u32); run_for(&mut m, 50, false); }
+            // the window of the host is seen (1) or not (0)
+            "seen" => { m.seen(f(1) != 0.); run_for(&mut m, 50, false); }
             "game" => { m.game(w.get(1).copied().unwrap_or("on")); run_for(&mut m, 50, false); }
             // held another way, for apps that do not mind
             "rotate" => { m.turn(w.get(1).copied().unwrap_or("")); run_for(&mut m, 100, false); }

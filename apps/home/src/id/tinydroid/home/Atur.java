@@ -80,6 +80,10 @@ public class Atur extends Activity {
             section(l, tr("Notifications"));
             news = row(l, tr("Notifications on the desktop"), news(), false, Setelan::desktop, () -> Setelan.desktop(!Setelan.desktop()));
         }
+        if (Setelan.desk()) {
+            section(l, tr("Battery"));
+            row(l, tr("Pause apps while the window is hidden"), tr("After a few seconds in which nobody can see the window, the app is paused as on a phone whose screen is off. Not while it plays music or video, is in a call or records the screen."), false, Setelan::pauses, () -> Setelan.pauses(!Setelan.pauses()));
+        }
         section(l, tr("Status bar"));
         row(l, tr("Show FPS"), tr("How many frames were really shown in the last second."), false, Setelan::meter, () -> Setelan.meter(!Setelan.meter()));
         // a device in a browser has no disk

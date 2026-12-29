@@ -32,6 +32,11 @@ public final class Stage {
         public boolean dispatchMediaKeyEventToSessionAsSystemService(String pkg, MediaSession.Token t, KeyEvent e) { One s = of(t); return s != null && s.desk.sendMediaButton(pkg, e); }
         public boolean isTrusted(String pkg, int pid, int uid) { return uid == Pm.UID || uid == android.os.Process.SYSTEM_UID; }
     }
+    /** Does a session say that something plays? */
+    static boolean playing() {
+        synchronized (all) { for (One s : all) { PlaybackState p = s.state; if (s.active && p != null && (p.getState() == PlaybackState.STATE_PLAYING || p.getState() == PlaybackState.STATE_BUFFERING)) return true; } }
+        return false;
+    }
     private static One first() { synchronized (all) { for (One s : all) if (s.active) return s; } return null; }
 
     public abstract static class One extends ISession.Stub {

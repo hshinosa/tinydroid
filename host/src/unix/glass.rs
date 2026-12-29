@@ -1,8 +1,7 @@
 //! Pictures of the device that go straight into the window of Tinydroid.app, and not through its page. This is the device's side; mac/glass.rs has the window's, and the memory that both
 //! can see. The graphics card draws there (mac/gl.rs), and so does our own renderer, as long as something moves (`Sheets`).
 //! For each picture sixteen bytes say which memory it is, through a pair of sockets that the device has from its start: TINYDROID_GLASS, "socket:name", which last when it starts itself again.
-//! For each of them one byte comes back: k, that is done with; n, the window cannot use such memory, and then pictures go through the page as without this. If nobody sees the window the k comes
-//! when somebody does, and until then nothing is drawn.
+//! For each of them one byte comes back: k, that is done with; n, the window cannot use such memory, and then pictures go through the page as without this. (While nobody sees the window the device itself draws seldom: core/src/fw/pulse.rs.)
 //! For tests files stand in for that memory: then the name is a folder (tests/jendela.js).
 use std::cell::Cell;
 use std::io::{Read, Write};

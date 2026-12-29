@@ -148,7 +148,7 @@ fn heard(m: &str) {
     let (k, v) = m.split_once(' ').unwrap_or((m, ""));
     if !t.shot.is_empty() && k != "mem" { note(m); }
     match k {
-        "up" => { t.up = true; glass::again(); for l in std::mem::take(&mut t.wait) { tell(&l); } }
+        "up" => { t.up = true; glass::again(); seeing(); for l in std::mem::take(&mut t.wait) { tell(&l); } }
         "down" => t.up = false,
         "shape" => if let Some((w, h)) = v.split_once(' ').and_then(|(w, h)| Some((w.parse().ok()?, h.parse().ok()?))) { unsafe { shape(w, h) } },
         // (once in a second)
@@ -277,7 +277,9 @@ unsafe fn open() {
 }
 /// Can somebody see the window, or a part of it? (For the pictures of a test it is all the same.)
 pub fn visible() -> bool { let t = s(); !t.shot.is_empty() || t.wnd.is_null() || unsafe { send!(t.wnd, c"occlusionState"; usize) } & 2 != 0 }
-extern "C" fn looked(_: Id, _: Id, _: Id) { glass::seen(); }
+extern "C" fn looked(_: Id, _: Id, _: Id) { seeing(); }
+/// The page tells the device (window.js), which slows its apps down while nobody can see them.
+fn seeing() { let v = visible(); eprintln!("window: {}", if v { "seen" } else { "not seen" }); js(&format!("tiny.seen({v})")); }
 unsafe fn load_page() { let t = s(); t.up = false; send!(t.web, c"loadRequest:", send!(class(c"NSURLRequest"), c"requestWithURL:", url(&format!("http://127.0.0.1:{}/", t.port)) => Id) => Id); }
 unsafe fn full() -> bool { send!(s().wnd, c"styleMask"; usize) & 1 << 14 != 0 }
 /// How much room there is for the device in the window now

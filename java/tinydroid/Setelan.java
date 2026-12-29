@@ -69,6 +69,9 @@ public final class Setelan {
     public static void deskState(Runnable then) { Notes.said = then; if (then != null && desk()) Senses.ask("note state"); }
     /** Is there such a desktop? */
     public static boolean desk() { return Notes.desk(); }
+    /** While nobody can see the window, is the app in front paused and stopped, as on a phone whose screen is off? (Atm) */
+    public static boolean pauses() { return get("pause", "0").equals("1"); }
+    public static void pauses(boolean on) { put("pause", on ? "1" : null); Atm.seen(Sys.hidden() ? "0" : "1"); }
     /** May this app have notifications at all? */
     public static boolean says(String pkg) { return Notes.may(pkg); }
     public static void says(String pkg, boolean on) { Notes.may(pkg, on); }
@@ -185,6 +188,8 @@ public final class Setelan {
         if (get(own("full"), "0").equals("1")) Sys.host("penuh 1");
         unity = !Pm.get().home() && Pm.get().unity();
         decide();
+        // (an app that opens while nobody sees the window)
+        if (Sys.hidden()) Atm.seen("0");
     }
     private static boolean unity;
     /** How fast the screen is, for the ears of the app. Unity starts a picture after so many beats: the rate of the screen by the one that the game

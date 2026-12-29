@@ -105,8 +105,8 @@ impl Mem {
 }
 
 // ---- the window ----
-struct Behind { layer: Id, /* the first line is the lowest one */ flat: bool, /* answers that wait for somebody who looks */ owed: u32, /* what is known by its number */ seen: Vec<(u32, Id)>, on: bool, now: Id }
-static mut B: Behind = Behind { layer: NIL, flat: false, owed: 0, seen: vec![], on: false, now: NIL };
+struct Behind { layer: Id, /* the first line is the lowest one */ flat: bool, /* what is known by its number */ seen: Vec<(u32, Id)>, on: bool, now: Id }
+static mut B: Behind = Behind { layer: NIL, flat: false, seen: vec![], on: false, now: NIL };
 #[allow(static_mut_refs)]
 fn b() -> &'static mut Behind { unsafe { &mut B } }
 /// The pictures that came: how many, and how many of them were seen on the screen's side
@@ -137,11 +137,6 @@ pub unsafe fn behind(web: Id, size: Rect) -> Id {
 #[repr(C)] #[derive(Clone, Copy, Default)] struct Turn { a: f64, b: f64, c: f64, d: f64, x: f64, y: f64 }
 static BACK: OnceLock<UnixStream> = OnceLock::new();
 fn answer(w: &[u8]) { if let Some(mut l) = BACK.get() { let _ = l.write(w); } }
-/// Somebody sees the window again.
-pub fn seen() { if super::window::visible() { pay(); } }
-fn pay() { let n = std::mem::take(&mut b().owed); if n > 0 { answer(&vec![b'k'; n as usize]); } }
-/// (the system says when that is so; whoever misses it would wait for ever)
-fn look() { if b().owed > 0 { seen(); later(1000, look); } }
 fn listen() {
     let Ok((mut near, far)) = UnixStream::pair() else { return };
     let (name, port) = match named() { Ok(n) => n, Err(e) => { eprintln!("glass: {e}"); return; } };
@@ -163,8 +158,7 @@ fn listen() {
                 if how == 0 { off(); }
                 // (or the next one is there already)
                 else if CAME.load(Relaxed) <= n + 1 && !show(id, how & 4 == 0) { answer(b"n"); return off(); }
-                // a window that nobody sees needs no more of them: the device waits for this word
-                if how == 0 || super::window::visible() { answer(b"k"); } else { b().owed += 1; if b().owed == 1 { later(1000, look); } }
+                answer(b"k");
             });
         }
     });
@@ -192,7 +186,6 @@ unsafe fn quietly(f: impl FnOnce()) { let c = class(c"CATransaction"); send!(c, 
 pub fn again() { super::window::js(&format!("tiny.glass({})", b().on)); }
 /// The page is what counts again. It gets a moment to be there before the last picture goes.
 pub fn off() {
-    pay();
     if !std::mem::take(&mut b().on) { return; }
     again();
     later(150, || unsafe { let t = b(); if !t.on { quietly(|| { send!(t.layer, c"setHidden:", 1 => i8; ()); send!(t.layer, c"setContents:", NIL => Id; ()); }); t.now = NIL; if let Some(c) = Sys::get() { for s in t.seen.drain(..) { (c.drop)(s.1); } } } });

@@ -184,10 +184,16 @@ pub fn swap(vm: &mut Vm, h: u64) -> NRes {
     let now = vm.host.now();
     let every = vm.ext.fw.pulse.every();
     let late = { let w = win.borrow(); match &w.line { Some(l) => l.full(now), None => w.st == 0 && w.dirty } };
-    // a little later than the beat, so that the compositor comes first
-    let until = if now < s.at { s.at + 300_000 } else if late && s.tries < 8 { now + 1_000_000 } else { 0 };
-    if until > now && until - now < 4 * every { s.tries += (now >= s.at) as u32; vm.t().wake_at = until; return Err(Trap::Block(Wait::Sleep)); }
+    // a surface that fills a queue (an encoder, an ImageReader) is not the window that nobody sees
+    let line = win.borrow().line.is_some();
+    let slow = !line && super::pulse::slow(vm);
+    let s = egl(vm).surfs.get_mut(&h).unwrap();
+    // a little later than the beat, so that the compositor comes first. (A long wait is slept in pieces: it ends early when the window is seen again.)
+    let until = if now < s.at { if slow { (s.at + 300_000).min(now + 20_000_000) } else { s.at + 300_000 } } else if late && s.tries < 8 { now + 1_000_000 } else { 0 };
+    if until > now && (slow || until - now < 4 * every) { s.tries += (now >= s.at) as u32; vm.t().wake_at = until; return Err(Trap::Block(Wait::Sleep)); }
     s.tries = 0;
+    let e = egl(vm);
+    let s = e.surfs.get_mut(&h).unwrap();
     let q = surf(&s.rc);
     let far = context(vm).filter(|c| c.gpu.is_some());
     let shown = match far { Some(c) => host::swap(c, &rc, true), None => q.swap() };
@@ -207,10 +213,12 @@ pub fn swap(vm: &mut Vm, h: u64) -> NRes {
     if let Some(c) = context(vm) { c.last = None; c.dirty = true; if let Some(m) = c.labels.pop() { vm.log(6, "gl", &m); } }
     let stamp = egl(vm).surfs.get_mut(&h).and_then(|s| s.stamp.take()).unwrap_or(now as i64);
     if let Some(b) = b { queue_at(vm, &win, Rc::new(b), stamp); super::view::at_once(vm, &win); }
-    let at = super::pulse::next(vm);
+    let at = if line { super::pulse::quick(vm) } else { super::pulse::next(vm) };
     if let Some(s) = egl(vm).surfs.get_mut(&h) { s.at = at; }
     Ok(1)
 }
+/// The window is seen again: nobody waits longer than until `at`.
+pub fn seen(vm: &mut Vm, at: u64) { for s in egl(vm).surfs.values_mut() { s.at = s.at.min(at); } }
 /// Pictures that fill the screen, one after the other: is this a game that did not say so? Java looks twice.
 fn big(vm: &mut Vm, w: &SurfRc) {
     let (w, s) = (w.borrow(), &vm.ext.fw.screen);
