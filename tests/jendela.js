@@ -15,6 +15,8 @@ const log = () => fs.readFileSync(out + '/log', 'utf8'), said = (s, n = 1) => wa
   };
   let dev = await start(apk);
   const b = await chromium.launch({ headless: false, args: ['--headless=new', '--autoplay-policy=no-user-gesture-required', '--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'] }), p = await b.newPage({ viewport: { width: 300, height: 533 } }), errors = [], told = [];
+  // what the page says to the device
+  const sent = []; p.on('websocket', w => w.on('framesent', f => sent.push(String(f.payload))));
   p.on('pageerror', e => errors.push(e.message));
   // (the page may be closed before it has heard an answer)
   const js = c => p.evaluate(c), later = c => js(c).catch(() => { }), wrote = [];
@@ -88,6 +90,9 @@ const log = () => fs.readFileSync(out + '/log', 'utf8'), said = (s, n = 1) => wa
     await js(`tiny.unheard('${w}'); tiny.unheard('${w}')`); const c = p.locator('#b .note'), n = await c.locator('button').count();
     ok('refused: ' + w, await c.count() === 1 && t.test(await c.textContent()) && n === (w === 'no' ? 2 : 1), `${await c.count()} ${await c.textContent()} ${n}`); if (w === 'no') { await c.locator('button').first().click(); ok('and the way to change it', await heard('settings note')); } else await c.locator('button').last().click();
   }
+  // the window is covered: the device hears of it through the page, and that it is seen again
+  await js('tiny.seen(false)'); ok('the device hears that nobody sees the window', await wait(() => /window *: not seen/.test(log()), 5000) && sent.includes('seen 0'));
+  await js('tiny.seen(true)'); ok('and that somebody does', await wait(() => /window *: seen/.test(log()), 5000) && sent.includes('seen 1'));
   // the end: the app may save, and the process is gone
   await dev.end();
   // and a click on one of them starts all of this: the program says so as soon as the page is there

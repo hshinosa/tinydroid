@@ -31,6 +31,10 @@ pub struct Senses {
     said: Vec<(String, String)>,
     pub motion: super::motion::Motion,
 }
+impl Senses {
+    /// Is the camera or the microphone in use?
+    pub fn wanted(&self) -> bool { self.ears > 0 || self.seen.is_some() }
+}
 /// Is there somebody who has a camera and so on to lend?
 pub fn there(vm: &mut Vm) -> bool { vm.host.sense("") }
 pub fn ask(vm: &mut Vm, line: &str) -> bool {

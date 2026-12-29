@@ -26,6 +26,9 @@ public final class Sys {
     static native void turn(int quarters);
     /** Mode for games: smooth, and no limit for memory. */
     static native void game(boolean on);
+    /** Is the window of the computer one that nobody sees? */
+    static native boolean hidden();
+    static native long shows();
     /** A number for something that is always the same on this device and on no other: 64 hex digits */
     static native String id(String of);
     /** Until this is said again with 0, this thread calls in the name of another user of the system: 1000 is the system itself. */

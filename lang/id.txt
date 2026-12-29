@@ -230,6 +230,15 @@ Lintang, lalu bujur, misalnya {0}
 Status bar
 Bilah status
 
+Battery
+Baterai
+
+Pause apps while the window is hidden
+Jeda aplikasi saat jendela tersembunyi
+
+After a few seconds in which nobody can see the window, the app is paused as on a phone whose screen is off. Not while it plays music or video, is in a call or records the screen.
+Setelah beberapa detik jendela tidak terlihat, aplikasi dijeda seperti di ponsel yang layarnya mati. Tidak saat memutar musik atau video, sedang dalam panggilan, atau merekam layar.
+
 Show FPS
 Tampilkan FPS
 

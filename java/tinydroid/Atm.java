@@ -133,6 +133,49 @@ public abstract class Atm extends IActivityTaskManager.Stub {
     /** What the activity with these windows knows about the device */
     Configuration config(IBinder t) { Act a = of(t); return a == null || a.cfg == null ? Boot.config() : a.cfg; }
 
+    // ---- the window that nobody sees: with the setting for it (Setelan.pauses) the app is paused and stopped as when a phone's screen goes off ----
+    /** So long a look at another window changes nothing, in ms */
+    private static final int HIDDEN = 5000, TYPES = android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK | android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_PHONE_CALL | android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION;
+    private Handler rests;
+    private final Runnable rest = this::rest;
+    private boolean asleep;
+    private long shows;
+    /** From the runtime: the window can be seen ("1") or not ("0") */
+    static void seen(String yes) {
+        Atm a = get();
+        if (a.rests == null) a.rests = new Handler(Looper.getMainLooper());
+        a.rests.removeCallbacks(a.rest);
+        if (yes.equals("1") || !Setelan.pauses()) a.wake();
+        else if (!a.asleep) { a.shows = Sys.shows(); a.rests.postDelayed(a.rest, HIDDEN); }
+    }
+    /** Not while it plays, is in a call, or its screen is recorded: then it is asked again later. */
+    private void rest() {
+        if (!Sys.hidden() || !Setelan.pauses() || Pm.get().app == null) return;
+        long n = Sys.shows(), before = shows;
+        shows = n;
+        int mode = Loud.get().getMode();
+        // (a video gives many pictures in this time)
+        if (n < 0 || before >= 0 && n - before > HIDDEN / 100 || mode == android.media.AudioManager.MODE_IN_CALL || mode == android.media.AudioManager.MODE_IN_COMMUNICATION
+                || Stage.playing() || Am.get().front(Pm.get().app.packageName, TYPES)) { rests.postDelayed(rest, HIDDEN); return; }
+        synchronized (this) { if (leaving != null || top() == null) return; asleep = true; if (pausing == null) next(); }
+    }
+    private synchronized void wake() {
+        if (!asleep) return;
+        asleep = false;
+        if (pausing != null || leaving != null) return;
+        next();
+        // those that one sees through the one in front were paused, and are again
+        Act a = resumed;
+        for (int i = stack.indexOf(a); i > 0 && clear(stack.get(i)); i--) {
+            Act b = stack.get(i - 1);
+            if (b.finishing || b.state != STOPPED) continue;
+            b.state = PAUSED; b.visible = true;
+            ClientTransaction x = tx(b);
+            x.setLifecycleStateRequest(PauseActivityItem.obtain());
+            send(x);
+        }
+    }
+
     // ---- one app at a time: what is not on screen is on disk ----
     private String leaving;
     /** Only while tests run: the app is still there, but one does not see it. */
@@ -582,7 +625,9 @@ public abstract class Atm extends IActivityTaskManager.Stub {
 
     /** Move towards the state where the top of the stack is the only resumed activity. */
     private synchronized void next() {
-        Act t = away ? null : top();
+        // an activity that begins now wants to be seen: an alarm clock that rings
+        if (asleep && top() != null && top().state == NEW) asleep = false;
+        Act t = away || asleep ? null : top();
         if (pausing != null) return;
         if (leaving != null) {
             // pause, stop, save, go
@@ -601,11 +646,11 @@ public abstract class Atm extends IActivityTaskManager.Stub {
             resumed = null;
             pausing.state = PAUSING;
             ClientTransaction x = tx(pausing);
-            x.setLifecycleStateRequest(PauseActivityItem.obtain(pausing.finishing, true, 0, false));
+            x.setLifecycleStateRequest(PauseActivityItem.obtain(pausing.finishing, !asleep, 0, false));
             send(x);
             return;
         }
-        if (t == null && away) { for (Act a : stack) if (a.state == PAUSED && !a.finishing) { a.state = STOPPED; a.visible = false; ClientTransaction x = tx(a); x.setLifecycleStateRequest(StopActivityItem.obtain(0)); send(x); } return; }
+        if (t == null && (away || asleep)) { for (Act a : stack) if (a.state == PAUSED && !a.finishing) { a.state = STOPPED; a.visible = false; ClientTransaction x = tx(a); x.setLifecycleStateRequest(StopActivityItem.obtain(0)); send(x); } return; }
         if (t == null) { leave("home"); return; }
         if (resumed == t) return;
         // (the first one comes together with the app)

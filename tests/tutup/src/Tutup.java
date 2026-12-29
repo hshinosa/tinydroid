@@ -69,6 +69,13 @@ public final class Tutup extends Activity {
         }
     }
     @Override public boolean onKeyDown(int k, KeyEvent e) {
+        if (k == KeyEvent.KEYCODE_F2) {
+            android.media.session.MediaSession m = new android.media.session.MediaSession(this, "tutup");
+            m.setActive(true);
+            m.setPlaybackState(new android.media.session.PlaybackState.Builder().setState(android.media.session.PlaybackState.STATE_PLAYING, 0, 1).build());
+            say("playing");
+            return true;
+        }
         if (k != KeyEvent.KEYCODE_F1) return super.onKeyDown(k, e);
         say("at " + SystemClock.uptimeMillis() + " beats " + beats + " draws " + draws + " paints " + paints + " swaps " + swaps + " ticks " + ticks + " sound " + written);
         return true;

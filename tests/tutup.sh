@@ -1,6 +1,6 @@
 #!/bin/bash
 # tutup.sh [<tinydroid binary> <image>]: what an app gets while nobody can see the window (`seen 0`, as the window of a Mac says it): few beats and pictures, but its timers and
-# sound as before, and everything again as soon as it is seen (tests/tutup). O=<folder>: keep the log there
+# sound as before, and everything again as soon as it is seen (tests/tutup); and with the setting that pauses apps then, what happens to its activity. O=<folder>: keep the log there
 B=$(realpath "${1:-target/${P:-quick}/tinydroid}"); I=$(realpath "${2:-image}"); cd "$(dirname "$0")/.."; T=$(mktemp -d)
 bash tests/apk.sh tests/tutup $T/tutup.apk > $T/apk.log 2>&1 || { cat $T/apk.log; exit 1; }
 # F1 is key 131. The processor time is that of the whole program, looked at whenever the app speaks (inside of it the clock of the processor is the one on the wall)
@@ -38,6 +38,26 @@ if len(v) == 7:
     ok('less work', u['cpu'] < 0.5 * s['cpu'], (s['cpu'], u['cpu']))
     # 300 ms after it is seen again: 18 beats at 60 a second, and a slow one would have come only after up to 250 ms
     ok('quick again at once', v[5]['beats'] - v[4]['beats'] >= 9, v[5]['beats'] - v[4]['beats'])
+
+# the activity: what is said about it, in order, with a mark where the window is hidden or seen
+def life(name, script, pause):
+    os.makedirs(f'{t}/{name}/data/system')
+    if pause: open(f'{t}/{name}/data/system/prefs', 'w').write('pause=1\n')
+    return [l for l, c in run(name, script) if not l.startswith('at ')]
+up = ['create new', 'start', 'resume']
+l = life('off', 'wait 5000; seen 0; wait 7000; seen 1; wait 1000', False)
+ok('without the setting nothing happens', l == up, l)
+# (keys 131 show whether it still counts its ticks; a paused activity gets none, so they are pressed when it is up again)
+l = life('pause', 'wait 5000; key 131; seen 0; wait 3000; seen 1; wait 4000; key 131; seen 0; wait 9000; seen 1; wait 1500; key 131', True)
+ok('a short look elsewhere changes nothing, a long one pauses and stops, and back it comes', l == up + ['pause', 'stop', 'start', 'resume'], l)
+out = [o for o in open(f'{t}/pause.log') if 'Tutup: at ' in o]
+if len(out) == 3:
+    x, y = [dict(zip(o.split('Tutup: at ')[1].split()[1::2], map(int, o.split('Tutup: at ')[1].split()[2::2]))) for o in out[1:]]
+    ok('its timers go on while it is paused', y['ticks'] - x['ticks'] > 90, y['ticks'] - x['ticks'])
+    ok('and it draws again', y['swaps'] > x['swaps'] and y['draws'] > x['draws'], (x, y))
+else: ok('the keys', False, out)
+l = life('media', 'wait 5000; key 132; seen 0; wait 12000; seen 1; wait 500', True)
+ok('not while it plays', l == up + ['playing'], l)
 print(f'{good} ok, {bad} failed'); sys.exit(bad > 0)
 P
 [ -z "$O" ] || { mkdir -p $O; cp $T/*.log $O; }; rm -rf $T; exit $r

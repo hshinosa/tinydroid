@@ -484,6 +484,8 @@ impl Machine {
     pub fn seen(&mut self, yes: bool) {
         if self.vm.ext.fw.pulse.unseen != yes { return; }
         crate::fw::pulse::see(&mut self.vm, yes);
+        self.vm.log(4, "window", if yes { "seen" } else { "not seen" });
+        self.tell("Ltinydroid/Atm;", "seen(Ljava/lang/String;)V", if yes { "1" } else { "0" });
         if yes { self.expose(IRect::new(0, 0, i32::MAX >> 1, i32::MAX >> 1)); }
     }
     /// Somebody has to see this part of the screen again.

@@ -403,6 +403,10 @@ pub fn register(n: &mut Nats) {
     n.n("display", |vm, _| { let s = &vm.ext.fw.screen; let mut v = [s.w, s.h, s.dpi, 0, s.turn]; v[3] = super::pulse::speed(vm) as i32; Ok(vm.arr_ints(&v) as u64) });
     n.n("turn", |vm, a| { super::view::turn(vm, a.i(0)); Ok(0) });
     n.n("game", |vm, a| { game(vm, a.z(0)); Ok(0) });
+    // for the setting that pauses apps whose window nobody sees (Atm): is that so; and, -1 if the app is wanted all the same (its screen is recorded, it hears or sees
+    // through the computer), else how many pictures of videos there have been
+    n.n("hidden", |vm, _| Ok(vm.ext.fw.pulse.unseen as u64));
+    n.n("shows", |vm, _| Ok(if !vm.ext.fw.mirrors.none() || vm.ext.fw.senses.wanted() { u64::MAX } else { vm.ext.fw.pictures as u64 }));
     n.n("traffic", |vm, _| { let v = vm.host.net_count().map(|x| x as i64); Ok(vm.arr_longs(&v) as u64) });
     n.n("busy", |vm, _| {
         let (me, main, now) = (vm.t().id, vm.main_tid, vm.host.now());
