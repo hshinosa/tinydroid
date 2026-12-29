@@ -686,7 +686,8 @@ impl Jit {
     pub fn held(&self) -> usize { (self.top.max(self.high) + 4095) & !4095 }
 }
 /// What an instruction is, without its registers
-fn class(i: u32) -> String { format!("{:08x}", if i >> 25 & 7 == 7 { if i >> 24 & 15 == 15 { i & 0xffc0_fc00 } else { i & 0xffe0_fc00 } } else { i & 0xffe0_fc00 }) }
+fn kind(i: u32) -> u32 { if i >> 25 & 7 == 7 && i >> 24 & 15 == 15 { i & 0xffc0_fc00 } else { i & 0xffe0_fc00 } }
+fn class(i: u32) -> String { format!("{:08x}", kind(i)) }
 
 /// Tests count instructions and not time.
 pub(crate) static mut EXACT: bool = false;
@@ -698,6 +699,8 @@ extern "sysv64" fn slow(c: *mut Cpu, pc: u64) -> u64 {
     c.flags_in();
     c.pc = pc + 4;
     c.busy = 1;
+    // (without its registers, as `report` tells them)
+    if _p.is_some() { prof::one(kind(i)); }
     table()[(i >> 21) as usize](c, i);
     c.busy = 0;
     c.flags_out();

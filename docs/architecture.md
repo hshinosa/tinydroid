@@ -152,6 +152,7 @@ All code starts in the interpreter (`cpu.rs`, `simd.rs`, `fast.rs`). In a browse
 - The code lies in memory that is mapped twice, once for writing and once for executing. If the system refuses that, everything is interpreted.
 - Nearly all vector instructions have a translation (`jit/vec.rs`), and some pairs that often come together are done at once. `tests/neon.sh` measures real decoders.
 - The result is the same as the interpreter's, bit for bit. `jit/test.rs` compares the two with random programs, and the interpreter was compared with QEMU. NaN values differ between Arm and x86, but every such case makes x86 report "invalid"; that report becomes a fault, and the interpreter repeats the instruction (`fpu.rs`).
+- Nothing of this is kept from one start to the next. In games measured on Linux and on an Intel Mac, translating was a small part of a slow start, and translating ahead at the next start could at best save that. Where the time goes instead, a profile in the log can show (docs/building.md, macOS); `tests/mulai.sh` puts two starts of an app next to each other.
 
 ### The kernel that is not there
 

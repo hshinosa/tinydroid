@@ -37,6 +37,18 @@ static WHY: [AtomicU8; THREADS] = [const { AtomicU8::new(0) }; THREADS];
 /// How often each function and each call of the kernel was asked for, and each thread was found not running, by why
 static CALLS: [AtomicU32; 4096] = [const { AtomicU32::new(0) }; 4096];
 static SYSCALLS: [AtomicU32; 512] = [const { AtomicU32::new(0) }; 512];
+/// Instructions that translated code has handed to the interpreter, by what they are: kind and how often
+static ONES: [(AtomicU32, AtomicU32); 256] = [const { (AtomicU32::new(0), AtomicU32::new(0)) }; 256];
+pub fn one(i: u32) {
+    let h = (i.wrapping_mul(0x9e37_79b1) >> 24) as usize;
+    for k in 0..8 {
+        let (kind, n) = &ONES[(h + k) % ONES.len()];
+        let was = kind.compare_exchange(0, i, Relaxed, Relaxed).map_or_else(|x| x, |_| i);
+        if was == i { n.fetch_add(1, Relaxed); return; }
+    }
+}
+/// The most frequent ones since the last time
+fn ones() -> String { let mut l: Vec<(u32, u32)> = ONES.iter().map(|(k, n)| (n.swap(0, Relaxed), k.swap(0, Relaxed))).filter(|x| x.0 != 0).collect(); l.sort_unstable_by(|a, b| b.cmp(a)); l.iter().take(10).map(|(n, k)| format!("{k:08x} {n}")).collect::<Vec<_>>().join(", ") }
 #[derive(Default)]
 pub struct Found {
     /// (thread, tag and what of it, address) of each sample
@@ -146,7 +158,7 @@ pub fn report(vm: &mut crate::vm::Vm) -> Vec<String> {
     }
     let f: Vec<String> = calls.iter().map(|(n, k)| format!("{} {n}", hle::name(*k as u16))).collect();
     let s: Vec<String> = syscalls.iter().map(|(n, k)| format!("{k}: {n}")).collect();
-    out.push(format!("profile calls: {}; of the kernel by number: {}; {}", f.join(", "), s.join(", "), jit::changes()));
+    out.push(format!("profile calls: {}; of the kernel by number: {}; {}; instructions that translated code left to the interpreter, without their registers: {}", f.join(", "), s.join(", "), jit::changes(), ones()));
     let mut l: Vec<(u32, u64)> = hot.iter().map(|(lo, x)| (x.1, *lo)).collect();
     l.sort_unstable_by(|a, b| b.cmp(a));
     for (n, lo) in l.iter().take(8) {

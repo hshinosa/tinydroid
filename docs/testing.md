@@ -56,6 +56,7 @@ The [rule about automation](usage.md#what-tinydroid-does-not-do-and-why) holds f
 | `tests/mac.sh` | `tools/mac.sh`, on a made-up Mac: other programs stand in for Lima, those of macOS and Tinydroid itself |
 | `tests/macos.sh` | the program for Intel Macs, on one |
 | `tests/gulir.sh Tinydroid.app` | on a Mac: how smooth scrolling in Settings is at 900x1600, once through the page of the window and once straight into it (`tests/gulir.js` scrolls). A line for each movement says how many frames a second there were, how many are missing and why, and what each took. Under a minute; needs a build with `trace` and macOS 13 |
+| `tests/mulai.sh target/quick/tinydroid app.apk` | a game opened twice with the same data, the two starts next to each other: frames per second, ARM code, translating and interpreting, five seconds in each line. About 70 s. With `Tinydroid.app` of a build for tests instead of the program, on a Mac (not tried yet) |
 | `tests/macnote.sh Tinydroid.app` | why macOS refuses notifications, on a Mac of GitHub: signatures, places and ways to start, with its Notification Center off and on; it only prints |
 | `tests/services.sh` | system services that several threads use at the same time, with short turns and slow files |
 | `tests/acak.sh [first] [count]` | random Java programs: translated, interpreted, and on the JVM of the computer |
