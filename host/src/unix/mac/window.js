@@ -7,14 +7,14 @@
   tiny.glass = on => document.documentElement.classList.toggle('glass', on);
   // ---- what the device and the page tell each other ----
   // can the window be seen at all? The device hears it now, and whenever another process of it has taken over the socket (it asks for "sense" then).
-  let visible = true, device = null;
-  const sight = () => { if (device && device.readyState === 1) device.send('seen ' + +visible); };
-  tiny.seen = yes => { visible = !!yes; sight(); };
+  let insight = true, wire = null;
+  const sight = () => { if (wire && wire.readyState === 1) wire.send('seen ' + +insight); };
+  tiny.seen = yes => { insight = !!yes; sight(); };
   const Socket = window.WebSocket;
   window.WebSocket = class extends Socket {
     constructor(u) {
       super(u);
-      device = this;
+      wire = this;
       this.addEventListener('open', sight);
       this.addEventListener('message', e => { if (e.data === 'sense') sight(); });
       // (sound begins without a click here)
