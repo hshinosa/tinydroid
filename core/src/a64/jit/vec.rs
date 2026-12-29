@@ -8,6 +8,7 @@
 //! handled (`careful`), or if the system cannot tell us, the results are looked at instead.
 use super::super::cpu::*;
 use super::gen::*;
+use super::nan::What;
 use super::x86::*;
 
 pub type Op = (u8, u8, u8); // prefix, map, opcode
@@ -100,7 +101,7 @@ impl Gen {
     // ---- instructions of this machine, with or without their newer form ----
     /// d = op(s)
     pub fn x2(&mut self, o: Op, d: u8, s: impl Into<Rm>) { let s = s.into(); if self.a.avx { self.a.vex(o.0, o.1, o.2, false, d, 0, s, 0); } else { self.a.sse(o.0, o.1, o.2, false, d, s, 0); } }
-    fn x2i(&mut self, o: Op, d: u8, s: impl Into<Rm>, k: u8) { let s = s.into(); if self.a.avx { self.a.vex(o.0, o.1, o.2, false, d, 0, s, 1); } else { self.a.sse(o.0, o.1, o.2, false, d, s, 1); } self.a.u8(k); }
+    pub fn x2i(&mut self, o: Op, d: u8, s: impl Into<Rm>, k: u8) { let s = s.into(); if self.a.avx { self.a.vex(o.0, o.1, o.2, false, d, 0, s, 1); } else { self.a.sse(o.0, o.1, o.2, false, d, s, 1); } self.a.u8(k); }
     pub fn movv(&mut self, d: u8, s: impl Into<Rm>) { let s = s.into(); if s != Rm::R(d) { self.x2((N, 1, 0x28), d, s); } }
     /// d = a op b. The old form changes its first operand; xmm3 helps if that is in the way.
     pub fn x3(&mut self, o: Op, d: u8, a: u8, b: impl Into<Rm>) {
@@ -110,7 +111,7 @@ impl Gen {
         self.movv(d, a);
         self.a.sse(o.0, o.1, o.2, false, d, b, 0);
     }
-    fn x3i(&mut self, o: Op, d: u8, a: u8, b: impl Into<Rm>, k: u8) {
+    pub fn x3i(&mut self, o: Op, d: u8, a: u8, b: impl Into<Rm>, k: u8) {
         let b = b.into();
         if self.a.avx { self.a.vex(o.0, o.1, o.2, false, d, a, b, 1); return self.a.u8(k); }
         if d != a && b == Rm::R(d) { self.movv(3, b); self.movv(d, a); self.a.sse(o.0, o.1, o.2, false, d, 3, 1); return self.a.u8(k); }
@@ -119,7 +120,7 @@ impl Gen {
         self.a.u8(k);
     }
     /// Shift by a constant: `op` 2 right, 4 right with the sign, 6 left; lanes of 2, 4, 8 bytes (s 1, 2, 3); 3 and 7 with s 3 are whole bytes.
-    fn xsh(&mut self, op: u8, s: u32, d: u8, a: u8, n: u8) {
+    pub fn shift(&mut self, op: u8, s: u32, d: u8, a: u8, n: u8) {
         let o = 0x70 | s as u8;
         if self.a.avx { self.a.vex(P66, 1, o, false, op, d, Rm::R(a), 1); } else { self.movv(d, a); self.a.sse(P66, 1, o, false, op, d, 1); }
         self.a.u8(n);
@@ -222,9 +223,9 @@ impl Gen {
                             self.x3(UNPL[2], 2, 0, 1);
                             self.x3(UNPH[2], 3, 0, 1);
                             self.x2(MOVQ, 0, 2);
-                            self.xsh(3, 3, 1, 2, 8);
+                            self.shift(3, 3, 1, 2, 8);
                             self.x2(MOVQ, 2, 3);
-                            self.xsh(3, 3, 3, 3, 8);
+                            self.shift(3, 3, 3, 3, 8);
                             for k in 0..4 { self.vput(reg(k), k as u8, 1); }
                         }
                     }
@@ -265,7 +266,7 @@ impl Gen {
                     self.vmovu(0, a);
                     if s == 2 { self.x2i(PSHUFD, 0, 0, 0xd8); } else { let k = self.k(if s == 0 { C::PAIR8 } else { C::PAIR16 }); self.x3(PSHUFB, 0, 0, k); }
                     let x = self.vd(t2, 1);
-                    self.xsh(3, 3, x, 0, 8);
+                    self.shift(3, 3, x, 0, 8);
                     self.vput(t2, x, 1);
                     self.vfin(t, 0, false);
                 } else { let (x, y) = (self.vs(t, 0), self.vm(t2)); self.x3(UNPL[s], 1, x, y); self.trap(); self.vmovu_store(a, 1); }
@@ -355,7 +356,7 @@ impl Gen {
             3 => { let v = self.vm(r); self.x2i(PSHUFD, x, v, if k == 0 { 0x44 } else { 0xee }); }
             2 => self.x2i(PSHUFD, x, v, k as u8 * 0x55),
             1 => { if k < 4 { self.x2i((PF2, 1, 0x70), x, v, k as u8 * 0x55); self.x2i(PSHUFD, x, x, 0); } else { self.x2i((PF3, 1, 0x70), x, v, (k as u8 & 3) * 0x55); self.x2i(PSHUFD, x, x, 0xaa); } }
-            _ => { self.movv(x, v); if k != 0 { self.xsh(3, 3, x, x, k as u8); } self.spread(0, x, x); }
+            _ => { self.movv(x, v); if k != 0 { self.shift(3, 3, x, x, k as u8); } self.spread(0, x, x); }
         }
     }
     /// The even lanes of a and then those of b, or the odd ones. May use xmm3, and d must not be b.
@@ -366,7 +367,7 @@ impl Gen {
                 let u = if t == 3 { b } else { 3 };
                 let pack = if s == 0 { PACKUSWB } else { PACKUSDW };
                 let k = self.k(if s == 0 { C::L16 } else { C::L32 });
-                let one = |g: &mut Self, d: u8, a: u8| if odd { g.xsh(2, s as u32 + 1, d, a, 8 << s) } else { g.x3(PAND, d, a, k) };
+                let one = |g: &mut Self, d: u8, a: u8| if odd { g.shift(2, s as u32 + 1, d, a, 8 << s) } else { g.x3(PAND, d, a, k) };
                 one(self, t, a);
                 one(self, u, b);
                 self.x3(pack, d, t, u);
@@ -384,7 +385,7 @@ impl Gen {
     fn vnot(&mut self, d: u8, a: u8) { let k = self.k(C::ONES); self.x3(PXOR, d, a, k); }
     /// The result of an operation on numbers is in x: if it is none, let the interpreter do the instruction again.
     /// Registers of the guest must not have changed yet.
-    fn check(&mut self, vec: bool, dbl: bool, x: u8) {
+    pub fn check(&mut self, vec: bool, dbl: bool, x: u8) {
         self.clob();
         let j = if vec {
             self.x3i((if dbl { P66 } else { N }, 1, 0xc2), 3, x, x, 3);
@@ -401,6 +402,7 @@ impl Gen {
         self.trap();
         self.x3((pre, 1, op), x, a, b);
         if self.careful { self.check(vec, dbl, x); }
+        else if self.wild { let what = if op == 0x51 { What::Root(b) } else { What::Two(Rm::R(a), b) }; self.repair(vec, dbl, x, x, what); }
     }
 
     // ---- everything ----
@@ -474,7 +476,7 @@ impl Gen {
                     0 => { self.low(dbl, x, v); self.vput(d, x, z); }
                     1 => { let v = self.vs(n, 0); let k = self.k(if dbl { C::ABSD } else { C::ABSS }); self.x3(PAND, x, v, k); self.vput(d, x, z); }
                     2 => { self.low(dbl, x, v); let k = self.k(if dbl { C::NEGD } else { C::NEGS }); self.x3(PXOR, x, x, k); self.vput(d, x, z); }
-                    3 => { self.low(dbl, 0, v); self.fop(false, dbl, 0x51, 0, 0, Rm::R(0)); self.vput(d, 0, z); }
+                    3 => { self.low(dbl, 0, v); let x = if self.wild { 1 } else { 0 }; self.fop(false, dbl, 0x51, x, 0, Rm::R(0)); self.vput(d, x, z); }
                     4 if dbl => { self.f2f(true, d, v); }
                     5 if ty == 0 => { self.f2f(false, d, v); }
                     12 if self.a.avx && !self.careful => { let v = self.vs(n, 0); self.nearest(false, dbl, 0, v); self.low(dbl, 0, Rm::R(0)); self.vput(d, 0, z); }
@@ -528,10 +530,10 @@ impl Gen {
             }
             2 => {
                 let op = match i >> 12 & 15 { 0 | 8 => 0x59, 1 => 0x5e, 2 => 0x58, 3 => 0x5c, 4..=7 => return self.fminmax(false, dbl, i >> 12 & 1 != 0, false, d, n, m, true), _ => return self.call_slow() };
-                let a = self.vs(n, 0);
+                let a = self.vs(n, if self.wild { 1 } else { 0 });
                 let v = self.vm(m);
                 // into its place at once, if that does not hold an operand that may be needed again
-                let x = if if self.careful { d != n && d != m } else { d != m || self.a.avx } { self.vd(d, 0) } else { 0 };
+                let x = if if self.careful || self.wild { d != n && d != m } else { d != m || self.a.avx } { self.vd(d, 0) } else { 0 };
                 self.fop(false, dbl, op, x, a, v);
                 if self.vz(n) < z { let r = Rm::R(x); self.low(dbl, x, r); }
                 if i >> 12 & 15 == 8 { let k = self.k(if dbl { C::NEGD } else { C::NEGS }); self.x3(PXOR, x, x, k); }
@@ -627,7 +629,9 @@ impl Gen {
             self.trap();
             self.x3((if vec { if dbl { P66 } else { N } } else if dbl { PF2 } else { PF3 }, 1, 0x5c), 3, 0, 0);
         }
-        self.check(vec, dbl, if half { 3 } else { 0 });
+        // (half of the difference may fit where the whole does not: that is still for the interpreter)
+        let what = What::Step { n: Rm::R(a), m: b, half };
+        if self.careful { self.check(vec, dbl, if half { 3 } else { 0 }); } else { self.repair(vec, dbl, if half { 3 } else { 0 }, 0, what); }
         if half { let k = self.k(if dbl { C::HALFD } else { C::HALF }); self.x3((if dbl { P66 } else { N }, 1, 0x59), 0, 0, k); }
         if vec { return self.vfin(d, 0, q); }
         self.low(dbl, 0, Rm::R(0));
@@ -647,7 +651,9 @@ impl Gen {
         self.trap();
         self.a.vex(P66, 2, op, dbl, 0, x, v, 0);
         // which of several is handed on is another matter than for the other operations
-        self.check(false, dbl, 0);
+        let (addend, n, m) = (self.vm(a), Rm::R(x), v);
+        let (o1, o0) = (i >> 21 & 1 != 0, i >> 15 & 1 != 0);
+        self.fused(false, dbl, 0, What::Fused { a: addend, n, m, na: o1, nn: o0 != o1 });
         self.vput(d, 0, if dbl { 1 } else { 2 });
     }
     /// The bigger or the smaller; anything that is no number is for the interpreter. With pairs of lanes the operands are in xmm0 and xmm1.
@@ -799,7 +805,7 @@ impl Gen {
             self.lane(sz, 2, m, if dbl { h } else { h << 1 | l });
             let a = self.vs(n, 1);
             if op == 9 { self.fop(false, dbl, 0x59, 0, a, Rm::R(2)); }
-            else { let v = self.vm(d); self.low(dbl, 0, v); self.clob(); self.trap(); self.a.vex(P66, 2, if op == 1 { 0xb9 } else { 0xbd }, dbl, 0, a, Rm::R(2), 0); self.check(false, dbl, 0); }
+            else { let v = self.vm(d); self.low(dbl, 0, v); self.clob(); self.trap(); self.a.vex(P66, 2, if op == 1 { 0xb9 } else { 0xbd }, dbl, 0, a, Rm::R(2), 0); let z = self.vm(d); self.fused(false, dbl, 0, What::Fused { a: z, n: Rm::R(a), m: Rm::R(2), na: false, nn: op == 5 }); }
             self.low(dbl, 0, Rm::R(0));
             return self.vput(d, 0, if dbl { 1 } else { 2 });
         }
@@ -808,10 +814,10 @@ impl Gen {
         let (r, l) = ((128 - v) as u8, (v - 64) as u8);
         let a = self.vs(n, 0);
         match (i >> 11 & 31, u) {
-            (0, 1) => { if r > 63 { self.vzero(0) } else { self.xsh(2, 3, 0, a, r) } self.vfin(d, 0, false); }
+            (0, 1) => { if r > 63 { self.vzero(0) } else { self.shift(2, 3, 0, a, r) } self.vfin(d, 0, false); }
             (0, 0) => { self.shr(3, true, 0, a, r); self.vfin(d, 0, false); }
-            (10, 0) => { self.xsh(6, 3, 0, a, l); self.vfin(d, 0, false); }
-            (2, 1) if r < 64 => { self.xsh(2, 3, 0, a, r); let v = self.vm(d); self.x3(PADD[3], 0, 0, v); self.vfin(d, 0, false); }
+            (10, 0) => { self.shift(6, 3, 0, a, l); self.vfin(d, 0, false); }
+            (2, 1) if r < 64 => { self.shift(2, 3, 0, a, r); let v = self.vm(d); self.x3(PADD[3], 0, 0, v); self.vfin(d, 0, false); }
             _ => self.call_slow(),
         }
     }
@@ -859,9 +865,9 @@ impl Gen {
             2 => self.x3(PMULLD, x, a, b),
             _ => {
                 // two at a time; x is not one of the operands
-                self.xsh(2, 1, 3, a, 8);
-                if self.a.avx { self.xsh(2, 1, x, b, 8); self.x3(PMULLW, 3, 3, x); } else { self.movv(x, b); self.a.sse(P66, 1, 0x71, false, 2, x, 1); self.a.u8(8); self.a.sse(P66, 1, 0xd5, false, 3, x, 0); }
-                self.xsh(6, 1, 3, 3, 8);
+                self.shift(2, 1, 3, a, 8);
+                if self.a.avx { self.shift(2, 1, x, b, 8); self.x3(PMULLW, 3, 3, x); } else { self.movv(x, b); self.a.sse(P66, 1, 0x71, false, 2, x, 1); self.a.u8(8); self.a.sse(P66, 1, 0xd5, false, 3, x, 0); }
+                self.shift(6, 1, 3, 3, 8);
                 self.movv(x, a);
                 if self.a.avx { self.x3(PMULLW, x, x, b); } else { self.a.sse(P66, 1, 0xd5, false, x, b, 0); }
                 let k = self.k(C::L16);
@@ -906,7 +912,7 @@ impl Gen {
         if n > 7 && op != 4 { return self.vzero(d); }
         let n = n.min(7);
         let m = Rm::P(self.s.pool + (if op == 6 { SHL8 } else { SHR8 } + n as usize) as u64 * 16);
-        self.xsh(if op == 4 { 2 } else { op }, 1, d, a, n);
+        self.shift(if op == 4 { 2 } else { op }, 1, d, a, n);
         self.x3(PAND, d, d, m);
         // bring the sign down
         if op == 4 { self.a.movi(RAX, (0x80u64 >> n) * 0x0101_0101); self.vfromg(false, 3, RAX); self.x2i(PSHUFD, 3, 3, 0); self.x3(PXOR, d, d, 3); self.x3(PSUB[0], d, d, 3); }
@@ -918,11 +924,11 @@ impl Gen {
             (0, _) => self.sh8(if signed { 4 } else { 2 }, d, a, n),
             (3, true) => {
                 // from the upper halves, whose shifts know about signs
-                if n >= 32 { self.x2i(PSHUFD, 3, a, 0xf5); self.x2i(PSHUFD, d, a, 0xf5); self.xsh(4, 2, 3, 3, 31); self.xsh(4, 2, d, d, (n - 32).min(31)); self.x3i(PBLENDW, d, d, 3, 0xcc); }
-                else { self.xsh(4, 2, 3, a, n); self.xsh(2, 3, d, a, n); self.x3i(PBLENDW, d, d, 3, 0xcc); }
+                if n >= 32 { self.x2i(PSHUFD, 3, a, 0xf5); self.x2i(PSHUFD, d, a, 0xf5); self.shift(4, 2, 3, 3, 31); self.shift(4, 2, d, d, (n - 32).min(31)); self.x3i(PBLENDW, d, d, 3, 0xcc); }
+                else { self.shift(4, 2, 3, a, n); self.shift(2, 3, d, a, n); self.x3i(PBLENDW, d, d, 3, 0xcc); }
             }
-            (_, true) => self.xsh(4, s, d, a, n.min(bits - 1)),
-            _ => if n >= bits { self.vzero(d) } else { self.xsh(2, s, d, a, n) },
+            (_, true) => self.shift(4, s, d, a, n.min(bits - 1)),
+            _ => if n >= bits { self.vzero(d) } else { self.shift(2, s, d, a, n) },
         }
     }
 
@@ -952,7 +958,7 @@ impl Gen {
             }
             let (a, b) = (self.vs(n, 0), self.vm(m));
             self.x3(PUNPCKLQDQ, 0, a, b);
-            self.xsh(3, 3, 0, 0, k);
+            self.shift(3, 3, 0, 0, k);
             return self.vfin(d, 0, false);
         }
         match i >> 10 & 3 {
@@ -972,15 +978,15 @@ impl Gen {
                     let look = |g: &mut Self, j: usize, x: u8| { let a = g.vs((n + j) & 31, x); g.x3(PSHUFB, x, a, 1); };
                     match len {
                         1 => look(self, 0, 2),
-                        2 => { look(self, 0, 2); look(self, 1, 3); self.xsh(6, 1, 0, 1, 3); self.blendv(2, 2, 3, 0); }
-                        3 => { look(self, 1, 2); look(self, 2, 3); self.xsh(6, 1, 0, 1, 3); self.blendv(2, 2, 3, 0); look(self, 0, 3); self.xsh(6, 1, 0, 1, 2); self.blendv(2, 3, 2, 0); }
+                        2 => { look(self, 0, 2); look(self, 1, 3); self.shift(6, 1, 0, 1, 3); self.blendv(2, 2, 3, 0); }
+                        3 => { look(self, 1, 2); look(self, 2, 3); self.shift(6, 1, 0, 1, 3); self.blendv(2, 2, 3, 0); look(self, 0, 3); self.shift(6, 1, 0, 1, 2); self.blendv(2, 3, 2, 0); }
                         _ => {
                             let lent = if extra.is_none() { Some(self.lend(&[n, (n + 1) & 31, (n + 2) & 31, (n + 3) & 31, m, d])) } else { None };
                             let x = extra.or(lent).unwrap();
-                            look(self, 0, 2); look(self, 1, 3); self.xsh(6, 1, 0, 1, 3); self.blendv(2, 2, 3, 0);
+                            look(self, 0, 2); look(self, 1, 3); self.shift(6, 1, 0, 1, 3); self.blendv(2, 2, 3, 0);
                             look(self, 2, 3); look(self, 3, x); self.blendv(3, 3, x, 0);
                             if let Some(h) = lent { self.give_back(h); }
-                            self.xsh(6, 1, 0, 1, 2); self.blendv(2, 2, 3, 0);
+                            self.shift(6, 1, 0, 1, 2); self.blendv(2, 2, 3, 0);
                         }
                     }
                     if keep { let o = self.vs(d, 0); self.blendv(2, 2, o, 1); }
@@ -1007,7 +1013,7 @@ impl Gen {
                 if !q && sz == 3 { return self.call_slow(); }
                 let (a, b) = (self.vs(n, 0), self.vs(m, 1));
                 match i >> 12 & 3 {
-                    3 => if q { self.x3(if odd { UNPH[s] } else { UNPL[s] }, 2, a, b); self.vput(d, 2, 0); } else { self.x3(UNPL[s], 2, a, b); if odd { self.xsh(3, 3, 2, 2, 8); } self.vfin(d, 2, false); },
+                    3 => if q { self.x3(if odd { UNPH[s] } else { UNPL[s] }, 2, a, b); self.vput(d, 2, 0); } else { self.x3(UNPL[s], 2, a, b); if odd { self.shift(3, 3, 2, 2, 8); } self.vfin(d, 2, false); },
                     1 => {
                         if q { if s < 2 { self.movv(1, b); self.uzp(s, odd, 2, a, 1); } else { self.uzp(s, odd, 2, a, b); } return self.vput(d, 2, 0); }
                         self.x3(PUNPCKLQDQ, 2, a, b);
@@ -1018,8 +1024,8 @@ impl Gen {
                     2 => {
                         match s {
                             3 => self.x3(if odd { PUNPCKHQDQ } else { PUNPCKLQDQ }, 2, a, b),
-                            0 => { let k = self.k(C::L16); if odd { self.xsh(2, 1, 2, a, 8); self.movv(1, b); self.xsh(2, 1, 1, 1, 8); self.xsh(6, 1, 1, 1, 8); } else { self.x3(PAND, 2, a, k); self.xsh(6, 1, 1, b, 8); } self.x3(POR, 2, 2, 1); }
-                            _ => { let (l, k) = (s as u32 + 1, 8u8 << s); let mask = if s == 1 { 0xaa } else { 0xcc }; if odd { self.xsh(2, l, 2, a, k); self.x3i(PBLENDW, 2, 2, b, mask); } else { self.xsh(6, l, 1, b, k); self.x3i(PBLENDW, 2, a, 1, mask); } }
+                            0 => { let k = self.k(C::L16); if odd { self.shift(2, 1, 2, a, 8); self.movv(1, b); self.shift(2, 1, 1, 1, 8); self.shift(6, 1, 1, 1, 8); } else { self.x3(PAND, 2, a, k); self.shift(6, 1, 1, b, 8); } self.x3(POR, 2, 2, 1); }
+                            _ => { let (l, k) = (s as u32 + 1, 8u8 << s); let mask = if s == 1 { 0xaa } else { 0xcc }; if odd { self.shift(2, l, 2, a, k); self.x3i(PBLENDW, 2, 2, b, mask); } else { self.shift(6, l, 1, b, k); self.x3i(PBLENDW, 2, a, 1, mask); } }
                         }
                         self.vfin(d, 2, q);
                     }
@@ -1134,7 +1140,7 @@ impl Gen {
                     let y = 1;
                     self.x3(PXOR, y, a, x);
                     self.x3(if op == 1 { PANDN } else { PAND }, y, 3, y);
-                    self.xsh(4, 2, 3, a, 31);
+                    self.shift(4, 2, 3, a, 31);
                     let k = self.k(C::A32);
                     self.x3(PXOR, 3, 3, k);
                     self.a.vex(P66, 3, 0x4a, false, x, x, Rm::R(3), 1);
@@ -1159,7 +1165,7 @@ impl Gen {
                 else {
                     self.x3(PXOR, 3, a, b);
                     if op == 0 { self.x3(PAND, x, a, b); } else { self.x3(POR, x, a, b); }
-                    if s == 0 { self.xsh(2, 1, 3, 3, 1); let k = Rm::P(self.s.pool + (SHR8 + 1) as u64 * 16); self.x3(PAND, 3, 3, k); } else { self.xsh(if u == 0 { 4 } else { 2 }, sz, 3, 3, 1); }
+                    if s == 0 { self.shift(2, 1, 3, 3, 1); let k = Rm::P(self.s.pool + (SHR8 + 1) as u64 * 16); self.x3(PAND, 3, 3, k); } else { self.shift(if u == 0 { 4 } else { 2 }, sz, 3, 3, 1); }
                     self.x3(if op == 0 { PADD[s] } else { PSUB[s] }, x, x, 3);
                 }
                 // (a - b) / 2 is a less half of the sum, rounded up
@@ -1184,15 +1190,15 @@ impl Gen {
             }
             0x16 if s == 1 => {
                 // twice the product, its upper half; only the lowest number times itself does not fit
-                if u == 1 { self.x3((P66, 2, 0x0b), x, a, b); } else { self.x3(PMULLW, x, a, b); self.x3(PMULHW, 3, a, b); self.xsh(6, 1, 3, 3, 1); self.xsh(2, 1, x, x, 15); self.x3(POR, x, x, 3); }
+                if u == 1 { self.x3((P66, 2, 0x0b), x, a, b); } else { self.x3(PMULLW, x, a, b); self.x3(PMULHW, 3, a, b); self.shift(6, 1, 3, 3, 1); self.shift(2, 1, x, x, 15); self.x3(POR, x, x, 3); }
                 let k = self.k(C::S16);
                 self.x3(PEQ[1], 0, x, k);
                 self.x3(PXOR, x, x, 0);
             }
             8 if s > 1 && u == 1 && self.a.bmi => {
                 // by the number in the lowest byte of each lane, to the left or to the right
-                self.xsh(6, sz, 1, b, (8u8 << s) - 8);
-                if s == 2 { self.xsh(4, 2, 1, 1, 24); } else { self.shr(3, true, 1, 1, 56); }
+                self.shift(6, sz, 1, b, (8u8 << s) - 8);
+                if s == 2 { self.shift(4, 2, 1, 1, 24); } else { self.shr(3, true, 1, 1, 56); }
                 self.vzero(2);
                 self.x3(PSUB[s], 2, 2, 1);
                 let w = s == 3;
@@ -1227,25 +1233,25 @@ impl Gen {
                 self.x3(UNPL[0], 1, x, 3);
                 self.x3(UNPH[0], 3, x, 3);
                 let k = self.k(C::R8);
-                let half = |g: &mut Self, x: u8, from: u8, by: u8| { g.x2(PMOVX[sg][0], x, from); g.x3(PMULLW, x, x, by); if rnd { g.x3(PADD[1], x, x, k); } g.xsh(2, 1, x, x, 8); };
+                let half = |g: &mut Self, x: u8, from: u8, by: u8| { g.x2(PMOVX[sg][0], x, from); g.x3(PMULLW, x, x, by); if rnd { g.x3(PADD[1], x, x, k); } g.shift(2, 1, x, x, 8); };
                 half(self, x, a, 1);
                 if q { self.x2i(PSHUFD, 1, a, 0xee); half(self, 1, 1, 3); self.x3(PACKUSWB, x, x, 1); } else { self.x3(PACKUSWB, x, x, x); }
             }
             1 => {
                 // in lanes twice as wide by 16 more, and then the upper half
-                self.xsh(6, 1, 1, b, 8);
-                self.xsh(4, 1, 1, 1, 8);
+                self.shift(6, 1, 1, b, 8);
+                self.shift(4, 1, 1, 1, 8);
                 if signed && !rnd { let k = self.k(C::HM16); self.x3(PMAX[0][1], 1, 1, k); }
                 let k = self.k(C::H16);
                 self.x3(PADD[1], 1, 1, k);
                 let k = self.k(C::R16);
-                let half = |g: &mut Self, x: u8, from: u8, t: u8| { g.x2(PMOVX[sg][1], x, from); g.x2(PMOVX[0][1], t, 1); g.x3((P66, 2, 0x47), x, x, t); if rnd { g.x3(PADD[2], x, x, k); } g.xsh(2, 2, x, x, 16); };
+                let half = |g: &mut Self, x: u8, from: u8, t: u8| { g.x2(PMOVX[sg][1], x, from); g.x2(PMOVX[0][1], t, 1); g.x3((P66, 2, 0x47), x, x, t); if rnd { g.x3(PADD[2], x, x, k); } g.shift(2, 2, x, x, 16); };
                 half(self, x, a, 3);
                 if q { self.x2i(PSHUFD, 0, a, 0xee); self.x2i(PSHUFD, 1, 1, 0xee); half(self, 0, 0, 1); self.x3(PACKUSDW, x, x, 0); } else { self.x3(PACKUSDW, x, x, x); }
             }
             _ => {
-                self.xsh(6, 2, 1, b, 24);
-                self.xsh(4, 2, 1, 1, 24);
+                self.shift(6, 2, 1, b, 24);
+                self.shift(4, 2, 1, 1, 24);
                 self.shvar32(signed, rnd, x, a);
             }
         }
@@ -1266,20 +1272,20 @@ impl Gen {
     /// The same as far as it fits
     fn shvarsat(&mut self, s: usize, signed: bool, rnd: bool, x: u8, a: u8, b: u8) {
         if s == 2 {
-            self.xsh(6, 2, 1, b, 24);
-            self.xsh(4, 2, 1, 1, 24);
+            self.shift(6, 2, 1, b, 24);
+            self.shift(4, 2, 1, 1, 24);
             self.shvar32(signed, rnd, x, a);
             // is it still the same when it is shifted back? xmm3 is what was shifted to the left, xmm1 how far
             self.x3((P66, 2, if signed { 0x46 } else { 0x45 }), 0, x, 1);
             self.x3(PEQ[2], 0, 0, 3);
-            if signed { self.xsh(4, 2, 1, 3, 31); let k = self.k(C::A32); self.x3(PXOR, 1, 1, k); self.blendv(x, 1, x, 0); } else { self.vnot(0, 0); self.x3(POR, x, x, 0); }
+            if signed { self.shift(4, 2, 1, 3, 31); let k = self.k(C::A32); self.x3(PXOR, 1, 1, k); self.blendv(x, 1, x, 0); } else { self.vnot(0, 0); self.x3(POR, x, x, 0); }
             return;
         }
         // in lanes twice as wide, where 16 places to the left are enough to see that it does not fit
         let k = self.k(C::W16);
         self.x2(PMOVX[0][1], 1, b);
-        self.xsh(6, 2, 1, 1, 24);
-        self.xsh(4, 2, 1, 1, 24);
+        self.shift(6, 2, 1, 1, 24);
+        self.shift(4, 2, 1, 1, 24);
         self.x3(PMIN[0][2], 1, 1, k);
         self.x2(PMOVX[!signed as usize][1], 0, a);
         self.shvar32(signed, rnd, x, 0);
@@ -1289,20 +1295,20 @@ impl Gen {
     fn mulh32(&mut self, rnd: bool, x: u8, a: u8, b: u8) {
         // every second product with all of its 64 bits, twice
         self.x3((P66, 2, 0x28), x, a, b);
-        self.xsh(2, 3, 0, a, 32);
-        self.xsh(2, 3, 1, b, 32);
+        self.shift(2, 3, 0, a, 32);
+        self.shift(2, 3, 1, b, 32);
         self.x3((P66, 2, 0x28), 0, 0, 1);
         if rnd { let k = self.k(C::Q30); self.x3(PADD[3], x, x, k); self.x3(PADD[3], 0, 0, k); }
         self.x3(PADD[3], x, x, x);
         self.x3(PADD[3], 0, 0, 0);
-        self.xsh(2, 3, x, x, 32);
+        self.shift(2, 3, x, x, 32);
         self.x3i(PBLENDW, x, x, 0, 0xcc);
         let k = self.k(C::S32);
         self.x3(PEQ[2], 0, x, k);
         self.x3(PXOR, x, x, 0);
     }
     /// The odd lanes of a and b, bytes or pairs of them, to a
-    fn uzp_all(&mut self, s: usize, a: u8, b: u8) { self.xsh(2, s as u32 + 1, a, a, 8 << s); self.xsh(2, s as u32 + 1, b, b, 8 << s); self.x3(if s == 0 { PACKUSWB } else { PACKUSDW }, a, a, b); }
+    fn uzp_all(&mut self, s: usize, a: u8, b: u8) { self.shift(2, s as u32 + 1, a, a, 8 << s); self.shift(2, s as u32 + 1, b, b, 8 << s); self.x3(if s == 0 { PACKUSWB } else { PACKUSDW }, a, a, b); }
     /// Numbers with a point, lane by lane
     fn fsame(&mut self) {
         let i = self.i;
@@ -1329,14 +1335,17 @@ impl Gen {
                 self.clob();
                 self.trap();
                 self.a.vex(P66, 2, if alt == 0 { 0xb8 } else { 0xbc }, dbl, 0, a, b, 0);
-                self.check(true, dbl, 0);
+                let z = self.vm(d);
+                self.fused(!q, dbl, 0, What::Fused { a: z, n: Rm::R(a), m: b, na: false, nn: alt != 0 });
                 self.movv(2, 0);
             }
             (0x1a, 1, 0) => {
                 let (a, b) = (self.vs(n, 0), self.vs(m, 1));
                 if q { self.x3i((pre, 1, 0xc6), 2, a, b, if dbl { 0 } else { 0x88 }); if dbl { self.x3(PUNPCKHQDQ, 0, a, b); } else { self.x3i(SHUFPS, 0, a, b, 0xdd); } }
                 else { self.x3((N, 1, 0x14), 2, a, b); self.x2i(PSHUFD, 0, 2, 0xee); self.x2(MOVQ, 2, 2); }
-                self.fop(true, dbl, 0x58, 2, 2, Rm::R(0));
+                let x = if self.wild { 1 } else { 2 };
+                self.fop(true, dbl, 0x58, x, 2, Rm::R(0));
+                self.movv(2, x);
             }
             (0x1c | 0x1d, _, _) => {
                 if op == 0x1d && u == 0 || op == 0x1c && u == 0 && alt == 1 { return self.call_slow(); }
@@ -1377,7 +1386,7 @@ impl Gen {
                 self.x3(if op == 4 { PADD[s + 1] } else { PSUB[s + 1] }, 0, a, b);
                 let half = 8u8 << s;
                 if u == 1 { self.a.movi(RAX, 1 << (half - 1)); self.vfromg(true, 1, RAX); self.spread(sz + 1, 1, 1); self.x3(PADD[s + 1], 0, 0, 1); }
-                match s { 0 => { self.xsh(2, 1, 0, 0, 8); self.x3(PACKUSWB, 0, 0, 0); } 1 => { self.xsh(2, 2, 0, 0, 16); self.x3(PACKUSDW, 0, 0, 0); } _ => self.x2i(PSHUFD, 0, 0, 0x0d) }
+                match s { 0 => { self.shift(2, 1, 0, 0, 8); self.x3(PACKUSWB, 0, 0, 0); } 1 => { self.shift(2, 2, 0, 0, 16); self.x3(PACKUSDW, 0, 0, 0); } _ => self.x2i(PSHUFD, 0, 0, 0x0d) }
                 return self.putn(d, 0, hi);
             }
             5 | 7 => {
@@ -1412,7 +1421,7 @@ impl Gen {
         self.x2((PF3, 1, 0x5b), 0, 0);
         self.movv(1, max);
         self.x3i((N, 1, 0xc2), 2, 1, 2, 2);
-        self.xsh(2, 2, 2, 2, 1);
+        self.shift(2, 2, 2, 2, 1);
         self.x3(POR, 0, 0, 2);
     }
     /// Both lanes of 64 bits as numbers, in xmm0: the upper and the lower half each as a part of a big number, whose sum is the only thing that is rounded
@@ -1420,7 +1429,7 @@ impl Gen {
         let a = self.vs(n, 0);
         let (lo, up, less) = (self.a.lit([0x4330_0000_0000_0000; 2]), self.a.lit([if signed { 0x4530_0000_8000_0000 } else { 0x4530_0000_0000_0000 }; 2]), self.a.lit([if signed { 0x4530_0000_8010_0000 } else { 0x4530_0000_0010_0000 }; 2]));
         self.x3i(PBLENDW, 1, a, lo, 0xcc);
-        self.xsh(2, 3, 0, a, 32);
+        self.shift(2, 3, 0, a, 32);
         self.x3(PXOR, 0, 0, up);
         self.x3((P66, 1, 0x5c), 0, 0, less);
         self.x3((P66, 1, 0x58), 0, 0, 1);
@@ -1447,12 +1456,12 @@ impl Gen {
                         // (a product with one is the number itself, with its sign)
                         let k = self.k(C::O32);
                         let a = self.vs(n, 1);
-                        self.xsh(2, 3, 2, a, 32);
+                        self.shift(2, 3, 2, a, 32);
                         self.x3((P66, 2, 0x28), 0, a, k);
                         self.x3((P66, 2, 0x28), 2, 2, k);
                         self.x3(PADD[3], 0, 0, 2);
                     }
-                    (1 | 2, 1) => { let a = self.vs(n, 1); let k = self.k(if s == 1 { C::L32 } else { C::L64 }); self.xsh(2, sz + 1, 2, a, 8 << s); self.x3(PAND, 0, a, k); self.x3(PADD[s + 1], 0, 0, 2); }
+                    (1 | 2, 1) => { let a = self.vs(n, 1); let k = self.k(if s == 1 { C::L32 } else { C::L64 }); self.shift(2, sz + 1, 2, a, 8 << s); self.x3(PAND, 0, a, k); self.x3(PADD[s + 1], 0, 0, 2); }
                     _ => return self.call_slow(),
                 }
                 if op == 6 { let v = self.vm(d); self.x3(PADD[s + 1], 0, 0, v); }
@@ -1461,7 +1470,7 @@ impl Gen {
                 // how many bits: a table for each half of a byte
                 let (k, t) = (self.k(C::B0F), self.k(C::BITS));
                 let a = self.vs(n, 1);
-                self.xsh(2, 1, 2, a, 4);
+                self.shift(2, 1, 2, a, 4);
                 self.x3(PAND, 0, a, k);
                 self.x3(PAND, 2, 2, k);
                 self.movv(1, t);
@@ -1474,13 +1483,13 @@ impl Gen {
                 // bits of bytes the other way around, by halves
                 let (k, t) = (self.k(C::B0F), self.k(C::RBITL));
                 let a = self.vs(n, 1);
-                self.xsh(2, 1, 2, a, 4);
+                self.shift(2, 1, 2, a, 4);
                 self.x3(PAND, 0, a, k);
                 self.x3(PAND, 2, 2, k);
                 self.movv(1, t);
                 self.movv(3, 1);
                 if self.a.avx { self.x3(PSHUFB, 0, 1, 0); self.x3(PSHUFB, 2, 1, 2); } else { self.a.sse(P66, 2, 0, false, 1, 0, 0); self.a.sse(P66, 2, 0, false, 3, 2, 0); self.movv(0, 1); self.movv(2, 3); }
-                self.xsh(6, 1, 0, 0, 4);
+                self.shift(6, 1, 0, 0, 4);
                 self.x3(POR, 0, 0, 2);
             }
             (3, _) if s < 2 => {
@@ -1504,7 +1513,7 @@ impl Gen {
                 // how many follow that are like the first: those that differ from it, without the first
                 if u == 0 { self.vzero(0); self.x3(PGT[s], 0, 0, a); self.x3(PXOR, 1, a, 0); a = 1; }
                 let (k, t) = (self.k(C::B0F), self.k(C::CLZ));
-                self.xsh(2, 1, 2, a, 4);
+                self.shift(2, 1, 2, a, 4);
                 self.x3(PAND, 2, 2, k);
                 self.x3(PAND, 0, a, k);
                 self.movv(3, t);
@@ -1517,7 +1526,7 @@ impl Gen {
                 // the lower half counts if there is nothing in the upper one
                 for w in 0..s {
                     let (l, all) = (self.k(if w == 0 { C::L16 } else { C::L32 }), self.k(if w == 0 { C::H8 } else { C::W16 }));
-                    self.xsh(2, w as u32 + 1, 2, 0, 8 << w);
+                    self.shift(2, w as u32 + 1, 2, 0, 8 << w);
                     self.x3(PAND, 1, 0, l);
                     self.x3(PEQ[w + 1], 3, 2, all);
                     self.x3(PAND, 1, 1, 3);
@@ -1538,7 +1547,7 @@ impl Gen {
                 self.x3(match (s, op == 0x14 && u == 0) { (0, true) => PACKSSWB, (0, _) => PACKUSWB, (_, true) => PACKSSDW, _ => PACKUSDW }, 0, 0, 0);
                 return self.putn(d, 0, q);
             }
-            (0x13, 1) if s < 3 => { self.widen(0, n, sz, false, q); self.xsh(6, sz + 1, 0, 0, 8 << s); return self.vput(d, 0, 0); }
+            (0x13, 1) if s < 3 => { self.widen(0, n, sz, false, q); self.shift(6, sz + 1, 0, 0, 8 << s); return self.vput(d, 0, 0); }
             (0x16, 0) if sz == 1 => { if self.careful { return self.call_slow(); } self.trap(); self.x2((P66, 1, 0x5a), 0, v); return self.putn(d, 0, q); }
             (0x17, 0) if sz == 1 => { if self.careful { return self.call_slow(); } if q { self.x2i(PSHUFD, 0, v, 0xee); } else { self.x2(MOVQ, 0, v); } self.trap(); self.x2((N, 1, 0x5a), 0, 0); return self.vput(d, 0, 0); }
             (0x18, 0) | (0x19, _) => {
@@ -1549,13 +1558,14 @@ impl Gen {
                 self.x2i((P66, 3, 8 + dbl as u8), 0, 0, k);
             }
             (0x1d, _) if dbl && sz < 2 && !self.careful => self.wide2num(u == 0, n),
+            (0x1d, 0) if sz == 2 && !self.careful => self.recpe(q, n),
             (0x1d, _) if sz < 2 => {
                 if dbl || u == 1 && self.careful { return self.call_slow(); }
                 if u == 0 { self.x2((N, 1, 0x5b), 0, v); } else {
                     // both halves apart, put into the lower bits of numbers that are big enough; only the last sum is rounded
                     let (l, a, b, c) = (self.k(C::L32), self.k(C::U4B), self.k(C::U53), self.k(C::U53S));
                     let x = self.vs(n, 1);
-                    self.xsh(2, 2, 2, x, 16);
+                    self.shift(2, 2, 2, x, 16);
                     self.x3(PAND, 0, x, l);
                     self.x3(POR, 0, 0, a);
                     self.x3(POR, 2, 2, b);
@@ -1587,7 +1597,7 @@ impl Gen {
                 self.movv(0, 2);
             }
             (0x0f, _) if sz >= 2 => { let a = self.vs(n, 0); let k = self.k(match (dbl, u) { (false, 0) => C::A32, (true, 0) => C::A64, (false, _) => C::S32, _ => C::S64 }); self.x3(if u == 0 { PAND } else { PXOR }, 0, a, k); }
-            (0x1f, 1) if sz >= 2 => { if q { self.movv(0, v); } else { self.x2(MOVQ, 0, v); } if self.careful { self.clob(); } self.trap(); self.x2((if dbl { P66 } else { N }, 1, 0x51), 1, 0); if self.careful { self.check(true, dbl, 1); } self.movv(0, 1); }
+            (0x1f, 1) if sz >= 2 => { if q { self.movv(0, v); } else { self.x2(MOVQ, 0, v); } if self.careful { self.clob(); } self.trap(); self.x2((if dbl { P66 } else { N }, 1, 0x51), 1, 0); if self.careful { self.check(true, dbl, 1); } else if self.wild { self.repair(true, dbl, 1, 1, What::Root(Rm::R(0))); } self.movv(0, 1); }
             _ => return self.call_slow(),
         }
         self.vfin(d, 0, q);
@@ -1623,7 +1633,7 @@ impl Gen {
         match op {
             0x1b if u == 0 => {
                 if s == 0 { if q { self.movv(0, v); } else { self.x2(MOVQ, 0, v); } self.vzero(1); self.x3(PSADBW, 0, 0, 1); self.x2i(PSHUFD, 1, 0, 0xee); self.x3(PADD[2], 0, 0, 1); }
-                else { if q { self.x2i(PSHUFD, 0, v, 0xee); let v = self.vm(n); self.x3(PADD[s], 0, 0, v); } else { self.movv(0, v); } self.x2i(PSHUFD, 1, 0, 0x55); self.x3(PADD[s], 0, 0, 1); if s == 1 { self.xsh(2, 2, 1, 0, 16); self.x3(PADD[1], 0, 0, 1); } }
+                else { if q { self.x2i(PSHUFD, 0, v, 0xee); let v = self.vm(n); self.x3(PADD[s], 0, 0, v); } else { self.movv(0, v); } self.x2i(PSHUFD, 1, 0, 0x55); self.x3(PADD[s], 0, 0, 1); if s == 1 { self.shift(2, 2, 1, 0, 16); self.x3(PADD[1], 0, 0, 1); } }
             }
             3 if u == 0 && s == 0 => {
                 let k = self.k(C::S8);
@@ -1643,7 +1653,7 @@ impl Gen {
             }
             3 if s == 1 => {
                 if q { self.movv(0, v); } else { self.x2(MOVQ, 0, v); }
-                if u == 0 { let k = self.k(C::O16); self.x3(PMADDWD, 0, 0, k); } else { let k = self.k(C::L32); self.xsh(2, 2, 1, 0, 16); self.x3(PAND, 0, 0, k); self.x3(PADD[2], 0, 0, 1); }
+                if u == 0 { let k = self.k(C::O16); self.x3(PMADDWD, 0, 0, k); } else { let k = self.k(C::L32); self.shift(2, 2, 1, 0, 16); self.x3(PAND, 0, 0, k); self.x3(PADD[2], 0, 0, 1); }
                 self.x2i(PSHUFD, 1, 0, 0xee);
                 self.x3(PADD[2], 0, 0, 1);
                 self.x2i(PSHUFD, 1, 0, 0x55);
@@ -1653,7 +1663,7 @@ impl Gen {
             }
             3 if s == 2 => {
                 self.movv(0, v);
-                self.xsh(2, 3, 1, 0, 32);
+                self.shift(2, 3, 1, 0, 32);
                 if u == 1 { let k = self.k(C::L64); self.x3(PAND, 0, 0, k); } else { let k = self.k(C::O32); self.x3((P66, 2, 0x28), 0, 0, k); self.x3((P66, 2, 0x28), 1, 1, k); }
                 self.x3(PADD[3], 0, 0, 1);
                 self.x2i(PSHUFD, 1, 0, 0xee);
@@ -1666,8 +1676,8 @@ impl Gen {
                 self.movv(0, v);
                 if q { self.x2i(PSHUFD, 1, 0, 0xee); self.x3(o, 0, 0, 1); }
                 if s < 3 { self.x2i(PSHUFD, 1, 0, 0x55); self.x3(o, 0, 0, 1); }
-                if s < 2 { self.xsh(2, 2, 1, 0, 16); self.x3(o, 0, 0, 1); }
-                if s < 1 { self.xsh(2, 1, 1, 0, 8); self.x3(o, 0, 0, 1); }
+                if s < 2 { self.shift(2, 2, 1, 0, 16); self.x3(o, 0, 0, 1); }
+                if s < 1 { self.shift(2, 1, 1, 0, 8); self.x3(o, 0, 0, 1); }
             }
             _ => return self.call_slow(),
         }
@@ -1701,7 +1711,7 @@ impl Gen {
                 if op & 4 != 0 && !quick {
                     // half of the last place more: the bit that was shifted out last
                     let a = self.vs(n, 1);
-                    if s == 0 { self.sh8(6, 2, a, 8 - r); self.sh8(2, 2, 2, 7); } else { self.xsh(6, sz, 2, a, (bits - r as u32) as u8); self.xsh(2, sz, 2, 2, bits as u8 - 1); }
+                    if s == 0 { self.sh8(6, 2, a, 8 - r); self.sh8(2, 2, 2, 7); } else { self.shift(6, sz, 2, a, (bits - r as u32) as u8); self.shift(2, sz, 2, 2, bits as u8 - 1); }
                     self.x3(PADD[s], 0, 0, 2);
                 }
                 if op & 2 != 0 { let v = self.vm(d); self.x3(PADD[s], 0, 0, v); }
@@ -1710,11 +1720,11 @@ impl Gen {
             }
             10 => {
                 let a = self.vs(n, 1);
-                if s == 0 { self.sh8(6, 0, a, l); } else { self.xsh(6, sz, 0, a, l); }
+                if s == 0 { self.sh8(6, 0, a, l); } else { self.shift(6, sz, 0, a, l); }
                 if !sg && l > 0 {
                     // SLI: the lower bits stay
                     let o = self.vs(d, 1);
-                    if s == 0 { self.sh8(6, 2, o, 8 - l); self.sh8(2, 2, 2, 8 - l); } else { self.xsh(6, sz, 2, o, (bits - l as u32) as u8); self.xsh(2, sz, 2, 2, (bits - l as u32) as u8); }
+                    if s == 0 { self.sh8(6, 2, o, 8 - l); self.sh8(2, 2, 2, 8 - l); } else { self.shift(6, sz, 2, o, (bits - l as u32) as u8); self.shift(2, sz, 2, 2, (bits - l as u32) as u8); }
                     self.x3(POR, 0, 0, 2);
                 }
                 let z = !q && self.vz(n) != 0 && (sg || self.vz(d) != 0);
@@ -1726,7 +1736,7 @@ impl Gen {
                 let a = self.vs(n, 1);
                 self.shr(sz, false, 0, a, r);
                 let o = self.vs(d, 1);
-                if s == 0 { self.sh8(2, 2, o, 8 - r); self.sh8(6, 2, 2, 8 - r); } else { self.xsh(2, sz, 2, o, (bits - r as u32) as u8); self.xsh(6, sz, 2, 2, (bits - r as u32) as u8); }
+                if s == 0 { self.sh8(2, 2, o, 8 - r); self.sh8(6, 2, 2, 8 - r); } else { self.shift(2, sz, 2, o, (bits - r as u32) as u8); self.shift(6, sz, 2, 2, (bits - r as u32) as u8); }
                 self.x3(POR, 0, 0, 2);
                 self.vfin(d, 0, q);
             }
@@ -1739,11 +1749,11 @@ impl Gen {
                 if s == 2 && signed { return self.call_slow(); }
                 let half = |g: &mut Self, n: usize, x: u8| {
                     let a = g.vs(n, 1);
-                    if rnd && plain && s < 2 { let k = g.a.lit([(1u64 << (r - 1)) * if s == 0 { 0x0001_0001_0001_0001 } else { 0x1_0000_0001 }; 2]); g.x3(PADD[s + 1], x, a, k); g.xsh(2, sz + 1, x, x, r); }
+                    if rnd && plain && s < 2 { let k = g.a.lit([(1u64 << (r - 1)) * if s == 0 { 0x0001_0001_0001_0001 } else { 0x1_0000_0001 }; 2]); g.x3(PADD[s + 1], x, a, k); g.shift(2, sz + 1, x, x, r); }
                     else if !rnd || !g.rshr(sz + 1, signed, x, a, r) {
                         g.shr(sz + 1, signed, x, a, r);
                         // (nobody has written to xmm1 if it holds Vn)
-                        if rnd { let b = 2 * bits; g.xsh(6, sz + 1, 3, a, (b - r as u32) as u8); g.xsh(2, sz + 1, 3, 3, b as u8 - 1); g.x3(PADD[s + 1], x, x, 3); }
+                        if rnd { let b = 2 * bits; g.shift(6, sz + 1, 3, a, (b - r as u32) as u8); g.shift(2, sz + 1, 3, 3, b as u8 - 1); g.x3(PADD[s + 1], x, x, 3); }
                     }
                     if plain { if s < 2 && (r as u32) < bits { let k = g.k(if s == 0 { C::L16 } else { C::L32 }); g.x3(PAND, x, x, k); } }
                     else if op >= 18 && !sg { let k = g.k(if s == 0 { C::M255 } else { C::M65535 }); g.x3(if s == 0 { (P66, 2, 0x3a) } else { (P66, 2, 0x3b) }, x, x, k); }
@@ -1763,10 +1773,10 @@ impl Gen {
             }
             14 if s == 2 => {
                 let a = self.vs(n, 1);
-                self.xsh(6, 2, 0, a, l);
-                self.xsh(if sg { 4 } else { 2 }, 2, 2, 0, l);
+                self.shift(6, 2, 0, a, l);
+                self.shift(if sg { 4 } else { 2 }, 2, 2, 0, l);
                 self.x3(PEQ[2], 2, 2, a);
-                if sg { self.xsh(4, 2, 1, a, 31); let k = self.k(C::A32); self.x3(PXOR, 1, 1, k); if self.a.avx { self.blendv(0, 1, 0, 2); } else { self.x3(PAND, 0, 0, 2); self.a.sse(P66, 1, PANDN.2, false, 2, 1, 0); self.x3(POR, 0, 0, 2); } }
+                if sg { self.shift(4, 2, 1, a, 31); let k = self.k(C::A32); self.x3(PXOR, 1, 1, k); if self.a.avx { self.blendv(0, 1, 0, 2); } else { self.x3(PAND, 0, 0, 2); self.a.sse(P66, 1, PANDN.2, false, 2, 1, 0); self.x3(POR, 0, 0, 2); } }
                 else { self.vnot(2, 2); self.x3(POR, 0, 0, 2); }
                 self.vfin(d, 0, q);
             }
@@ -1779,7 +1789,7 @@ impl Gen {
             }
             14 if s < 2 => self.shsat(sz, sg, sg, l, d, n, q),
             12 if s < 2 && !sg => self.shsat(sz, true, false, l, d, n, q),
-            20 if s < 3 => { self.widen(0, n, sz, sg, q); if l > 0 { self.xsh(6, sz + 1, 0, 0, l); } self.vput(d, 0, 0); }
+            20 if s < 3 => { self.widen(0, n, sz, sg, q); if l > 0 { self.shift(6, sz + 1, 0, 0, l); } self.vput(d, 0, 0); }
             _ => self.call_slow(),
         }
     }
@@ -1790,11 +1800,11 @@ impl Gen {
             (0 | 1, false) => {
                 // the last step is the middle between that and zero, rounded up
                 let mut a = a;
-                if r > 1 { if s == 0 { self.sh8(2, x, a, r - 1) } else { self.xsh(2, 1, x, a, r - 1) } a = x; }
+                if r > 1 { if s == 0 { self.sh8(2, x, a, r - 1) } else { self.shift(2, 1, x, a, r - 1) } a = x; }
                 self.vzero(3);
                 self.x3(PAVG[s as usize], x, a, 3);
             }
-            (2, _) if r > 1 => { let o = if signed { 4 } else { 2 }; self.xsh(o, 2, x, a, r - 1); let k = self.k(C::ONES); self.x3(PSUB[2], x, x, k); self.xsh(o, 2, x, x, 1); }
+            (2, _) if r > 1 => { let o = if signed { 4 } else { 2 }; self.shift(o, 2, x, a, r - 1); let k = self.k(C::ONES); self.x3(PSUB[2], x, x, k); self.shift(o, 2, x, x, 1); }
             _ => return false,
         }
         true
@@ -1805,7 +1815,7 @@ impl Gen {
         for hi in 0..1 + q as u8 {
             let x = hi * 2;
             self.widen(x, n, sz, from, hi == 1);
-            if l > 0 { self.xsh(6, sz + 1, x, x, l); }
+            if l > 0 { self.shift(6, sz + 1, x, x, l); }
             if s == 1 && !from { let k = self.k(C::M65535); self.x3(PMIN[1][2], x, x, k); }
         }
         self.x3(match (s, to) { (0, true) => PACKSSWB, (0, _) => PACKUSWB, (_, true) => PACKSSDW, _ => PACKUSDW }, 0, 0, if q { 2 } else { 0 });
@@ -1844,7 +1854,8 @@ impl Gen {
                 self.clob();
                 self.trap();
                 self.a.vex(P66, 2, if op == 1 { 0xb8 } else { 0xbc }, dbl, 0, a, Rm::R(2), 0);
-                self.check(true, dbl, 0);
+                let z = self.vm(d);
+                self.fused(!q, dbl, 0, What::Fused { a: z, n: Rm::R(a), m: Rm::R(2), na: false, nn: op == 5 });
             }
             return self.vfin(d, 0, q);
         }
@@ -1875,7 +1886,7 @@ impl Gen {
             (12 | 13, 0) if s == 1 => {
                 let l = if self.a.avx { self.lane_(1, 1, mr as usize, ix) } else { self.lane(1, 1, mr as usize, ix); 1 };
                 let a = self.vs(n, 0);
-                if op == 13 { self.x3((P66, 2, 0x0b), 2, a, l); } else { self.x3(PMULLW, 2, a, l); self.x3(PMULHW, 3, a, l); self.xsh(6, 1, 3, 3, 1); self.xsh(2, 1, 2, 2, 15); self.x3(POR, 2, 2, 3); }
+                if op == 13 { self.x3((P66, 2, 0x0b), 2, a, l); } else { self.x3(PMULLW, 2, a, l); self.x3(PMULHW, 3, a, l); self.shift(6, 1, 3, 3, 1); self.shift(2, 1, 2, 2, 15); self.x3(POR, 2, 2, 3); }
                 let k = self.k(C::S16);
                 self.x3(PEQ[1], 0, 2, k);
                 self.x3(PXOR, 2, 2, 0);
@@ -1928,7 +1939,7 @@ impl Gen {
             // -n * c is (not n) * c + c
             if less { let y = self.vs(b.n, 1); self.vnot(1, y); let x = self.vs(a.n, 0); self.x3(half, 0, x, 1); } else { let (x, y) = (self.vs(a.n, 0), self.vm(b.n)); self.x3(half, 0, x, y); }
             self.x3(PMADDWD, 0, 0, c);
-            if less { self.xsh(4, 2, 1, c, 16); self.x3(PADD[2], 0, 0, 1); }
+            if less { self.shift(4, 2, 1, c, 16); self.x3(PADD[2], 0, 0, 1); }
             if p.how != 0 { let v = self.vs(p.d, 1); self.x3(if a.how == 2 { PSUB[2] } else { PADD[2] }, 0, v, 0); }
             return self.vput(p.d, 0, 0);
         }

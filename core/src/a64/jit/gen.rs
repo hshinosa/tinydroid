@@ -97,6 +97,8 @@ pub struct Gen {
     /// To store registers: which, and who calls it; to load all; to let the interpreter do one instruction, with the registers that it does not know about yet
     r_st: Vec<((u64, u32), Vec<usize>)>, r_ld: Vec<usize>, r_slow: Vec<((u64, u32), Vec<usize>)>,
     fix: Vec<(usize, usize)>, links: Vec<u32>,
+    /// Instructions that have raised the alarm again and again (nan.rs); is the one that is being translated among them?
+    tame: Vec<u64>, pub wild: bool, pub repairs: Vec<super::nan::Repair>,
     /// Jumps to where the interpreter does an instruction after all: from, its address, where it goes on, and what `Cpu` does not know about
     odd: Vec<(Vec<usize>, u64, usize, (u64, u32))>, fresh: usize,
 }
@@ -117,7 +119,7 @@ fn point(i: u32) -> bool {
 }
 
 pub fn unit(entry: u64, look: &mut dyn Look, s: &Stubs, at: u64, cpuhas: (bool, bool, bool), careful: bool, all: bool, greedy: bool, many: bool) -> Option<Unit> {
-    let mut g = Gen { a: Asm::new(at, cpuhas.0, cpuhas.1), s: *s, careful, fma: cpuhas.2, many, lone: false, map: [NOH; 32], vmap: [NOH; 32], ins: vec![], bl: vec![], outs: vec![], traps: vec![], slow: vec![], lo: 0, pc: 0, i: 0, hot: 0, st: CLEAN, need: 0, keep: 0, dirty: (0, 0), at: 0, end: 0, skip: 0, done: vec![], out: !0, held: [None; 4], r_st: vec![], r_ld: vec![], r_slow: vec![], fix: vec![], links: vec![], odd: vec![], fresh: 0 };
+    let mut g = Gen { a: Asm::new(at, cpuhas.0, cpuhas.1), s: *s, careful, fma: cpuhas.2, many, lone: false, map: [NOH; 32], vmap: [NOH; 32], ins: vec![], bl: vec![], outs: vec![], traps: vec![], slow: vec![], lo: 0, pc: 0, i: 0, hot: 0, st: CLEAN, need: 0, keep: 0, dirty: (0, 0), at: 0, end: 0, skip: 0, done: vec![], out: !0, held: [None; 4], r_st: vec![], r_ld: vec![], r_slow: vec![], fix: vec![], links: vec![], odd: vec![], fresh: 0, tame: vec![], wild: false, repairs: vec![] };
     g.a.temps = true;
     g.find(entry, look, all)?;
     g.flags(look);
@@ -141,7 +143,7 @@ impl Gen {
                 if m.contains_key(&pc) || m.len() >= MOST { break; }
                 let i = match look.word(pc) { Some(i) => i, None => { if pc == entry { return None; } break } };
                 let mut f = info(i, pc);
-                if look.odd(pc) { f.slow = true; }
+                if look.odd(pc) { if point(i) { self.tame.push(pc); } else { f.slow = true; } }
                 m.insert(pc, Ins { i, f });
                 let next = pc + 4;
                 let near = |t: u64| (t.wrapping_sub(entry) as i64).unsigned_abs() < 65536;
@@ -349,7 +351,7 @@ impl Gen {
                 let f = self.ins[at + q].f;
                 self.need = l[q];
                 self.keep = if f.fw == 15 { 0 } else { l[q] };
-                if q + 1 < n || f.k == K::Op { self.one(f); let e = self.a.len(); for x in self.odd[self.fresh..].iter_mut() { x.2 = e; } if self.fresh < self.odd.len() { self.a.forget(); self.fresh = self.odd.len(); } } else { self.last(k, f); }
+                if q + 1 < n || f.k == K::Op { self.wild = !self.careful && !f.slow && self.tame.contains(&self.pc); if self.wild { self.masked(); } self.one(f); if self.wild { self.unmasked(); self.wild = false; } let e = self.a.len(); for x in self.odd[self.fresh..].iter_mut() { x.2 = e; } if self.fresh < self.odd.len() { self.a.forget(); self.fresh = self.odd.len(); } } else { self.last(k, f); }
                 self.dirty.0 |= f.w as u64 & self.gmask();
                 self.dirty.1 |= f.vw & self.vmask();
             }
@@ -374,6 +376,7 @@ impl Gen {
             self.leave(&x);
             o += 1;
         }
+        self.write_repairs();
         for (from, pc, back, d) in std::mem::take(&mut self.odd) {
             for j in from { self.a.to(j); }
             let p = self.a.len() + 1;
@@ -784,6 +787,9 @@ impl Gen {
     }
     /// These jumps are taken when the result is not what the guest expects: the interpreter does the instruction again.
     pub fn later(&mut self, j: Vec<usize>) { self.odd.push((j, self.pc, 0, self.dirty)); }
+    /// The same for jumps that are not written yet: what comes back says where they go
+    pub fn later_at(&mut self) -> usize { self.odd.push((vec![], self.pc, 0, self.dirty)); self.odd.len() - 1 }
+    pub fn goes_later(&mut self, k: usize, j: usize) { self.odd[k].0.push(j); }
     /// The next instruction, if it belongs to this block
     pub fn peek(&self) -> Option<u32> { if self.at + 1 < self.end { Some(self.ins[self.at + 1].i) } else { None } }
     pub fn skip_one(&mut self) { self.skip += 1; }
