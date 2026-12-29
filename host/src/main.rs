@@ -69,10 +69,8 @@ impl Host for H {
     fn crowd(&mut self, on: bool) { if on { os::crowd() } }
     fn ready(&mut self) -> bool { match &self.view { View::Nowhere => true, View::Page(w, _) => w.borrow().ready(), #[cfg(windows)] View::Window => os::window::ready() } }
     fn show(&mut self, all: &IRect, part: &IRect, px: &[u8], stride: usize, _more: bool) { match &self.view { View::Nowhere => {} View::Page(w, s) => w.borrow_mut().show(*s, all, part, px, stride), #[cfg(windows)] View::Window => os::window::show(all, part, px, stride, _more) } }
-    #[cfg(windows)]
-    fn kept(&mut self, w: i32, h: i32, moving: bool) -> Option<Sheets> { if let View::Window = self.view { os::window::kept(w, h, moving) } else { None } }
-    #[cfg(windows)]
-    fn there(&mut self, changed: &[IRect]) { if let View::Window = self.view { os::window::there(changed) } }
+    fn kept(&mut self, _w: i32, _h: i32, _moving: bool) -> Option<Sheets> { match &self.view { #[cfg(windows)] View::Window => os::window::kept(_w, _h, _moving), #[cfg(unix)] View::Page(w, _) => w.borrow_mut().kept(_w, _h, _moving), _ => None } }
+    fn there(&mut self, _changed: &[IRect]) { match &self.view { #[cfg(windows)] View::Window => os::window::there(_changed), #[cfg(unix)] View::Page(w, _) => w.borrow_mut().there(), _ => {} } }
     fn way(&mut self, _n: u32) -> String { match &self.view { View::Page(w, _) => w.borrow_mut().way(), #[cfg(windows)] View::Window => os::window::way(_n), _ => String::new() } }
     #[cfg(windows)]
     fn beat(&mut self, hz: u32, game: bool) -> Option<(u64, u64, u64)> { if let View::Window = self.view { os::window::beat(self.now(), hz, game) } else { None } }

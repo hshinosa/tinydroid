@@ -275,6 +275,9 @@ unsafe fn open() {
     send!(t.wnd, c"makeKeyAndOrderFront:", NIL => Id; ());
     send!(t.app, c"activateIgnoringOtherApps:", 1 => i8; ());
 }
+/// Can somebody see the window, or a part of it? (For the pictures of a test it is all the same.)
+pub fn visible() -> bool { let t = s(); !t.shot.is_empty() || t.wnd.is_null() || unsafe { send!(t.wnd, c"occlusionState"; usize) } & 2 != 0 }
+extern "C" fn looked(_: Id, _: Id, _: Id) { glass::seen(); }
 unsafe fn load_page() { let t = s(); t.up = false; send!(t.web, c"loadRequest:", send!(class(c"NSURLRequest"), c"requestWithURL:", url(&format!("http://127.0.0.1:{}/", t.port)) => Id) => Id); }
 unsafe fn full() -> bool { send!(s().wnd, c"styleMask"; usize) & 1 << 14 != 0 }
 /// How much room there is for the device in the window now
@@ -415,7 +418,7 @@ extern "C" fn valid(_: Id, _: Id, i: Id) -> i8 {
 const METHODS: &[(&CStr, *const (), &CStr)] = &[
     (c"applicationDidFinishLaunching:", began as *const (), c"v@:@"), (c"applicationShouldTerminate:", quit as *const (), c"Q@:@"), (c"applicationShouldHandleReopen:hasVisibleWindows:", reopen as *const (), c"c@:@c"),
     (c"applicationSupportsSecureRestorableState:", sure as *const (), c"c@:@"), (c"application:openURLs:", files as *const (), c"v@:@@"),
-    (c"windowShouldClose:", close as *const (), c"c@:@"), (c"windowDidEndLiveResize:", resized as *const (), c"v@:@"), (c"windowDidExitFullScreen:", small as *const (), c"v@:@"), (c"window:willUseFullScreenContentSize:", whole as *const (), c"{CGSize=dd}@:@{CGSize=dd}"),
+    (c"windowShouldClose:", close as *const (), c"c@:@"), (c"windowDidEndLiveResize:", resized as *const (), c"v@:@"), (c"windowDidChangeOcclusionState:", looked as *const (), c"v@:@"), (c"windowDidExitFullScreen:", small as *const (), c"v@:@"), (c"window:willUseFullScreenContentSize:", whole as *const (), c"{CGSize=dd}@:@{CGSize=dd}"),
     (c"act:", act as *const (), c"v@:@"), (c"validateMenuItem:", valid as *const (), c"c@:@"),
     (c"userContentController:didReceiveScriptMessage:", message as *const (), c"v@:@@"),
     (c"webView:requestMediaCapturePermissionForOrigin:initiatedByFrame:type:decisionHandler:", media as *const (), c"v@:@@@q@?"),

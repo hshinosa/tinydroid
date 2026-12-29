@@ -3,7 +3,7 @@
 //! A MacBook may have two cards. The one inside of the processor draws, and the big one stays asleep, unless a game runs: asking for a context without the word for "I can change" wakes it up,
 //! and the screen moves to it, too. TINYDROID_GL=integrated or discrete chooses by hand, and
 //! soft takes Apple's renderer on the processor: for tests on a Mac without a card, as virtual ones are (soft,direct: into the window, too).
-use super::glass::{self, Pane};
+use crate::os::glass::{self, Pane};
 use super::objc::far;
 use std::ffi::{c_char, CStr};
 use tinydroid_core::gl::host::{direct, game, Driver};
@@ -88,7 +88,7 @@ impl Cgl {
                 let (p, t, b) = (Pane::new(w, h)?, names(tex), names(fbo));
                 // only textures that are "rectangles" can be such memory
                 bind(0x84f5, t);
-                let e = from(c, 0x84f5, 0x1908, w, h, 0x80e1, 0x8367, p.s, 0);
+                let e = from(c, 0x84f5, 0x1908, w, h, 0x80e1, 0x8367, p.surface(), 0);
                 bind(0x84f5, 0);
                 place(0x8ca9, b);
                 put(0x8ca9, 0x8ce0, 0x84f5, t, 0);
@@ -125,7 +125,7 @@ impl Driver for Cgl {
         self.at = (1..n).map(|k| (self.at + k) % n).find(|k| !self.panes[*k].0.used()).unwrap_or((self.at + 1) % n);
         Some((w, h))
     }
-    fn show(&mut self, _: &dyn Fn(i32, i32) -> u32) -> bool { unsafe { let f: unsafe extern "C" fn() = std::mem::transmute(far(LIB, c"glFlush")); f(); } if let Some(p) = self.panes.get(self.at) { p.0.show(p.2.0, p.2.1); } false }
+    fn show(&mut self, _: &dyn Fn(i32, i32) -> u32) -> bool { unsafe { let f: unsafe extern "C" fn() = std::mem::transmute(far(LIB, c"glFlush")); f(); } if let Some(p) = self.panes.get(self.at) { p.0.show(p.2.0, p.2.1, false); } false }
 }
 
 #[cfg(test)]

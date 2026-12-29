@@ -7,6 +7,8 @@ bash tests/apk.sh tests/biru $T/biru.apk && bash tests/apk.sh tests/hello $T/hel
 mkdir -p $T/d/data/system/grants; echo android.permission.ACCESS_FINE_LOCATION > $T/d/data/system/grants/id.tinydroid.biru
 timeout 170 node tests/jendela.js $B $I $T/biru.apk $T/hello.apk $T/kabar.apk $T; r=$?
 [ $r = 0 ] || grep "Biru: \|Kabar: \|Open(\|tinydroid: \|Bluetooth: \|panick\|error" $T/log | cut -c1-200 | tail -40
+# pictures that do not go through the page, with files for the memory that a Mac has for that (tests/kaca.js)
+timeout 150 node tests/kaca.js $B $I $T/hello.apk $T || { r=1; grep "glass: \|panick\|error" $T/kaca.log | cut -c1-200 | tail -20; }
 # whose window is gone without a word has no reason to go on
 python3 - "$B" "$I" "$T" <<'P' || r=1
 import os, subprocess, sys, time, socket

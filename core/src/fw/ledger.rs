@@ -53,7 +53,7 @@ pub struct Motion {
     /// time and ticks at the first picture, when the last one was there, how many since the first, the longest time between two
     from: (u64, u64), last: u64, n: u32, worst: u64,
     /// Beats without a picture; those of them for which one was wanted and the window could not take it. Since when that is so (0: it is not), whether it was so since the last picture, how long altogether
-    miss: u32, shut: u32, since: u64, met: bool, wait: u64, /* pauses in between, that are no slow pictures */ rest: u64,
+    miss: u32, shut: u32, /* and beats for which nobody wanted one; when the next one is due, if somebody does */ idle: u32, due: u64, since: u64, met: bool, wait: u64, /* pauses in between, that are no slow pictures */ rest: u64,
     /// ticks for each kind, pixels
     t: [u64; KINDS], px: u64,
     /// when it may be told again, how often it was
@@ -63,14 +63,18 @@ impl Motion {
     /// A picture was to be drawn, and the window has not finished with the last one.
     pub fn stuck(&mut self, now: u64) { if self.since == 0 { self.since = now; } self.met = true; }
     pub fn free(&mut self, now: u64) { let s = std::mem::take(&mut self.since); if s != 0 { self.wait += now.saturating_sub(s); } }
-    fn there(&mut self, now: u64, every: u64, px: u64) {
+    pub fn due(&mut self, at: u64) { if self.due == 0 { self.due = at; } }
+    /// `next`: when another one is due already, or 0
+    fn there(&mut self, now: u64, every: u64, px: u64, next: u64) {
+        let due = std::mem::replace(&mut self.due, next);
         let d = now.saturating_sub(std::mem::replace(&mut self.last, now));
         let met = std::mem::take(&mut self.met);
-        if self.n == 0 && d > STILL || self.from.0 == 0 { *self = Motion { from: (now, ticks()), last: now, px, again: self.again, told: self.told, ..Default::default() }; return; }
+        if self.n == 0 && d > STILL || self.from.0 == 0 { *self = Motion { from: (now, ticks()), last: now, due: next, px, again: self.again, told: self.told, ..Default::default() }; return; }
         if d > STILL { self.rest += d; return; }
         let k = ((d + every / 2) / every.max(1)).saturating_sub(1) as u32;
-        (self.n, self.worst, self.miss) = (self.n + 1, self.worst.max(d), self.miss + k);
-        if met { self.shut += k; }
+        let late = if due == 0 { 0 } else { ((now.saturating_sub(due) + every / 2) / every.max(1)).min(k as u64) as u32 };
+        (self.n, self.worst, self.miss, self.idle) = (self.n + 1, self.worst.max(d), self.miss + late, self.idle + k - late);
+        if met { self.shut += late; }
     }
     /// Is it over? Then what there is to say, and whether that is worth a warning
     fn over(&mut self, now: u64, every: u64, px: u64) -> Option<(String, bool)> {
@@ -81,7 +85,7 @@ impl Motion {
         let (n, per) = (m.n as f64, ticks().wrapping_sub(m.from.1) as f64 / (now - m.from.0) as f64 * 1e6);
         let f = |k: usize| m.t[k] as f64 / per / n;
         let bad = m.miss * 25 > m.n + m.miss;
-        let mut s = format!("moved for {:.1} s: {:.1} frames per second of {:.0}, {} missed, {} of them because the window was not ready ({:.1} ms for each frame), {:.0} ms at most between two; ms for each:", ns as f64 / 1e9, n * 1e9 / ns as f64, 1e9 / every as f64, m.miss, m.shut, m.wait as f64 / 1e6 / n, m.worst as f64 / 1e6);
+        let mut s = format!("moved for {:.1} s: {:.1} frames per second of {:.0}, {} missed, {} of them because the window was not ready ({:.1} ms for each frame), {:.0} ms at most between two, {} beats with nothing new to show; ms for each:", ns as f64 / 1e9, n * 1e9 / ns as f64, 1e9 / every as f64, m.miss, m.shut, m.wait as f64 / 1e6 / n, m.worst as f64 / 1e6, m.idle);
         for k in [LOOK, COPY, PAINT, HAND] { let _ = write!(s, " {} {:.1},", NAMES[k], f(k)); }
         let _ = write!(s, " {:.0} thousand pixels drawn", px.saturating_sub(m.px) as f64 / n / 1e3);
         Some((s, bad))
@@ -392,9 +396,10 @@ pub fn there(vm: &mut Vm, now: u64) {
         vm.ext.fw.held.late = l;
         if let Some(o) = one { if SINGLE.with(single) { let s = o.tell(vm); vm.log(5, "one", &s); } }
     }
+    let next = vm.ext.fw.rt_at;
     let l = &mut vm.ext.fw.ledger;
     l.all += std::mem::take(&mut l.new);
-    l.motion.there(now, every, l.all);
+    l.motion.there(now, every, l.all, next);
     if l.there(now, every) && !vm.ext.fw.game { vm.ext.fw.ledger.until = now + SPELL; }
 }
 #[cfg(test)]
@@ -405,10 +410,12 @@ mod tests {
     #[test]
     fn fifty_of_sixty() {
         let every = 16_666_667;
-        let run = |shut: bool| { let mut m = Motion::default(); let mut t = 1000 * MS; for i in 0..120 { if shut && i % 5 == 4 { m.stuck(t + MS); m.free(t + 5 * MS); } t += if i % 5 == 4 { 2 * every } else { every }; m.there(t, every, 0); } assert!(m.over(t + MS, every, 0).is_none()); m.over(t + 2 * STILL, every, 0).unwrap() };
-        let (s, bad) = run(true);
+        let run = |shut: bool, asked: bool| { let mut m = Motion::default(); let mut t = 1000 * MS; for i in 0..120 { if shut && i % 5 == 4 { m.stuck(t + MS); m.free(t + 5 * MS); } let due = t + every; if asked { m.due(due); } t += if i % 5 == 4 { 2 * every } else { every }; m.there(t, every, 0, 0); } assert!(m.over(t + MS, every, 0).is_none()); m.over(t + 2 * STILL, every, 0).unwrap() };
+        let (s, bad) = run(true, true);
         assert!(bad && s.contains(": 50.1 frames per second of 60, 24 missed, 24 of them because"), "{s}");
-        assert!(run(false).0.contains(" 24 missed, 0 of them because"));
+        assert!(run(false, true).0.contains(" 24 missed, 0 of them because"));
+        let (s, bad) = run(false, false);
+        assert!(!bad && s.contains(" 0 missed") && s.contains(" 24 beats with nothing new"), "{s}");
     }
     #[test]
     fn pauses() {

@@ -90,6 +90,7 @@ pub fn rt_schedule(vm: &mut Vm) {
     if l == 0 || vm.ext.fw.rt_at != 0 { return; }
     let at = super::pulse::next(vm);
     vm.ext.fw.rt_at = at;
+    vm.ext.fw.ledger.motion.due(at);
     vm.ext.fw.loopers[l as usize].timers.push((at, 0));
     for t in vm.threads.iter_mut().flatten() { if t.wait == Wait::Poll(l) && t.wake_at > at { t.wake_at = at; } }
 }

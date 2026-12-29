@@ -42,7 +42,7 @@ The [rule about automation](usage.md#what-tinydroid-does-not-do-and-why) holds f
 | `P=quick tests/tamu.sh` | two apps in one process: services, providers, broadcasts and pages of an app that is not open, what happens when it falls, and who may show another signature than its own; with `MICROG=<file>` also with a real microG |
 | `tests/tautan.sh target/quick/tinydroid image` | an app that signs in through the browser of the computer |
 | `tests/biru.sh target/quick/tinydroid image` | Bluetooth from an app through the page of `--serve` to a device that Chromium plays; needs Node.js and Playwright, and is left out without them |
-| `tests/jendela.sh target/quick/tinydroid image` | the window of a Mac without a Mac: its page, Bluetooth and location with a made-up CoreBluetooth and CoreLocation, an app that is brought, and how the device ends; needs Node.js and Playwright |
+| `tests/jendela.sh target/quick/tinydroid image` | the window of a Mac without a Mac: its page, Bluetooth and location with a made-up CoreBluetooth and CoreLocation, an app that is brought, and how the device ends, and pictures that go straight into the window, with files in the place of IOSurfaces (`tests/kaca.js`); needs Node.js and Playwright |
 | `P=quick tests/bangun.sh` | alarms and jobs of an app that is not open: beside the home screen and another app, after an end of the program or a sleep of the computer, with a receiver that falls or takes too long, and what that costs in memory. Names behind it (`home other jobs missed wrong open clock memory`) choose parts |
 | `tests/pergi.sh target/quick/tinydroid image` | apps that go away, come back, or crash |
 | `tests/ulang.sh target/quick/tinydroid image` | an app that ends its process and starts itself again |
@@ -55,6 +55,7 @@ The [rule about automation](usage.md#what-tinydroid-does-not-do-and-why) holds f
 | `tests/together.sh` | what only shows where several parts meet: packed photos that several threads draw, kept code while objects move, two versions of an app, finalizers that wait |
 | `tests/mac.sh` | `tools/mac.sh`, on a made-up Mac: other programs stand in for Lima, those of macOS and Tinydroid itself |
 | `tests/macos.sh` | the program for Intel Macs, on one |
+| `tests/gulir.sh Tinydroid.app` | on a Mac: how smooth scrolling in Settings is at 900x1600, once through the page of the window and once straight into it (`tests/gulir.js` scrolls). A line for each movement says how many frames a second there were, how many are missing and why, and what each took. Under a minute; needs a build with `trace` and macOS 13 |
 | `tests/macnote.sh Tinydroid.app` | why macOS refuses notifications, on a Mac of GitHub: signatures, places and ways to start, with its Notification Center off and on; it only prints |
 | `tests/services.sh` | system services that several threads use at the same time, with short turns and slow files |
 | `tests/acak.sh [first] [count]` | random Java programs: translated, interpreted, and on the JVM of the computer |
