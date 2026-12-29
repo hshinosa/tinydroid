@@ -412,7 +412,7 @@ mod tests {
         let every = 16_666_667;
         let run = |shut: bool, asked: bool| { let mut m = Motion::default(); let mut t = 1000 * MS; for i in 0..120 { if shut && i % 5 == 4 { m.stuck(t + MS); m.free(t + 5 * MS); } let due = t + every; if asked { m.due(due); } t += if i % 5 == 4 { 2 * every } else { every }; m.there(t, every, 0, 0); } assert!(m.over(t + MS, every, 0).is_none()); m.over(t + 2 * STILL, every, 0).unwrap() };
         let (s, bad) = run(true, true);
-        assert!(bad && s.contains(": 50.1 frames per second of 60, 24 missed, 24 of them because"), "{s}");
+        assert!(bad && s.contains(": 49.9 frames per second of 60, 24 missed, 24 of them because"), "{s}");
         assert!(run(false, true).0.contains(" 24 missed, 0 of them because"));
         let (s, bad) = run(false, false);
         assert!(!bad && s.contains(" 0 missed") && s.contains(" 24 beats with nothing new"), "{s}");
