@@ -163,7 +163,7 @@ public class Suite extends Activity {
             eq(((Inet6Address) InetAddress.getByName("fe80::1%2")).getScopeId(), 2); eq(InetAddress.getByName("localhost").isLoopbackAddress(), true);
         });
         test("clipboard", () -> {
-            ClipboardManager c = getSystemService(ClipboardManager.class); CountDownLatch l = new CountDownLatch(1); runOnUiThread(() -> c.addPrimaryClipChangedListener(l::countDown)); Thread.sleep(20);
+            ClipboardManager c = getSystemService(ClipboardManager.class); CountDownLatch l = new CountDownLatch(1), there = new CountDownLatch(1); long t0 = System.nanoTime(); runOnUiThread(() -> { c.addPrimaryClipChangedListener(l::countDown); there.countDown(); }); eq(there.await(2, TimeUnit.SECONDS), true); long ms = (System.nanoTime() - t0) / 1000000; if (ms > 20) Log.i("Suite", "clipboard: the main thread took " + ms + " ms to listen");
             c.setPrimaryClip(ClipData.newPlainText("uji", "disalin é")); eq(l.await(2, TimeUnit.SECONDS), true); eq(c.hasPrimaryClip(), true); eq(c.getPrimaryClip().getItemAt(0).coerceToText(this).toString(), "disalin é"); eq(c.getPrimaryClipDescription().hasMimeType("text/plain"), true);
             c.clearPrimaryClip(); eq(c.hasPrimaryClip(), false);
         });
