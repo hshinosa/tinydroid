@@ -1,3 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?><resources><string name="x">x</string>    <color name="uji_warna">#ff00aa00</color>
-    <style name="Kosong" parent="@android:style/Theme.Material.Light.NoActionBar"><item name="android:windowBackground">@drawable/tanda_awal</item></style>
-</resources>
