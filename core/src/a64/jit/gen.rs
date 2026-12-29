@@ -41,8 +41,9 @@ pub fn goal(a: &mut Asm, far: u64) {
     a.jcc(NE, far);
     a.jmp_r(idx(RDX, RCX, 2, 8));
 }
-/// Bits of an address that say where it is in the table of the goals looked for last
-pub const NEAR: i32 = 0x1ffc;
+/// Bits of an address that say where it is in the table of the goals looked for last. Programs of many small functions, as engines that turn C#
+/// into C++ make them, have thousands of places that they return to: with room for 2048 of them, such a program looked further at one in several.
+pub const NEAR: i32 = 0x3fffc;
 /// Code that is there once: where it starts.
 #[derive(Clone, Copy, Default, Debug)]
 pub struct Stubs { pub enter: u64, pub leave: u64, pub miss: u64, pub intp: u64, pub brk: u64, pub disp: u64, pub far: u64, pub fsave: u64, pub fsaver: u64, pub slow: u64, pub pool: u64 }

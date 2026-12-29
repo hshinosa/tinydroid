@@ -730,3 +730,25 @@ fn matrices() {
         println!("{name}: {best:.1} ns for a turn of 19 instructions, {} traps", jit().unwrap().stats.traps - before.traps);
     }
 }
+/// Goals whose addresses share a place among those looked for last take turns there, and each finds its own code, also after one of them has changed.
+#[test]
+fn goals_in_one_place() {
+    let _g = start(false);
+    let far = NEAR as usize + 4;
+    let code = vec![0u32; (far * 3 + 8192) / 4];
+    let at = (code.as_ptr() as u64 + 4095) & !4095;
+    let put = |o: usize, w: &[u32]| for (k, w) in w.iter().enumerate() { unsafe { *((at + (o + k * 4) as u64) as *mut u32) = *w; } };
+    // x20 times: blr x1; add x3, x3, x0; blr x2; add x4, x4, x0
+    put(0, &[0xd63f_0020, 0x8b00_0063, 0xd63f_0040, 0x8b00_0084, 0xf100_0694, 0x54ff_ff61, HLT]);
+    let f = |k: u32| [0xd280_0000 | k << 5, 0xd65f_03c0];
+    for round in 0..20u32 {
+        put(far, &f(round + 1));
+        put(far * 2, &f(1000));
+        jit().unwrap().forget(at + far as u64, at + far as u64 + 8);
+        let mut c = Cpu::default();
+        (c.pc, c.x[1], c.x[2], c.x[20]) = (at, at + far as u64, at + far as u64 * 2, 50);
+        // (x30 of the last call leads back)
+        assert_eq!(run(&mut c, 100_000).0, Stop::Hle(0));
+        assert_eq!((c.x[3], c.x[4]), (50 * (round as u64 + 1), 50_000));
+    }
+}
