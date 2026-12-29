@@ -56,6 +56,21 @@ pub fn futex(k: usize) { if on() { FUTEX[k].fetch_add(1, Relaxed); } }
 /// How long hands have waited for the device: less than 10 us, 100 us, 1 ms, 10 ms, longer; and all of those waits together, in us
 static WAITS: [AtomicU64; 6] = [const { AtomicU64::new(0) }; 6];
 pub fn waited(ns: u64) { if on() { WAITS[match ns { 0..10_000 => 0, ..100_000 => 1, ..1_000_000 => 2, ..10_000_000 => 3, _ => 4 }].fetch_add(1, Relaxed); WAITS[5].fetch_add(ns / 1000, Relaxed); } }
+/// Turns of a thread of Java that took over `LONG` while there were hands: who, how often, ns, of that the collector; and the native methods that took over 1 ms
+static TURNS: Mutex<Vec<(String, u32, u64, u64)>> = Mutex::new(Vec::new());
+static NATIVES: Mutex<Vec<(String, u32, u64, u64)>> = Mutex::new(Vec::new());
+pub const LONG: u64 = 2_000_000;
+fn note(to: &Mutex<Vec<(String, u32, u64, u64)>>, what: String, ns: u64, gc: u64) {
+    let mut l = to.lock().unwrap_or_else(|e| e.into_inner());
+    match l.iter_mut().find(|x| x.0 == what) { Some(x) => { x.1 += 1; x.2 += ns; x.3 += gc; } None => if l.len() < 256 { l.push((what, 1, ns, gc)) } }
+}
+pub fn long_turn(who: &str, ns: u64, gc: u64) { note(&TURNS, who.chars().take(24).collect(), ns, gc); }
+pub fn long_native(what: String, ns: u64) { note(&NATIVES, what, ns, 0); }
+fn longest(of: &Mutex<Vec<(String, u32, u64, u64)>>, gc: bool) -> String {
+    let mut l = std::mem::take(&mut *of.lock().unwrap_or_else(|e| e.into_inner()));
+    l.sort_by_key(|x| std::cmp::Reverse(x.2));
+    l.iter().take(10).map(|x| format!("{} {}x {} ms{}", x.0, x.1, x.2 / 1_000_000, if gc && x.3 != 0 { format!(" (collector {} ms)", x.3 / 1_000_000) } else { String::new() })).collect::<Vec<_>>().join(", ")
+}
 /// The most frequent ones since the last time
 fn ones() -> String { let mut l: Vec<(u32, u32)> = ONES.iter().map(|(k, n)| (n.swap(0, Relaxed), k.swap(0, Relaxed))).filter(|x| x.0 != 0).collect(); l.sort_unstable_by(|a, b| b.cmp(a)); l.iter().take(10).map(|(n, k)| format!("{k:08x} {n}")).collect::<Vec<_>>().join(", ") }
 #[derive(Default)]
@@ -192,6 +207,7 @@ pub fn report(vm: &mut crate::vm::Vm) -> Vec<String> {
     let h: Vec<String> = h.iter().take(6).map(|((t, tag), n)| format!("{} ({}) {:.0}%", name(vm, *t), what(*tag), pc(*n))).collect();
     let fu: Vec<u32> = FUTEX.iter().map(|n| n.swap(0, Relaxed)).collect();
     let w: Vec<u64> = WAITS.iter().map(|n| n.swap(0, Relaxed)).collect();
+    out.push(format!("profile turns of Java over 2 ms beside hands: {}; native methods over 1 ms in them: {}", longest(&TURNS, true), longest(&NATIVES, false)));
     out.push(format!("profile waits for the device: {} shorter than 10 us, {} than 100 us, {} than 1 ms, {} than 10 ms, {} longer; {} ms altogether", w[0], w[1], w[2], w[3], w[4], w[5] / 1000));
     out.push(format!("profile device: while hands waited for it, had by: {}; futex: {} waits that did not begin, {} that did, {} wakes of nobody, {} of somebody, {} others", if h.is_empty() { "nobody waited".into() } else { h.join(", ") }, fu[0], fu[1], fu[2], fu[3], fu[4]));
     let f: Vec<String> = calls.iter().map(|(n, k)| format!("{} {n}", hle::name(*k as u16))).collect();

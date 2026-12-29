@@ -63,6 +63,15 @@ pub fn run(vm: &mut Vm, t: &mut Thread, budget: i32) {
 }
 
 pub fn call_native(vm: &mut Vm, m: MethodId, a: A) -> NRes {
+    // for the profile: which of them hold the device for long
+    if !crate::a64::prof::on() { return native_(vm, m, a); }
+    let t = vm.host.now();
+    let r = native_(vm, m, a);
+    let d = vm.host.now() - t;
+    if d > 1_000_000 && crate::hands::many() { let name = vm.mpretty(m); crate::a64::prof::long_native(name, d); }
+    r
+}
+fn native_(vm: &mut Vm, m: MethodId, a: A) -> NRes {
     let x = vm.mth(m);
     vm.cm = m;
     if x.flags & (MF_NATIVE | MF_OVERRIDE) != 0 && x.nat != 0 {

@@ -1167,6 +1167,7 @@ impl Vm {
             crate::fw::ledger::turn(self, pick, now, now - before, self.heap.gc_ns - gc);
             if crate::a64::prof::on() {
                 use crate::a64::prof;
+                if many && now - before > prof::LONG { let who = self.threads.get(pick as usize).and_then(|t| t.as_ref()).map_or("?", |t| t.name.as_str()); prof::long_turn(who, now - before, self.heap.gc_ns - gc); }
                 prof::thread(0);
                 prof::left(pick, match self.threads.get(pick as usize) { Some(Some(t)) if !t.dead => if t.wait != Wait::None { prof::BLOCKED } else { prof::READY }, _ => 0 });
             }
