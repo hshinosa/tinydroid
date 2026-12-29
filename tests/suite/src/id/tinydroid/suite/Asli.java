@@ -11,6 +11,7 @@ class Asli {
     static native long pembebas(int what);
     static native int soket(int port);
     static native int ramai();
+    static native int antre();
     static native int bicara(boolean on);
     static native int jebakan();
     static native int tengah();
@@ -45,6 +46,7 @@ class Asli {
             t.join(); Suite.eq(bad, 0);
         });
         s.test("files that are opened while signals come", () -> { s.getFilesDir(); Suite.eq(buka(), 4); });
+        s.test("threads that pass a turn around by futex while they compute", () -> { int[] got = { 0 }; for (int k = 0; k < 3; k++) { Thread t = new Thread(() -> got[0] = antre()); t.start(); t.join(); Suite.eq(got[0], 1600); } });
         s.test("locks with priority inheritance", () -> { for (int k = 0; k < 2; k++) Suite.eq(warisan(), 7); });
         s.test("a futex with a second word", () -> { for (int k = 0; k < 3; k++) Suite.eq(pintu(), 4); });
         s.test("local sockets with a path in native code", () -> Suite.eq(rumah(s.getFilesDir().getPath()), 10));

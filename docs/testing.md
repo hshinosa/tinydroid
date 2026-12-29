@@ -171,7 +171,7 @@ These print numbers. Run them alone, and compare them with an older program on t
 | `tests/umpan.sh [scene]` | a made-up feed in Views and in Compose: work for each picture, evenness, memory |
 | `tests/video.sh [scene]` | feeds with videos: lost pictures, sound, memory |
 | `tests/gambar.sh [kind]` | a list that moves while pictures are decoded |
-| `tests/ramai.sh [scene]` | the main thread beside threads that are always busy |
+| `tests/ramai.sh [scene]` | the main thread beside threads that are always busy. `muat`: native threads that unpack while Java always has work, pieces and rounds a second |
 | `tests/lambat.sh` | how long the main thread waits for slow files |
 | `tests/sampah.sh` | pauses of the garbage collector with 5, 15 and 30 MB of objects |
 | `tests/galeri.sh` | the media store with 2000 photos and 200 videos |

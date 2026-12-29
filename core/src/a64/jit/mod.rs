@@ -693,9 +693,12 @@ fn class(i: u32) -> String { format!("{:08x}", kind(i)) }
 pub(crate) static mut EXACT: bool = false;
 /// Called by translated code: one instruction that has no translation. Not 0 if something came up.
 extern "sysv64" fn slow(c: *mut Cpu, pc: u64) -> u64 {
-    let _p = prof::enter(prof::SLOW, 0);
     let c = unsafe { &mut *c };
     let i = unsafe { *(pc as usize as *const u32) };
+    // one of our functions that is done on the spot is told apart (`hle::hlt`)
+    let ours = if i & 0xffe0_001f == 0xd440_0000 { Some((i >> 5) as u16) } else { None };
+    let _p = prof::enter(prof::SLOW, ours.map_or(0, |n| n as u32 + 1));
+    if _p.is_some() { if let Some(n) = ours { prof::in_place(n, crate::a64::hle::bytes(n, c)); } }
     c.flags_in();
     c.pc = pc + 4;
     c.busy = 1;

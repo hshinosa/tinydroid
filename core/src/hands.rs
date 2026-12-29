@@ -94,6 +94,8 @@ pub fn count() -> u32 { THERE.load(Relaxed) + 1 }
 /// They touch nothing of the app at the moment: they sleep, or wait for the lock.
 static OFF: [AtomicBool; MOST + PAINTERS] = [const { AtomicBool::new(false) }; MOST + PAINTERS];
 static HUSH: AtomicBool = AtomicBool::new(false);
+/// Somebody waits until no hand is in code of the app (`still`).
+static PRESS: AtomicBool = AtomicBool::new(false);
 /// `f` only waits. Whoever makes others stand still (`hush`) need not do that with this one, which does not come back in the middle of it.
 fn off<R>(f: impl FnOnce() -> R) -> R { off_as(jit::me(), f) }
 /// The same for whoever has number `k`
@@ -133,12 +135,13 @@ fn queue() -> MutexGuard<'static, ()> {
 static AWAKE: AtomicU64 = AtomicU64::new(0);
 #[allow(static_mut_refs)]
 fn take() {
-    let _p = crate::a64::prof::enter(crate::a64::prof::BIG, 0);
+    let _p = crate::a64::prof::enter(crate::a64::prof::BIG, if crate::a64::prof::on() { AFTER[jit::me()].swap(0, Relaxed) } else { 0 });
     let g = match BIG.try_lock() { Ok(g) => g, _ => {
         let since = &SINCE[jit::me()];
         since.store(clock().max(1), SeqCst);
         let g = spent(1, || off(|| { WANT.fetch_add(1, SeqCst); let g = queue(); WANT.fetch_sub(1, SeqCst); g }));
         let ns = clock().saturating_sub(since.swap(0, SeqCst));
+        crate::a64::prof::waited(ns);
         #[cfg(feature = "trace")]
         WAITED[(jit::me() != 0) as usize][(64 - (ns / 1000).leading_zeros()).min(15) as usize].fetch_add(1, Relaxed);
         g
@@ -148,6 +151,8 @@ fn take() {
 }
 #[allow(static_mut_refs)]
 fn leave() { WHO.store(0, SeqCst); unsafe { HOLD[jit::me()] = None; } }
+/// For the profile: what each of them did before he asks for the lock again (`prof::call_of`)
+static AFTER: [AtomicU32; MOST] = [const { AtomicU32::new(0) }; MOST];
 /// Since when each of them has been waiting for the lock; 0: he is not
 static SINCE: [AtomicU64; MOST] = [const { AtomicU64::new(0) }; MOST];
 /// For `report`: how often the first hand, and any of the others, has waited for less than 1, 2, 4 ... us
@@ -155,6 +160,8 @@ static SINCE: [AtomicU64; MOST] = [const { AtomicU64::new(0) }; MOST];
 static WAITED: [[AtomicU32; 16]; 2] = [const { [const { AtomicU32::new(0) }; 16] }; 2];
 /// Who has the lock, counted from 1; 0: nobody
 static WHO: AtomicU32 = AtomicU32::new(0);
+/// The hand that has it
+pub fn holder() -> Option<usize> { (WHO.load(Relaxed) as usize).checked_sub(1) }
 /// While `f` runs others may touch the device; it must not. Afterwards the thread that runs here is the same as before.
 #[inline(never)]
 pub fn free<R>(vm: &mut Vm, f: impl FnOnce() -> R) -> R {
@@ -189,8 +196,11 @@ pub fn alone() -> bool { (!many() || THERE.load(SeqCst) == IDLE.load(SeqCst)) &&
 /// nobody runs code of the app or a call of the system for it before the lock is free again.
 pub fn still() -> bool {
     let t = clock();
-    while many() && RUN.load(SeqCst) + AWAY.load(SeqCst) > 0 { if clock() - t > 50_000_000 { return false; } std::thread::yield_now(); }
-    true
+    PRESS.store(true, SeqCst);
+    let mut out = true;
+    while many() && RUN.load(SeqCst) + AWAY.load(SeqCst) > 0 { if clock() - t > 50_000_000 { out = false; break; } std::thread::yield_now(); }
+    PRESS.store(false, SeqCst);
+    out
 }
 /// The same without those who run code of the app. That hears about pages that are not there, the kernel does not.
 pub fn near() -> bool { !many() || AWAY.load(SeqCst) == 0 }
@@ -373,6 +383,8 @@ pub fn idle() -> bool { IDLE.load(Relaxed) > 0 }
 pub fn breathe(vm: &mut Vm) {
     if WANT.load(Relaxed) == 0 { return; }
     let now = vm.host.now();
+    // all who wait at this moment are to have had it before this one goes on: one for each turn of Java left the others waiting for as many turns as there were
+    let waiting: [u64; MOST] = std::array::from_fn(|k| SINCE[k].load(Relaxed));
     let since = SINCE.iter().map(|s| s.load(Relaxed)).filter(|s| *s != 0).min().unwrap_or(now);
     // Whoever has given up looking and sleeps is not there within a few us, and could miss one turn after the other, for a whole second on a busy computer.
     // So the longer he has waited, the longer he is waited for: an eighth of that
@@ -380,8 +392,10 @@ pub fn breathe(vm: &mut Vm) {
     let h: *const dyn Host = &*vm.host;
     free(vm, || {
         let w = WANT.load(SeqCst);
+        // (whoever waits without saying since when is only counted)
+        let done = || if waiting == [0; MOST] { WANT.load(Relaxed) < w } else { (0..MOST).all(|k| waiting[k] == 0 || SINCE[k].load(Relaxed) != waiting[k]) };
         loop {
-            for _ in 0..100 { if WANT.load(Relaxed) < w { return; } std::hint::spin_loop(); }
+            for _ in 0..100 { if done() { return; } std::hint::spin_loop(); }
             let t = unsafe { (*h).now() }.saturating_sub(now);
             if t > most { return; }
             // he may need this very processor
@@ -389,6 +403,8 @@ pub fn breathe(vm: &mut Vm) {
         }
     });
 }
+/// Is a hand waiting for the device at this moment?
+pub fn wanted() -> bool { WANT.load(Relaxed) != 0 }
 /// The first hand has nothing to do, others have: look around for a moment before it goes to sleep. True if somebody has called.
 pub fn linger(vm: &mut Vm, until: u64) -> bool {
     if called() { return true; }
@@ -495,7 +511,11 @@ fn turn(vm: &mut Vm, t: &'static mut Thread, k: u8, until: u64) {
         calls += 1;
         if calls & 15 == 0 { let now = vm.host.now(); if now - start > TURN || now >= until || k == FIRST && CALL.load(Relaxed) { break; } }
         let from = if told.on { ticks() } else { 0 };
-        let (s, used) = if many() { RUN.fetch_add(1, SeqCst); free(vm, || { let r = spent(0, || c.cpu.run(200_000)); RUN.fetch_sub(1, SeqCst); r }) } else { c.cpu.run(200_000) };
+        let (s, used) = if many() {
+            let (java, end) = (t.peer != 0, (start + TURN).min(until));
+            RUN.fetch_add(1, SeqCst);
+            free(vm, || { let r = spent(0, || stay(c, java, end, k == FIRST)); RUN.fetch_sub(1, SeqCst); if prof::on() { AFTER[jit::me()].store(prof::call_of(&r.0, &c.cpu), Relaxed); } r })
+        } else { c.cpu.run(200_000) };
         // somebody may have collected meanwhile, and called everybody an old one: what this one gets hold of from now on has to be looked at the next time
         t.fresh = true;
         if told.on { told.arm(t.id, from); }
@@ -550,6 +570,61 @@ fn turn(vm: &mut Vm, t: &'static mut Thread, k: u8, until: u64) {
     prof::thread(0);
     prof::left(tid, if t.dead { 0 } else if t.wait != Wait::None { prof::BLOCKED } else if t.out { prof::READY } else { prof::HOME });
     LAST.store(now, Relaxed);
+}
+/// Code of the program on a hand, for as long as the hand needs nothing of the device: until `end` at the latest, one slice after the other, and calls that
+/// `answered` can do. Without the lock, so nothing here may look at the device. To ask for it after each slice and each such call cost more than all the rest
+/// while Java had it: a game that loads got its turns at the lock between those of Java, a tenth of a ms of work and then a turn of waiting.
+///
+/// What others change while this goes on, under the lock, is seen a moment later: a signal for this thread, somebody who waits until nobody is here
+/// (`still`, `hush`), something for the first hand if that is who this is. `java`: the thread is one of Java's, too.
+fn stay(c: &mut Ctx, java: bool, end: u64, first: bool) -> (Stop, u32) {
+    let mut used = 0u32;
+    loop {
+        let (s, k) = c.cpu.run(200_000);
+        used = used.saturating_add(k);
+        if unsafe { std::ptr::read_volatile(&c.sigpend) } != 0 || PRESS.load(SeqCst) || HUSH.load(SeqCst) || first && CALL.load(Relaxed) || clock() >= end { return (s, used); }
+        if !matches!(s, Stop::Budget) && !answered(c, &s, java) { return (s, used); }
+    }
+}
+/// A call that touches only the thread itself (its registers and what nobody else writes of its `Ctx`) and memory of the app, or the table of who waits for
+/// which word of that (`proc::waited`), which is made for this. Each says why it needs no device. False: it has to be done the usual way.
+fn answered(c: &mut Ctx, s: &Stop, java: bool) -> bool {
+    use crate::a64::prof;
+    match *s {
+        Stop::Svc if c.cpu.x[8] == 98 => {
+            let (at, op, val) = (c.cpu.x[0], c.cpu.x[1] as u32 & 0x7f, c.cpu.x[2] as u32);
+            let v = match op {
+                // a wait for a word that is not what the thread believes does not begin: that reads one word of the app
+                0 | 9 if c.pend == Pend::None && crate::a64::trap::word(at).is_some_and(|w| w != val) => -11i64 as u64,
+                // nobody waits for this word, so there is nobody to wake
+                1 | 10 if !proc::waited(at) => 0,
+                _ => return false,
+            };
+            let _p = prof::enter(prof::KERNEL, 98);
+            prof::futex(if v == 0 { 2 } else { 0 });
+            c.cpu.w(0, v);
+        }
+        Stop::Hle(n) => {
+            static IDS: std::sync::OnceLock<[Option<u16>; 2]> = std::sync::OnceLock::new();
+            let ids = IDS.get_or_init(|| [hle::id("ExceptionCheck"), hle::id("GetEnv")]);
+            let v = if ids[0] == Some(n) {
+                // only this thread sets its exception (and the collector moves it, which leaves it something or nothing)
+                (c.exc != 0) as u64
+            } else if ids[1] == Some(n) && java && c.env != 0 && c.cpu.x[1] != 0 {
+                // the thread is one of Java's and has its JNIEnv already: both stay as they are, and the answer goes to memory of the app
+                let (p, env) = (c.cpu.x[1], c.env);
+                if crate::a64::trap::catch(|| unsafe { (p as usize as *mut u64).write_unaligned(env) }).is_none() { return false; }
+                0
+            } else { return false };
+            let _p = prof::enter(prof::HLE, n as u32);
+            c.cpu.w(0, v);
+            c.cpu.pc = c.cpu.x[30];
+            if c.tail != 0 { c.cpu.x[30] = c.tail; c.tail = 0; }
+        }
+        _ => return false,
+    }
+    c.pend = Pend::None;
+    true
 }
 /// The thread of this moment waits for a lock in the middle of something that nobody can put off. Whoever has it may be a thread that has to wait
 /// for its turn on this very hand, perhaps because it wants something that only this one can do: everybody who is in native code gets one here.

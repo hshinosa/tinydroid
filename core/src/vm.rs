@@ -1151,7 +1151,10 @@ impl Vm {
             if strict { self.limit(pick, front, now, soon); } else { self.due = u64::MAX; }
             let gc = self.heap.gc_ns;
             crate::a64::prof::thread(pick);
-            crate::interp::run(self, t, if self.slice != 0 { self.slice } else if pick == self.main_tid || pick == front { 60_000 } else { 20_000 });
+            let mut budget = if self.slice != 0 { self.slice } else if pick == self.main_tid || pick == front { 60_000 } else { 20_000 };
+            // while a hand waits for the device a turn is shorter: it gets it between two turns (`breathe`), and it has a thread of the app that computes
+            if many && crate::hands::wanted() { budget = (budget / 4).max(1); }
+            crate::interp::run(self, t, budget);
             self.serve(t);
             if t.dead && !t.host { self.free_thread(pick); }
             if self.heap.gc_request { self.collect(pick); }

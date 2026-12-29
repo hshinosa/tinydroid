@@ -43,5 +43,6 @@ pub fn calm<R>(f: impl FnOnce() -> R) -> R { f() }
 pub fn errand(_: &mut Vm, f: Box<dyn FnOnce() + Send>) -> Trap { f(); Trap::Yield }
 pub fn ahead(_: &mut Vm, _: Box<dyn FnOnce() + Send>) -> bool { false }
 pub fn landed(_: &mut Vm) -> bool { false }
+pub fn wanted() -> bool { false }
 pub fn back<T: 'static>(_: &mut Vm) -> Result<Option<Option<T>>, Trap> { Ok(None) }
 pub fn ship<T: Send + 'static>(_: &mut Vm, _: bool, f: impl FnOnce() -> T + Send + 'static) -> Result<Option<T>, Trap> { Ok(Some(f())) }

@@ -728,7 +728,21 @@ pub fn put(vm: &mut Vm, f: crate::vfs::Fd, n: usize) {
     vm.ext.files.fds[n] = Some(f);
 }
 // ---- futexes ----
+/// For which words of the app somebody may wait, so that a hand which wakes nobody need not ask for the device (`hands::answered`): a bit for each of
+/// 4096 hashes of addresses. It is set, with the lock, before the one who is going to wait looks at his word for the last time, and it goes, with the
+/// lock, when a look through all threads finds nobody who waits for such a word.
+static WAITED: [std::sync::atomic::AtomicU64; 64] = [const { std::sync::atomic::AtomicU64::new(0) }; 64];
+fn bit(at: u64) -> (usize, u64) { let h = (at >> 2).wrapping_mul(0x9e37_79b9_7f4a_7c15) >> 52; (h as usize / 64, 1 << (h % 64)) }
+fn waits(at: u64) { let (k, b) = bit(at); WAITED[k].fetch_or(b, std::sync::atomic::Ordering::SeqCst); }
+/// Without the lock. Whoever wakes has written the word before, and the barrier keeps the look at the bit behind that: either the bit is seen, or the one
+/// who set it sees the new word and does not wait.
+pub fn waited(at: u64) -> bool { std::sync::atomic::fence(std::sync::atomic::Ordering::SeqCst); let (k, b) = bit(at); WAITED[k].load(std::sync::atomic::Ordering::SeqCst) & b != 0 }
 fn futex(vm: &mut Vm, c: &mut Ctx, a: &[u64; 6]) -> NRes {
+    let r = futex_(vm, c, a);
+    if super::prof::on() { super::prof::futex(match (a[1] & 0x7f, &r) { (0 | 9, Ok(v)) if *v as i64 == -11 => 0, (0 | 9, Err(_)) => 1, (1 | 10, Ok(0)) => 2, (1 | 10, _) => 3, _ => 4 }); }
+    r
+}
+fn futex_(vm: &mut Vm, c: &mut Ctx, a: &[u64; 6]) -> NRes {
     let (addr, op, val) = (a[0], a[1] as u32 & 0x7f, a[2] as u32);
     match op {
         0 | 9 => {
@@ -737,6 +751,8 @@ fn futex(vm: &mut Vm, c: &mut Ctx, a: &[u64; 6]) -> NRes {
                 Pend::Futex(false) => { if vm.t().wake_at == u64::MAX && vm.t().signaled { return Ok(0); } return Ok(-110i64 as u64); }
                 _ => {}
             }
+            // (first the bit, then the word: see `waited`)
+            waits(addr);
             if r32(addr) != val { return Ok(-11i64 as u64); }
             let t = vm.t();
             t.signaled = false;
@@ -767,6 +783,7 @@ fn futex(vm: &mut Vm, c: &mut Ctx, a: &[u64; 6]) -> NRes {
         3 | 4 => {
             if op == 4 && r32(addr) != a[5] as u32 { return Ok(-11i64 as u64); }
             let n = wake_futex(vm, addr, val);
+            waits(a[4]);
             let mut k = 0;
             for t in vm.threads.iter_mut().flatten() { if t.wait == Wait::Futex(addr) && k < a[3] as u32 { t.wait = Wait::Futex(a[4]); k += 1; } }
             Ok(n + if op == 4 { k as u64 } else { 0 })
@@ -792,6 +809,7 @@ fn futex(vm: &mut Vm, c: &mut Ctx, a: &[u64; 6]) -> NRes {
             let end = if a[3] == 0 { u64::MAX } else { let (ns, day) = (span(a[3]), vm.host.wall_ms() as u64 * 1_000_000); if op == 13 && a[1] & 256 == 0 || ns < day / 2 { ns } else { now + ns.saturating_sub(day) } };
             if now >= end { return Ok(-110i64 as u64); }
             vm.t().wake_at = end;
+            waits(addr);
             Err(Trap::Block(Wait::Futex(addr)))
         }
         _ => Ok(ENOSYS as u64),
@@ -801,7 +819,10 @@ pub fn wake_futex(vm: &mut Vm, addr: u64, n: u32) -> u64 {
     let mut k = 0;
     let mut ids = vec![];
     let (mut out, mut in_) = (0, 0);
-    for t in vm.threads.iter_mut().flatten() { if k < n && t.wait == Wait::Futex(addr) { t.wait = Wait::None; t.wake_at = u64::MAX; t.signaled = true; k += 1; ids.push(t.id); if t.out { out += 1; } else if in_ == 0 { in_ = t.id; } } }
+    let (word, b) = bit(addr);
+    let mut left = false;
+    for t in vm.threads.iter_mut().flatten() { if let Wait::Futex(a) = t.wait { if (a != addr || k >= n) && bit(a) == (word, b) { left = true; } } if k < n && t.wait == Wait::Futex(addr) { t.wait = Wait::None; t.wake_at = u64::MAX; t.signaled = true; k += 1; ids.push(t.id); if t.out { out += 1; } else if in_ == 0 { in_ = t.id; } } }
+    if !left { WAITED[word].fetch_and(!b, std::sync::atomic::Ordering::SeqCst); }
     // who is woken goes next, on the hand it belongs to
     if in_ != 0 { if vm.next == 0 { vm.next = in_; } if ids.contains(&vm.main_tid) { vm.woke(vm.main_tid); } }
     crate::hands::woken(vm, out, in_ != 0);

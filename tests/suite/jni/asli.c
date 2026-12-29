@@ -323,6 +323,35 @@ long Java_id_tinydroid_suite_Asli_pembebas(void *env, void *cls, int what) { ret
 // threads that come and go and wait for one lock, while threads of Java's meet native code for the first time
 static void *nothing(void *x) { pthread_mutex_lock(&m); flag++; pthread_mutex_unlock(&m); return x; }
 static void *maker(void *x) { for (int i = 0; i < 60; i++) { long t; if (pthread_create(&t, 0, nothing, 0)) return (void *)1; for (int k = 0; k < 50; k++) nothing(0); pthread_join(t, 0); } return 0; }
+// Threads that compute and hand a turn around by a word and futex, as the job system of a game does: most wakes find nobody, many waits do not begin. With several
+// hands those are answered without the device (core/src/hands.rs, `answered`); a wake that gets lost there shows as a wait that runs into its time.
+static int round_, idle_word = 5; static volatile int lost, strange;
+static unsigned churn(unsigned h, int n) { for (volatile int i = 0; i < n; i++) h = h * 31 + i; return h; }
+static void circle(int k, int rounds) {
+    for (int r = 0; r < rounds && !lost; r++) {
+        int t;
+        while ((t = __atomic_load_n(&round_, 5)) % 4 != k && !lost) { struct time limit = { 5, 0 }; if (syscall(98, &round_, 128, t, &limit) == -1 && *__errno() == 110) lost = 1; }
+        churn(r, (r & 7) * 2000);
+        __atomic_fetch_add(&round_, 1, 5);
+        syscall(98, &round_, 129, 0x7fffffff);
+        if (syscall(98, &idle_word, 129, 1) != 0) strange = 1;
+        if (syscall(98, &idle_word, 128, 4, 0) != -1 || *__errno() != 11) strange = 2;
+    }
+}
+static void *circler(void *x) { circle((int)(long)x, 400); return 0; }
+int Java_id_tinydroid_suite_Asli_antre(void **env, void *cls) {
+    long t[3]; round_ = lost = strange = 0;
+    void **vm = 0; ((int (**)(void *, void *))*(void **)env)[219](env, &vm);
+    for (long k = 1; k < 4; k++) pthread_create(&t[k - 1], 0, circler, (void *)k);
+    for (int r = 0; r < 400 && !lost; r++) {
+        void *got = 0;
+        if (((int (**)(void *, void *, int))*(void **)vm)[6](vm, &got, 0x10006) != 0 || got != (void *)env) strange = 3;
+        if (((unsigned char (**)(void *))*(void **)env)[228](env)) strange = 4;
+        circle(0, 1);
+    }
+    for (int k = 0; k < 3; k++) pthread_join(t[k], 0);
+    return lost ? -1 : strange ? -10 - strange : round_;
+}
 int Java_id_tinydroid_suite_Asli_ramai(void **env, void *cls) { long t[4]; void *r; int bad = 0; for (int i = 0; i < 4; i++) bad += pthread_create(&t[i], 0, maker, 0); for (int i = 0; i < 4; i++) { pthread_join(t[i], &r); bad += (int)(long)r; } return bad; }
 
 // threads of native code that call Java all the time, while others come and go: what they hand over has to arrive whenever somebody collects

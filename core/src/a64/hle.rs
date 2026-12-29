@@ -476,7 +476,11 @@ fn part(s: u64, t: u64, n: u64) -> u64 {
     n
 }
 fn order(s: u64, t: u64, n: u64) -> u64 { let i = part(s, t, n); if i == n { return 0; } unsafe { (*((s + i) as usize as *const u8) as i32 - *((t + i) as usize as *const u8) as i32) as u32 as u64 } }
+/// How many bytes a call of this function moves, sets or compares, as its arguments say; 0 for the others
+pub fn bytes(n: u16, c: &Cpu) -> u64 { match name(n) { "memcpy" | "memmove" | "memset" | "memcmp" | "memchr" => c.x[2], "malloc" => c.x[0], "calloc" => c.x[0].saturating_mul(c.x[1]), "realloc" => c.x[1], _ => 0 } }
 const SHORT: &[(&str, Leaf)] = &[
+    // our properties do not change while an app runs: a number that is always 0 (some games ask ten thousands of times a second)
+    ("__system_property_serial", |_| Some(0)), ("__system_property_area_serial", |_| Some(0)),
     ("memcpy", copy), ("memmove", copy),
     ("memset", |c| { let (d, v, n) = (c.x[0], c.x[1], c.x[2]); if n == 0 { return Some(d); } if !ok(d) || n >= 1 << 16 { return None; } time(c, n); unsafe { std::ptr::write_bytes(d as usize as *mut u8, v as u8, n as usize); } Some(d) }),
     ("memcmp", |c| { let n = c.x[2]; if n == 0 { return Some(0); } if !ok(c.x[0]) || !ok(c.x[1]) { return None; } time(c, n); Some(b(c.x[0], n).cmp(b(c.x[1], n)) as i8 as i64 as u64) }),

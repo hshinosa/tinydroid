@@ -47,6 +47,15 @@ pub fn one(i: u32) {
         if was == i { n.fetch_add(1, Relaxed); return; }
     }
 }
+/// Our functions that translated code has had done in place, by number: how often, and bytes for those that say how many
+static PLACE: [(AtomicU32, AtomicU64); 2048] = [const { (AtomicU32::new(0), AtomicU64::new(0)) }; 2048];
+pub fn in_place(n: u16, bytes: u64) { let (k, b) = &PLACE[n as usize % PLACE.len()]; k.fetch_add(1, Relaxed); b.fetch_add(bytes, Relaxed); }
+/// What came of the calls of futex: a wait that did not begin, one that did, a wake that found nobody, one that woke somebody, other kinds
+static FUTEX: [AtomicU32; 5] = [const { AtomicU32::new(0) }; 5];
+pub fn futex(k: usize) { if on() { FUTEX[k].fetch_add(1, Relaxed); } }
+/// How long hands have waited for the device: less than 10 us, 100 us, 1 ms, 10 ms, longer; and all of those waits together, in us
+static WAITS: [AtomicU64; 6] = [const { AtomicU64::new(0) }; 6];
+pub fn waited(ns: u64) { if on() { WAITS[match ns { 0..10_000 => 0, ..100_000 => 1, ..1_000_000 => 2, ..10_000_000 => 3, _ => 4 }].fetch_add(1, Relaxed); WAITS[5].fetch_add(ns / 1000, Relaxed); } }
 /// The most frequent ones since the last time
 fn ones() -> String { let mut l: Vec<(u32, u32)> = ONES.iter().map(|(k, n)| (n.swap(0, Relaxed), k.swap(0, Relaxed))).filter(|x| x.0 != 0).collect(); l.sort_unstable_by(|a, b| b.cmp(a)); l.iter().take(10).map(|(n, k)| format!("{k:08x} {n}")).collect::<Vec<_>>().join(", ") }
 #[derive(Default)]
@@ -56,8 +65,10 @@ pub struct Found {
     pub beats: u32,
     /// for each thread: beats in which it was not on a hand, by why
     pub off: Vec<[u32; 4]>,
+    /// While a hand waited for the device: who had it (thread, and what he did), how often
+    pub holders: Vec<((u32, u32), u32)>,
 }
-static FOUND: Mutex<Found> = Mutex::new(Found { raw: Vec::new(), beats: 0, off: Vec::new() });
+static FOUND: Mutex<Found> = Mutex::new(Found { raw: Vec::new(), beats: 0, off: Vec::new(), holders: Vec::new() });
 /// So many samples between two reports at most: some minutes
 const MOST: usize = 1 << 18;
 
@@ -98,11 +109,20 @@ pub fn beat() {
     let mut f = FOUND.lock().unwrap_or_else(|e| e.into_inner());
     f.beats += 1;
     let mut on = [u32::MAX; PLACES];
+    let mut seen = [None; PLACES];
+    let mut waits = 0;
     for (k, h) in HANDS.iter().enumerate() {
         if !h.got.swap(false, Acquire) { continue; }
         let (tag, tid) = (h.got_tag.load(Relaxed), h.got_tid.load(Relaxed));
         if tag & 255 != IDLE { on[k] = tid; }
+        if tag & 255 == BIG { waits += 1; }
+        seen[k] = Some((tid, tag));
         if f.raw.len() < MOST && tag & 255 != IDLE { f.raw.push((tid, tag, h.got_at.load(Relaxed))); }
+    }
+    // who has the device while others wait for it?
+    if waits > 0 {
+        let by = holder().and_then(|k| seen[k]).unwrap_or((0, IDLE));
+        match f.holders.iter_mut().find(|x| x.0 == by) { Some(x) => x.1 += waits, None => if f.holders.len() < 256 { f.holders.push((by, waits)) } }
     }
     for (t, w) in WHY.iter().enumerate() {
         let w = w.load(Relaxed);
@@ -111,6 +131,10 @@ pub fn beat() {
         f.off[t][w as usize] += 1;
     }
 }
+#[cfg(target_arch = "x86_64")]
+fn holder() -> Option<usize> { crate::hands::holder() }
+#[cfg(not(target_arch = "x86_64"))]
+fn holder() -> Option<usize> { None }
 /// What was found since the last time, and how often each function and each call of the kernel was asked for
 pub fn take() -> (Found, Vec<(u32, u32)>, Vec<(u32, u32)>) {
     let f = std::mem::take(&mut *FOUND.lock().unwrap_or_else(|e| e.into_inner()));
@@ -133,7 +157,7 @@ pub fn report(vm: &mut crate::vm::Vm) -> Vec<String> {
     let mut at = 0;
     let mut common = 0;
     for (tid, tag, _) in &found.raw {
-        *threads.entry(*tid).or_default().entry(if tag & 255 == HLE || tag & 255 == KERNEL { *tag } else { tag & 255 }).or_default() += 1;
+        *threads.entry(*tid).or_default().entry(if matches!(tag & 255, HLE | KERNEL | SLOW | BIG) { *tag } else { tag & 255 }).or_default() += 1;
         if tag & 255 != CODE { continue; }
         let u = units[at];
         at += 1;
@@ -144,7 +168,7 @@ pub fn report(vm: &mut crate::vm::Vm) -> Vec<String> {
         *x.3.entry(*tid).or_default() += 1;
     }
     let name = |vm: &crate::vm::Vm, t: u32| if t == 0 { "(none: the device itself, or waiting)".into() } else { vm.threads.get(t as usize).and_then(|x| x.as_ref()).map_or_else(|| format!("thread {t}"), |x| x.name.chars().take(24).collect()) };
-    let what = |k: u32| match k & 255 { HLE => hle::name((k >> 8) as u16).to_string(), KERNEL => format!("kernel call {}", k >> 8), t => TAGS[t as usize % TAGS.len()].into() };
+    let what = |k: u32| match (k & 255, k >> 8) { (HLE, n) => hle::name(n as u16).to_string(), (KERNEL, n) => format!("kernel call {n}"), (SLOW, n) if n != 0 => format!("{} in place", hle::name((n - 1) as u16)), (BIG, n) if n != 0 => format!("waits for the device after {}", after(n)), (t, _) => TAGS[t as usize % TAGS.len()].into() };
     let mut order: Vec<(u32, u32)> = threads.iter().map(|(t, m)| (m.values().sum(), *t)).collect();
     order.sort_unstable_by(|a, b| b.cmp(a));
     let mut out = vec![format!("profile: {} beats, {} samples of hands at work, {common} in code that all units share; percentages are of the beats", found.beats, found.raw.len())];
@@ -156,6 +180,20 @@ pub fn report(vm: &mut crate::vm::Vm) -> Vec<String> {
         let off = if *t == 0 { [0; 4] } else { found.off.get(*t as usize).copied().unwrap_or([0; 4]) };
         out.push(format!("profile thread {}: on a hand {:.0}% [{}]; not: waits {:.0}%, ready for a hand {:.0}%, waits for the first hand {:.0}%", name(vm, *t), pc(*n), l.join(", "), pc(off[BLOCKED as usize]), pc(off[READY as usize]), pc(off[HOME as usize])));
     }
+    let mut l: Vec<(u32, u32, u64)> = PLACE.iter().enumerate().map(|(k, x)| (x.0.swap(0, Relaxed), k as u32, x.1.swap(0, Relaxed))).filter(|x| x.0 != 0).collect();
+    // by the time that they took: beats in which a hand was in them
+    let time = |k: u32| found.raw.iter().filter(|x| x.1 == SLOW | (k + 1) << 8).count() as u32;
+    let mut l: Vec<(u32, u32, u32, u64)> = l.drain(..).map(|(n, k, b)| (time(k), n, k, b)).collect();
+    l.sort_unstable_by(|a, b| b.cmp(a));
+    let l: Vec<String> = l.iter().take(10).map(|(t, n, k, b)| format!("{} {n} times, {:.1}% of a hand{}", hle::name(*k as u16), pc(*t), if *b == 0 { String::new() } else { format!(", {} KB", b >> 10) })).collect();
+    if !l.is_empty() { out.push(format!("profile in place: {}", l.join("; "))); }
+    let mut h = found.holders.clone();
+    h.sort_by_key(|x| std::cmp::Reverse(x.1));
+    let h: Vec<String> = h.iter().take(6).map(|((t, tag), n)| format!("{} ({}) {:.0}%", name(vm, *t), what(*tag), pc(*n))).collect();
+    let fu: Vec<u32> = FUTEX.iter().map(|n| n.swap(0, Relaxed)).collect();
+    let w: Vec<u64> = WAITS.iter().map(|n| n.swap(0, Relaxed)).collect();
+    out.push(format!("profile waits for the device: {} shorter than 10 us, {} than 100 us, {} than 1 ms, {} than 10 ms, {} longer; {} ms altogether", w[0], w[1], w[2], w[3], w[4], w[5] / 1000));
+    out.push(format!("profile device: while hands waited for it, had by: {}; futex: {} waits that did not begin, {} that did, {} wakes of nobody, {} of somebody, {} others", if h.is_empty() { "nobody waited".into() } else { h.join(", ") }, fu[0], fu[1], fu[2], fu[3], fu[4]));
     let f: Vec<String> = calls.iter().map(|(n, k)| format!("{} {n}", hle::name(*k as u16))).collect();
     let s: Vec<String> = syscalls.iter().map(|(n, k)| format!("{k}: {n}")).collect();
     out.push(format!("profile calls: {}; of the kernel by number: {}; {}; instructions that translated code left to the interpreter, without their registers: {}", f.join(", "), s.join(", "), jit::changes(), ones()));
@@ -181,6 +219,10 @@ pub fn report(vm: &mut crate::vm::Vm) -> Vec<String> {
 }
 #[cfg(not(target_arch = "x86_64"))]
 pub fn report(_: &mut crate::vm::Vm) -> Vec<String> { vec![] }
+/// What a hand did before it asked for the device (`hands::turn`): 1 a slice was over, or a call of the kernel or a function of ours
+pub fn call_of(s: &super::cpu::Stop, c: &super::cpu::Cpu) -> u32 { match s { super::cpu::Stop::Budget => 1, super::cpu::Stop::Svc => 0x10_0000 | c.x[8] as u32 & 0xffff, super::cpu::Stop::Hle(n) => 0x20_0000 | *n as u32, _ => 2 } }
+#[cfg(target_arch = "x86_64")]
+fn after(n: u32) -> String { match n >> 20 { 1 => format!("kernel call {}", n & 0xffff), 2 => super::hle::name(n as u16).into(), _ => if n == 1 { "a slice".into() } else { "another stop".into() } } }
 
 #[cfg(test)]
 mod tests {
