@@ -327,6 +327,14 @@ static void *maker(void *x) { for (int i = 0; i < 60; i++) { long t; if (pthread
 // hands those are answered without the device (core/src/hands.rs, `answered`); a wake that gets lost there shows as a wait that runs into its time.
 static int round_, idle_word = 5; static volatile int lost, strange;
 static unsigned churn(unsigned h, int n) { for (volatile int i = 0; i < n; i++) h = h * 31 + i; return h; }
+// a lock as bionic makes it, which wakes one: with a wake that is lost or goes to the wrong one a thread sleeps on
+static int one; static volatile long taken_;
+static void locked(void) {
+    int v = 0;
+    if (!__atomic_compare_exchange_n(&one, &v, 1, 0, 5, 5)) while (__atomic_exchange_n(&one, 2, 5)) { struct time limit = { 5, 0 }; if (syscall(98, &one, 128, 2, &limit) == -1 && *__errno() == 110) { lost = 1; break; } }
+    taken_++;
+    if (__atomic_exchange_n(&one, 0, 5) == 2) syscall(98, &one, 129, 1);
+}
 static void circle(int k, int rounds) {
     for (int r = 0; r < rounds && !lost; r++) {
         int t;
@@ -338,9 +346,9 @@ static void circle(int k, int rounds) {
         if (syscall(98, &idle_word, 128, 4, 0) != -1 || *__errno() != 11) strange = 2;
     }
 }
-static void *circler(void *x) { circle((int)(long)x, 400); return 0; }
+static void *circler(void *x) { circle((int)(long)x, 400); for (int r = 0; r < 3000 && !lost; r++) { locked(); churn(r, (r & 15) * 300); } return 0; }
 int Java_id_tinydroid_suite_Asli_antre(void **env, void *cls) {
-    long t[3]; round_ = lost = strange = 0;
+    long t[3]; round_ = lost = strange = one = 0; taken_ = 0;
     void **vm = 0; ((int (**)(void *, void *))*(void **)env)[219](env, &vm);
     for (long k = 1; k < 4; k++) pthread_create(&t[k - 1], 0, circler, (void *)k);
     for (int r = 0; r < 400 && !lost; r++) {
@@ -349,8 +357,9 @@ int Java_id_tinydroid_suite_Asli_antre(void **env, void *cls) {
         if (((unsigned char (**)(void *))*(void **)env)[228](env)) strange = 4;
         circle(0, 1);
     }
+    for (int r = 0; r < 3000 && !lost; r++) { locked(); churn(r, (r & 15) * 300); }
     for (int k = 0; k < 3; k++) pthread_join(t[k], 0);
-    return lost ? -1 : strange ? -10 - strange : round_;
+    return lost ? -1 : strange ? -10 - strange : taken_ != 12000 ? -20 : round_;
 }
 int Java_id_tinydroid_suite_Asli_ramai(void **env, void *cls) { long t[4]; void *r; int bad = 0; for (int i = 0; i < 4; i++) bad += pthread_create(&t[i], 0, maker, 0); for (int i = 0; i < 4; i++) { pthread_join(t[i], &r); bad += (int)(long)r; } return bad; }
 

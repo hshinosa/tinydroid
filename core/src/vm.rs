@@ -183,6 +183,8 @@ pub struct Thread {
     pub wake_at: u64,
     pub wseq: u64,
     pub signaled: bool,
+    /// Where it stands in the order of those that wait on a futex (a64/proc.rs)
+    pub ticket: u64,
     pub nstate: u32,
     pub saved: u32,
     pub interrupted: bool,
@@ -997,7 +999,7 @@ impl Vm {
         let t = self.room.pop().unwrap();
         unsafe { t.write(Thread {
             dying: false, id, peer: 0, stack: alloc_words(STACK0), cap: STACK0, fp: 0, sp: HDR, ret: 0, ret_ref: false, exc: 0,
-            held: false, lent: false, halt: 0, wait: Wait::None, wake_at: u64::MAX, wseq: 0, signaled: false, nstate: 0, saved: 0, interrupted: false, permit: false,
+            held: false, lent: false, halt: 0, wait: Wait::None, wake_at: u64::MAX, wseq: 0, ticket: 0, signaled: false, nstate: 0, saved: 0, interrupted: false, permit: false,
             dead: false, nice: 0, vrt: 0, far: 0, slept: true, name: name.to_string(), insns: 0, ns: 0, result: None, host: false, fresh: true, out: false, on: 0,
         }) }
         let t = Slot(t);
@@ -1071,6 +1073,8 @@ impl Vm {
             let mut pick = 0;
             let (mut next, mut calm) = (u64::MAX, u64::MAX);
             let hint = std::mem::take(&mut self.next);
+            // wakes that a hand has noted without the lock
+            crate::a64::proc::drain(self);
             // threads that are out are for the other hands; if all of those are busy and there is nothing else to do, one of them comes in
             let many = crate::hands::many() && !crate::hands::over(self, now);
             let (mut spare, mut low, mut late) = (0, u64::MAX, u64::MAX);

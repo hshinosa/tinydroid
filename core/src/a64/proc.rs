@@ -734,6 +734,33 @@ pub fn put(vm: &mut Vm, f: crate::vfs::Fd, n: usize) {
 static WAITED: [std::sync::atomic::AtomicU64; 64] = [const { std::sync::atomic::AtomicU64::new(0) }; 64];
 fn bit(at: u64) -> (usize, u64) { let h = (at >> 2).wrapping_mul(0x9e37_79b9_7f4a_7c15) >> 52; (h as usize / 64, 1 << (h % 64)) }
 fn waits(at: u64) { let (k, b) = bit(at); WAITED[k].fetch_or(b, std::sync::atomic::Ordering::SeqCst); }
+/// The thread of this moment is going to look at its word and may wait there: it takes its place in the order, and says so for the word. Before the look.
+fn arm(vm: &mut Vm, at: u64) { vm.t().ticket = TICKET.fetch_add(1, std::sync::atomic::Ordering::SeqCst); waits(at); }
+static TICKET: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+/// Wakes that hands have noted without the lock: the word, how many, and the place in the order behind which nobody is meant
+static LATE: std::sync::Mutex<Vec<(u64, u32, u64)>> = std::sync::Mutex::new(Vec::new());
+static PENDING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+/// A wake that does not wait for the device. No wake gets lost by that. Whoever waits takes his place in the order before he looks at the word (`arm`), and
+/// whoever wakes has written the word before he reads here how far the order has got, with a barrier between (`waited`, which he has asked): so one who has
+/// seen the old word, and will sleep, has a place before that. He is woken when the note is done, however late: by whoever takes the lock next, at the latest
+/// by the first hand, who is rung. One who comes after the word was written cannot be woken in the place of one who was there, as his number is higher and
+/// the oldest is woken first; and before anybody else waits, wakes or is moved, the notes are done (`futex`). What is left is that a wake takes effect a
+/// moment later, as if its thread had been that much slower to make the call. A time that runs out in between ends that wait as if no wake had come, and the
+/// wake goes to the next one.
+pub fn wake_later(at: u64, n: u32) {
+    use std::sync::atomic::Ordering::SeqCst;
+    let horizon = TICKET.load(SeqCst);
+    let mut l = LATE.lock().unwrap_or_else(|e| e.into_inner());
+    l.push((at, n, horizon));
+    PENDING.store(true, SeqCst);
+}
+/// Do what has been noted. With the lock.
+pub fn drain(vm: &mut Vm) {
+    use std::sync::atomic::Ordering::SeqCst;
+    if !PENDING.load(SeqCst) { return; }
+    let l = { let mut l = LATE.lock().unwrap_or_else(|e| e.into_inner()); PENDING.store(false, SeqCst); std::mem::take(&mut *l) };
+    for (at, n, horizon) in l { wake_upto(vm, at, n, horizon); }
+}
 /// Without the lock. Whoever wakes has written the word before, and the barrier keeps the look at the bit behind that: either the bit is seen, or the one
 /// who set it sees the new word and does not wait.
 pub fn waited(at: u64) -> bool { std::sync::atomic::fence(std::sync::atomic::Ordering::SeqCst); let (k, b) = bit(at); WAITED[k].load(std::sync::atomic::Ordering::SeqCst) & b != 0 }
@@ -743,6 +770,8 @@ fn futex(vm: &mut Vm, c: &mut Ctx, a: &[u64; 6]) -> NRes {
     r
 }
 fn futex_(vm: &mut Vm, c: &mut Ctx, a: &[u64; 6]) -> NRes {
+    // first what was noted before this call: somebody who waits from now on must not be taken for one who was meant
+    drain(vm);
     let (addr, op, val) = (a[0], a[1] as u32 & 0x7f, a[2] as u32);
     match op {
         0 | 9 => {
@@ -751,8 +780,8 @@ fn futex_(vm: &mut Vm, c: &mut Ctx, a: &[u64; 6]) -> NRes {
                 Pend::Futex(false) => { if vm.t().wake_at == u64::MAX && vm.t().signaled { return Ok(0); } return Ok(-110i64 as u64); }
                 _ => {}
             }
-            // (first the bit, then the word: see `waited`)
-            waits(addr);
+            // (first the place and the bit, then the word: see `waited` and `wake_later`)
+            arm(vm, addr);
             if r32(addr) != val { return Ok(-11i64 as u64); }
             let t = vm.t();
             t.signaled = false;
@@ -809,19 +838,26 @@ fn futex_(vm: &mut Vm, c: &mut Ctx, a: &[u64; 6]) -> NRes {
             let end = if a[3] == 0 { u64::MAX } else { let (ns, day) = (span(a[3]), vm.host.wall_ms() as u64 * 1_000_000); if op == 13 && a[1] & 256 == 0 || ns < day / 2 { ns } else { now + ns.saturating_sub(day) } };
             if now >= end { return Ok(-110i64 as u64); }
             vm.t().wake_at = end;
-            waits(addr);
+            arm(vm, addr);
             Err(Trap::Block(Wait::Futex(addr)))
         }
         _ => Ok(ENOSYS as u64),
     }
 }
-pub fn wake_futex(vm: &mut Vm, addr: u64, n: u32) -> u64 {
-    let mut k = 0;
-    let mut ids = vec![];
-    let (mut out, mut in_) = (0, 0);
+pub fn wake_futex(vm: &mut Vm, addr: u64, n: u32) -> u64 { wake_upto(vm, addr, n, u64::MAX) }
+/// Up to n of those who wait on the word, those that have waited longest first, and none whose place is `horizon` or later
+fn wake_upto(vm: &mut Vm, addr: u64, n: u32, horizon: u64) -> u64 {
     let (word, b) = bit(addr);
     let mut left = false;
-    for t in vm.threads.iter_mut().flatten() { if let Wait::Futex(a) = t.wait { if (a != addr || k >= n) && bit(a) == (word, b) { left = true; } } if k < n && t.wait == Wait::Futex(addr) { t.wait = Wait::None; t.wake_at = u64::MAX; t.signaled = true; k += 1; ids.push(t.id); if t.out { out += 1; } else if in_ == 0 { in_ = t.id; } } }
+    let mut l: Vec<(u64, u32)> = vec![];
+    for t in vm.threads.iter().flatten() { if let Wait::Futex(a) = t.wait { if a == addr && t.ticket < horizon { l.push((t.ticket, t.id)); } else if bit(a) == (word, b) { left = true; } } }
+    l.sort_unstable();
+    left |= l.len() > n as usize;
+    l.truncate(n as usize);
+    let k = l.len();
+    let mut ids = vec![];
+    let (mut out, mut in_) = (0, 0);
+    for (_, id) in l { let t = vm.thread(id); t.wait = Wait::None; t.wake_at = u64::MAX; t.signaled = true; ids.push(id); if t.out { out += 1; } else if in_ == 0 { in_ = id; } }
     if !left { WAITED[word].fetch_and(!b, std::sync::atomic::Ordering::SeqCst); }
     // who is woken goes next, on the hand it belongs to
     if in_ != 0 { if vm.next == 0 { vm.next = in_; } if ids.contains(&vm.main_tid) { vm.woke(vm.main_tid); } }

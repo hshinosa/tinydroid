@@ -96,6 +96,13 @@ static OFF: [AtomicBool; MOST + PAINTERS] = [const { AtomicBool::new(false) }; M
 static HUSH: AtomicBool = AtomicBool::new(false);
 /// Somebody waits until no hand is in code of the app (`still`).
 static PRESS: AtomicBool = AtomicBool::new(false);
+/// For who goes on without the lock: does a thread of the app wait for a hand? Whoever has the lock says so (`more`, `pick`). `SOON`: when the first of those
+/// that wait for a time wants to go on.
+static READY: AtomicBool = AtomicBool::new(false);
+static SOON: AtomicU64 = AtomicU64::new(u64::MAX);
+/// A turn that began at `start` is over after `TURN` if somebody waits for a hand, and after `LONGEST` whatever is said
+fn done(start: u64, now: u64) -> bool { now >= start + TURN && (READY.load(SeqCst) || now >= SOON.load(Relaxed) || now >= start + LONGEST) }
+const LONGEST: u64 = 8_000_000;
 /// `f` only waits. Whoever makes others stand still (`hush`) need not do that with this one, which does not come back in the middle of it.
 fn off<R>(f: impl FnOnce() -> R) -> R { off_as(jit::me(), f) }
 /// The same for whoever has number `k`
@@ -175,6 +182,7 @@ pub fn free<R>(vm: &mut Vm, f: impl FnOnce() -> R) -> R {
         take();
         let vm = std::hint::black_box(vm);
         ((*vm).cur, (*vm).cm, (*vm).since) = keep;
+        proc::drain(&mut *vm);
         r
     }
 }
@@ -358,6 +366,7 @@ pub fn send(vm: &mut Vm, c: &mut Ctx) -> bool {
 }
 /// There is work for a hand.
 pub fn more() {
+    READY.store(true, SeqCst);
     MORE.fetch_add(1, SeqCst);
     // whoever has just looked and is about to sleep has the bed at the moment
     if IDLE.load(SeqCst) > 0 { drop(BED.lock()); WORK.notify_one(); }
@@ -370,10 +379,11 @@ pub fn call() {
     if ASLEEP.load(SeqCst) { if let Some(f) = *BELL.lock().unwrap() { f(); } }
 }
 /// So many threads that are out have been woken, and one that is at home: the hands that go on with them may be asleep.
-pub fn woken(vm: &Vm, out: usize, home: bool) {
+pub fn woken(_vm: &Vm, out: usize, home: bool) {
     if !many() { return; }
     for _ in 0..out { more(); }
-    if home && vm.t().on != 0 { call(); }
+    // (whoever wakes on another hand; which thread is current says nothing while wakes are caught up with)
+    if home && jit::me() != 0 { call(); }
 }
 /// Has it been called since it was asked last?
 pub fn called() -> bool { many() && CALL.load(Relaxed) && CALL.swap(false, SeqCst) }
@@ -425,6 +435,7 @@ fn work(vm: usize, k: usize) {
     loop {
         // without a crowd nothing may be touched here, and it may have ended whenever the lock was free
         if !many() || vm.exit_code.is_some() { rest(MORE.load(SeqCst), None); continue; }
+        proc::drain(vm);
         let now = vm.host.now();
         match pick(vm, now) { (Some(t), until) => { mind(until); turn(vm, t, k as u8, u64::MAX) } (None, until) => idle_(vm, MORE.load(SeqCst), now, until) }
     }
@@ -463,7 +474,7 @@ fn idle_(vm: &mut Vm, seen: u32, now: u64, until: u64) {
 }
 /// Who is out, waits for a hand and has had the least time. Otherwise: when the first of them wants to go on
 fn pick(vm: &mut Vm, now: u64) -> (Option<&'static mut Thread>, u64) {
-    let (mut best, mut least, mut until) = (0, u64::MAX, u64::MAX);
+    let (mut best, mut least, mut until, mut ready) = (0, u64::MAX, u64::MAX, 0u32);
     for (i, t) in vm.threads.iter_mut().enumerate() {
         let Some(t) = t else { continue };
         if !t.out || t.on != 0 || t.dead || t.held { continue; }
@@ -471,8 +482,12 @@ fn pick(vm: &mut Vm, now: u64) -> (Option<&'static mut Thread>, u64) {
             if t.wake_at <= now { t.wait = Wait::None; t.wake_at = u64::MAX; t.signaled = false; t.slept = true; } else { t.slept = true; until = until.min(t.wake_at); continue; }
         }
         if t.slept { t.slept = false; t.far = t.far.max(vm.hnow.saturating_sub(3_000_000)); }
+        ready += 1;
         if t.far < least { least = t.far; best = i as u32; }
     }
+    // (one of them is taken)
+    READY.store(ready > 1, SeqCst);
+    SOON.store(until, Relaxed);
     if best != 0 { vm.hnow = vm.hnow.max(least); }
     (if best != 0 { Some(vm.thread(best)) } else { None }, until)
 }
@@ -509,12 +524,12 @@ fn turn(vm: &mut Vm, t: &'static mut Thread, k: u8, until: u64) {
         if c.sigpend != 0 || vm.exit_code.is_some() || !may(vm, t, c) { home(vm, t); break; }
         // somebody who calls us all the time never gets to the end of what he may compute, and others wait for a hand, too
         calls += 1;
-        if calls & 15 == 0 { let now = vm.host.now(); if now - start > TURN || now >= until || k == FIRST && CALL.load(Relaxed) { break; } }
+        if calls & 15 == 0 { let now = vm.host.now(); if done(start, now) || now >= until || k == FIRST && CALL.load(Relaxed) { break; } }
         let from = if told.on { ticks() } else { 0 };
         let (s, used) = if many() {
-            let (java, end) = (t.peer != 0, (start + TURN).min(until));
+            let java = t.peer != 0;
             RUN.fetch_add(1, SeqCst);
-            free(vm, || { let r = spent(0, || stay(c, java, end, k == FIRST)); RUN.fetch_sub(1, SeqCst); if prof::on() { AFTER[jit::me()].store(prof::call_of(&r.0, &c.cpu), Relaxed); } r })
+            free(vm, || { let r = spent(0, || stay(c, java, start, until, k == FIRST)); RUN.fetch_sub(1, SeqCst); if prof::on() { AFTER[jit::me()].store(prof::call_of(&r.0, &c.cpu), Relaxed); } r })
         } else { c.cpu.run(200_000) };
         // somebody may have collected meanwhile, and called everybody an old one: what this one gets hold of from now on has to be looked at the next time
         t.fresh = true;
@@ -522,7 +537,7 @@ fn turn(vm: &mut Vm, t: &'static mut Thread, k: u8, until: u64) {
         c.insns += used as u64;
         p.count += used as u64;
         match s {
-            Stop::Budget => { let now = vm.host.now(); if now - start > TURN || now >= until || k == FIRST && CALL.load(Relaxed) { break; } }
+            Stop::Budget => { let now = vm.host.now(); if done(start, now) || now >= until || k == FIRST && CALL.load(Relaxed) { break; } }
             Stop::Svc if simple(c.cpu.x[8]) => {
                 let nr = c.cpu.x[8];
                 let a = [c.cpu.x[0], c.cpu.x[1], c.cpu.x[2], c.cpu.x[3], c.cpu.x[4], c.cpu.x[5]];
@@ -571,18 +586,20 @@ fn turn(vm: &mut Vm, t: &'static mut Thread, k: u8, until: u64) {
     prof::left(tid, if t.dead { 0 } else if t.wait != Wait::None { prof::BLOCKED } else if t.out { prof::READY } else { prof::HOME });
     LAST.store(now, Relaxed);
 }
-/// Code of the program on a hand, for as long as the hand needs nothing of the device: until `end` at the latest, one slice after the other, and calls that
+/// Code of the program on a hand, for as long as the hand needs nothing of the device: until its turn is over (`done`), one slice after the other, and calls that
 /// `answered` can do. Without the lock, so nothing here may look at the device. To ask for it after each slice and each such call cost more than all the rest
 /// while Java had it: a game that loads got its turns at the lock between those of Java, a tenth of a ms of work and then a turn of waiting.
 ///
 /// What others change while this goes on, under the lock, is seen a moment later: a signal for this thread, somebody who waits until nobody is here
 /// (`still`, `hush`), something for the first hand if that is who this is. `java`: the thread is one of Java's, too.
-fn stay(c: &mut Ctx, java: bool, end: u64, first: bool) -> (Stop, u32) {
+fn stay(c: &mut Ctx, java: bool, start: u64, until: u64, first: bool) -> (Stop, u32) {
     let mut used = 0u32;
     loop {
         let (s, k) = c.cpu.run(200_000);
         used = used.saturating_add(k);
-        if unsafe { std::ptr::read_volatile(&c.sigpend) } != 0 || PRESS.load(SeqCst) || HUSH.load(SeqCst) || first && CALL.load(Relaxed) || clock() >= end { return (s, used); }
+        if unsafe { std::ptr::read_volatile(&c.sigpend) } != 0 || PRESS.load(SeqCst) || HUSH.load(SeqCst) || first && CALL.load(Relaxed) { return (s, used); }
+        let now = clock();
+        if now >= until || done(start, now) { return (s, used); }
         if !matches!(s, Stop::Budget) && !answered(c, &s, java) { return (s, used); }
     }
 }
@@ -598,10 +615,14 @@ fn answered(c: &mut Ctx, s: &Stop, java: bool) -> bool {
                 0 | 9 if c.pend == Pend::None && crate::a64::trap::word(at).is_some_and(|w| w != val) => -11i64 as u64,
                 // nobody waits for this word, so there is nobody to wake
                 1 | 10 if !proc::waited(at) => 0,
+                // somebody may: it is noted, and done by whoever has the device next (`proc::wake_later` says why that wakes whom it should). The answer is 0,
+                // which a program has to bear anyway, as it cannot know whether the other one was waiting yet. Bionic and the job systems of engines do not
+                // look at it. A 1 that is not true would hurt: the locks of Rust's library then leave their readers asleep
+                1 | 10 => { proc::wake_later(at, if op == 10 && c.cpu.x[5] as u32 != u32::MAX { u32::MAX } else { val }); call(); 0 }
                 _ => return false,
             };
             let _p = prof::enter(prof::KERNEL, 98);
-            prof::futex(if v == 0 { 2 } else { 0 });
+            prof::futex(match (op, v) { (0 | 9, _) => 0, _ => 2 });
             c.cpu.w(0, v);
         }
         Stop::Hle(n) => {
