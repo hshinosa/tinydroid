@@ -480,6 +480,12 @@ impl Machine {
     pub fn web(&mut self, how: &str) { self.tell("Ltinydroid/Setelan;", "web(Ljava/lang/String;)V", how) }
     /// Mode for games: "on", "off", or "auto" as the app is
     pub fn game(&mut self, how: &str) { self.tell("Ltinydroid/Setelan;", "game(Ljava/lang/String;)V", how) }
+    /// Can somebody see the window? While nobody can, apps get few beats (fw/pulse.rs); seen again, the screen is drawn anew at once.
+    pub fn seen(&mut self, yes: bool) {
+        if self.vm.ext.fw.pulse.unseen != yes { return; }
+        crate::fw::pulse::see(&mut self.vm, yes);
+        if yes { self.expose(IRect::new(0, 0, i32::MAX >> 1, i32::MAX >> 1)); }
+    }
     /// Somebody has to see this part of the screen again.
     pub fn expose(&mut self, r: IRect) { let s = &mut self.vm.ext.fw.screen; s.damage = s.damage.union(&r.sect(&IRect::new(0, 0, s.w, s.h))); crate::fw::view::rt_schedule(&mut self.vm); }
     /// All pixels of the screen as 0xAABBGGRR. Asks for them the first time; they come with the next picture.

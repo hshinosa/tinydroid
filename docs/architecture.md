@@ -79,7 +79,7 @@ A reminder has to come although another app is open, or the home screen. When an
 
 **Memory.** What a guest has loaded stays until its process ends. Beside an app that is until it is left; the home screen begins anew when the work is done, nothing more is to come within two minutes, and nobody is at it.
 
-**On a Mac.** The window tells macOS that it does something its user waits for, or else App Nap would hold back the timers of a hidden one; the Mac may go to sleep all the same. The page, which makes the sounds, is told to go on when nobody sees it (`stay` and `open` in `host/src/unix/mac/window.rs`). When the window is closed, Tinydroid ends, and nothing rings. If an alarm clock is set, the window says so and asks (`data/system/clocks`).
+**On a Mac.** The window tells macOS that it does something its user waits for, or else App Nap would hold back the timers of a hidden one; the Mac may go to sleep all the same. The page, which makes the sounds, is told to go on when nobody sees it (`stay` and `open` in `host/src/unix/mac/window.rs`). While the window cannot be seen (`occlusionState`), its page tells the device `seen 0` (`Machine::seen`), and beats, `eglSwapBuffers` and `lockCanvas` come 250 ms apart (`pulse::see`); a mirrored or recorded screen, and surfaces that fill a queue, keep their pace. Not slower: Unity counts at most a third of a second for one picture. When the window is closed, Tinydroid ends, and nothing rings. If an alarm clock is set, the window says so and asks (`data/system/clocks`).
 
 ### microG
 

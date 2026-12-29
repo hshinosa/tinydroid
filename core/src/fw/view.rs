@@ -715,10 +715,12 @@ pub fn rest(s: &SurfRc) {
 /// on the screen, as on a phone whose buffers are all in use. The main thread is the one that brings it there: it goes on.
 fn wait(vm: &mut Vm, s: &SurfRc) -> Result<(), Trap> {
     let now = vm.host.now();
-    let late = { let m = s.borrow(); m.st == 0 && m.dirty && now < m.at + 60_000_000 };
+    // while nobody sees the window: one picture for each of its slow beats
+    let slow = super::pulse::slow(vm) && s.borrow().line.is_none();
+    let late = { let m = s.borrow(); m.st == 0 && (m.dirty && now < m.at + 60_000_000 || slow && now < m.at + super::pulse::UNSEEN) };
     let l = vm.ext.fw.main_looper as usize;
     if !late || l == 0 || vm.ext.fw.loopers[l].tid == vm.t().id { return Ok(()); }
-    let at = super::pulse::next(vm) + 500_000;
+    let at = if slow { now + 20_000_000 } else { super::pulse::next(vm) + 500_000 };
     vm.t().wake_at = at;
     Err(Trap::Block(Wait::Sleep))
 }

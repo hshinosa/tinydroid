@@ -9,6 +9,9 @@
 //! jerks although nearly all pictures are quick enough. So each is seen the same time after its beat. This time (`lead`) is as short as
 //! can be for an app that is always quick, and longer for others; a phone takes two or three beats for everything. An app that cannot make
 //! so many pictures shows fewer of them, but each at its time. Games are the exception: their players want to see everything at once.
+//!
+//! While nobody can see the window (the host says so: `see`) beats and swaps come only `UNSEEN` apart, as a phone gives none for a screen that is off. Everything with its
+//! own clock (sound, timers, network, a mirrored or recorded screen) goes on as before.
 use crate::vm::*;
 
 /// Without a wish there are about so many pictures a second.
@@ -19,6 +22,9 @@ const SAFE: u64 = 3_500_000;
 const STILL: u64 = 100_000_000;
 /// How many of the last pictures say what the next ones will need
 const MANY: usize = 32;
+/// Between two beats of a window that nobody sees. Not fewer than 3 a second: games that move by the time of their pictures count at most a third of a second for one (Unity),
+/// so with less their clock would fall behind. 4 leaves room for one that waits for two beats.
+pub const UNSEEN: u64 = 250_000_000;
 #[derive(Default)]
 pub struct Pulse {
     /// chosen: so many a second at most; 0: no wish
@@ -44,6 +50,8 @@ pub struct Pulse {
     stir: u64,
     /// when somebody touched the screen last
     pub hand: u64,
+    /// nobody can see the window
+    pub unseen: bool,
     /// what they cost, while somebody measures that
     pub cost: Option<Cost>,
 }
@@ -72,7 +80,7 @@ impl Pulse {
     /// Does something move, because somebody pushed it a moment ago or by itself, so that a pause would be seen? One picture that is late does not end it.
     /// Before the first touch nobody has pushed anything: an app that starts is not in a hurry.
     pub fn busy(&self, now: u64) -> bool { self.hand != 0 && now < self.hand + 2_500_000_000 || self.stir != 0 && now < self.stir + 1_000_000_000 }
-    pub fn set(&mut self, rate: u32, game: bool) { if (rate, game) != (self.rate, self.game) { *self = Pulse { rate: if rate == 0 { 0 } else { rate.clamp(10, 240) }, game, seen: self.seen.take(), cost: self.cost.take(), ..Default::default() }; } }
+    pub fn set(&mut self, rate: u32, game: bool) { if (rate, game) != (self.rate, self.game) { *self = Pulse { rate: if rate == 0 { 0 } else { rate.clamp(10, 240) }, game, seen: self.seen.take(), cost: self.cost.take(), unseen: self.unseen, ..Default::default() }; } }
     /// When the last picture was there
     pub fn shown(&self) -> u64 { self.last }
     /// Time between two beats, as it is now
@@ -177,8 +185,28 @@ pub fn there(vm: &mut Vm, from: u64) {
     super::ledger::there(vm, now);
     if vm.ext.fw.pulse.cost.is_some() { let t = vm.host.spent(); let c = vm.ext.fw.pulse.cost.as_mut().unwrap(); c.each.push(((t.saturating_sub(c.last) / 1000) as u32, (t.saturating_sub(from) / 1000) as u32)); c.last = t; if c.touch != 0 { let l = vm.host.now() - c.touch; c.lag.push((l / 1000) as u32); c.touch = 0; } }
 }
+/// Do beats come slowly now? A screen that is mirrored or recorded is seen.
+pub fn slow(vm: &Vm) -> bool { vm.ext.fw.pulse.unseen && vm.ext.fw.mirrors.none() }
+/// The host's word on whether somebody can see the window. When it is seen again, whatever waits for a slow beat comes with the next quick one.
+pub fn see(vm: &mut Vm, seen: bool) {
+    if vm.ext.fw.pulse.unseen != seen { return; }
+    vm.ext.fw.pulse.unseen = !seen;
+    if !seen { return; }
+    let at = next(vm);
+    let mut wake = vec![];
+    for (l, o) in vm.ext.fw.loopers.iter_mut().enumerate() { for t in o.timers.iter_mut() { if t.1 & super::motion::TIMER == 0 && t.0 > at { t.0 = at; wake.push(l as u32); } } }
+    if vm.ext.fw.rt_at > at { vm.ext.fw.rt_at = at; }
+    // AChoreographer: a timer at the looper (a64/activity.rs). (One that was asked for much later keeps its time.)
+    let mut set = vec![];
+    for (l, b) in vm.proc().beats.iter_mut() { let mut n = false; for x in b.1.iter_mut() { if x.0 > at && x.0 <= at + UNSEEN { x.0 = at; n = true; } } if n { set.push((*l, b.0)); } }
+    for (l, fd) in set { if let Ok(f) = vm.ext.files.get(fd) { if let crate::vfs::FKind::Timer(t, _) = &mut f.borrow_mut().kind { *t = at; } } wake.push(l); }
+    for t in vm.threads.iter_mut().flatten() { if let Wait::Poll(l) = t.wait { if wake.contains(&l) && t.wake_at > at { t.wake_at = at; } } }
+    super::gl::seen(vm, at);
+}
 /// When the next picture is due
-pub fn next(vm: &mut Vm) -> u64 {
+pub fn next(vm: &mut Vm) -> u64 { let at = quick(vm); if slow(vm) { (vm.host.now() / UNSEEN + 1) * UNSEEN } else { at } }
+/// The same as if somebody looked
+pub fn quick(vm: &mut Vm) -> u64 {
     let now = vm.host.now();
     if now >= vm.ext.fw.pulse.ask {
         let (hz, game) = (vm.ext.fw.pulse.rate, vm.ext.fw.pulse.game);
@@ -200,6 +228,7 @@ pub fn speed(vm: &mut Vm) -> u32 { if vm.ext.fw.pulse.every == 0 { next(vm); } (
 /// Threads that do some work for each beat hear of the next one, as everywhere.
 pub fn next_for(vm: &mut Vm, l: u32) -> u64 {
     let at = next(vm);
+    if slow(vm) { return at; }
     let e = vm.ext.fw.pulse.every();
     let used = vm.t().ns + vm.host.now().saturating_sub(vm.since);
     let o = &vm.ext.fw.loopers[l as usize];

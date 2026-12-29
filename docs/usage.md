@@ -200,6 +200,8 @@ In the console, `fps 120` sets it, and `laju 5` counts for five seconds how many
 
 If an app is too heavy for the chosen rate, it gets an even fraction of it, for example 60 instead of 120. Games do not: each of their frames is shown as soon as it is there.
 
+In Tinydroid.app on a Mac, while nobody can see the window (covered completely, minimised, hidden, or on another desktop) apps get only 4 frames a second, to save the battery. Sound, downloads, alarms, timers, notifications and a screen that an app records go on as always, and full speed is back when the window is seen. A window that is partly visible counts as seen. A game goes on, but slowly: what it does once in each frame (a few do their network or their counting that way) happens 4 times a second, and one that waits for two frames between two of its own moves slower than the clock.
+
 ## Rotation, full screen and keys
 
 The device turns when an app asks for it. Rotation and full screen are remembered for each app.
