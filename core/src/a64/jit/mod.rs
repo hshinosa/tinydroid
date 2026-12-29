@@ -359,7 +359,7 @@ impl Jit {
     /// What a hand needs before it can go anywhere without asking
     fn equip(&mut self, me: usize, careful: bool) {
         let q = &mut self.near[me][careful as usize];
-        if q.is_empty() { *q = vec![[0; 2]; NEAR as usize / 4 + 1]; wipe(q, self.st.far); }
+        if q.is_empty() { *q = vec![[0; 2]; NEAR as usize / 4 + 1]; q[0] = [0, self.st.far]; }
         if OWN[me].counts.load(Relaxed).is_null() { OWN[me].counts.store(Box::into_raw((0..self.slots).map(|_| AtomicU32::new(0)).collect::<Box<[AtomicU32]>>()) as *mut AtomicU32, Release); }
     }
     /// Everybody may know where the tables are now.
