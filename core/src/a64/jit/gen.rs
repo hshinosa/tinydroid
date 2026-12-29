@@ -74,7 +74,7 @@ struct Ins { i: u32, f: Info }
 struct Out { from: Vec<usize>, pc: u64, how: u64, dirty: (u64, u32), fl: Fl, saved: bool, need: u8, hot: bool, /* the registers are not loaded yet */ bare: bool }
 
 /// What translating a unit gives. Places in the code count from its start.
-pub struct Unit { pub code: Vec<u8>, pub lo: u64, pub hi: u64, /* guest address, place */ pub entries: Vec<(u64, u32)>, /* places behind a call of `miss` */ pub outs: Vec<u32>, pub traps: Vec<Trap>, pub map: [u8; 32], pub vmap: [u8; 32], pub ins: u32, pub blocks: Vec<(u64, u32)>, pub slow: Vec<u32>, /* only right while nobody else runs */ pub lone: bool }
+pub struct Unit { pub code: Vec<u8>, pub lo: u64, pub hi: u64, /* guest address, place */ pub entries: Vec<(u64, u32)>, /* places behind a call of `miss` */ pub outs: Vec<u32>, pub traps: Vec<Trap>, pub map: [u8; 32], pub vmap: [u8; 32], pub ins: u32, pub blocks: Vec<(u64, u32)>, pub slow: Vec<u32>, /* only right while nobody else runs */ pub lone: bool, /* for the profile: where the code of each instruction starts, counted from `lo`; u32::MAX: what follows belongs to none */ pub marks: Vec<(u32, u32)> }
 #[derive(Clone, Copy, Debug)]
 pub struct Trap { pub at: u32, pub pc: u64, pub fl: Fl, /* registers of this machine, by their places in HOSTS and then VHOSTS, that `Cpu` does not know about */ pub dirty: u32 }
 
@@ -317,6 +317,7 @@ impl Gen {
     // ---- the code ----
     fn unit(mut self) -> Unit {
         let mut entries = vec![];
+        let (marked, mut marks) = (super::super::prof::on(), vec![]);
         let left = |g: &mut Gen, n: u32| g.a.alu_i(SUB, false, LEFT, n as i32);
         for k in 0..self.bl.len() {
             let (pc, at, n, canon, head, entry) = { let b = &self.bl[k]; (b.pc, b.at, b.n, b.canon, b.head, b.entry) };
@@ -343,6 +344,7 @@ impl Gen {
                 if self.done.contains(&(at + q)) { continue; }
                 self.at = at + q;
                 self.pc = pc + q as u64 * 4;
+                if marked { marks.push((self.a.len() as u32, ((self.pc - self.lo) / 4) as u32)); }
                 self.i = self.ins[at + q].i;
                 let f = self.ins[at + q].f;
                 self.need = l[q];
@@ -353,6 +355,7 @@ impl Gen {
             }
             if self.ins[at + n - 1].f.k == K::Op { self.go(k, 1, pc + n as u64 * 4); }
         }
+        if marked { marks.push((self.a.len() as u32, u32::MAX)); }
         // ways in
         for k in 0..self.bl.len() {
             let (pc, n, head, entry) = { let b = &self.bl[k]; (b.pc, b.n, b.head, b.entry) };
@@ -411,7 +414,7 @@ impl Gen {
         for (j, k) in std::mem::take(&mut self.fix) { let d = (self.bl[k].lab as i64 - j as i64 - 4) as i32; self.a.b[j..j + 4].copy_from_slice(&d.to_le_bytes()); }
         let hi = self.bl.last().map_or(self.lo, |b| b.pc + b.n as u64 * 4);
         let blocks = self.bl.iter().filter(|b| b.canon).map(|b| (b.pc, b.lab as u32)).collect();
-        Unit { lo: self.lo, hi, entries, outs: self.links, traps: self.traps, map: self.map, vmap: self.vmap, ins: self.ins.len() as u32, blocks, slow: self.slow, lone: self.lone, code: self.a.b }
+        Unit { lo: self.lo, hi, entries, outs: self.links, traps: self.traps, map: self.map, vmap: self.vmap, ins: self.ins.len() as u32, blocks, slow: self.slow, lone: self.lone, marks, code: self.a.b }
     }
     /// The five bytes of a call or jump end at p + 4: let them lead to `at`.
     fn call_at(&mut self, p: usize, at: usize) { let d = (at as i64 - p as i64 - 4) as i32; self.a.b[p..p + 4].copy_from_slice(&d.to_le_bytes()); }

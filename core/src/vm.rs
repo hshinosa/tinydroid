@@ -1150,6 +1150,7 @@ impl Vm {
             self.room(strict && pick == front, now);
             if strict { self.limit(pick, front, now, soon); } else { self.due = u64::MAX; }
             let gc = self.heap.gc_ns;
+            crate::a64::prof::thread(pick);
             crate::interp::run(self, t, if self.slice != 0 { self.slice } else if pick == self.main_tid || pick == front { 60_000 } else { 20_000 });
             self.serve(t);
             if t.dead && !t.host { self.free_thread(pick); }
@@ -1157,6 +1158,11 @@ impl Vm {
             self.gc_between();
             let before = std::mem::replace(&mut now, self.host.now());
             crate::fw::ledger::turn(self, pick, now, now - before, self.heap.gc_ns - gc);
+            if crate::a64::prof::on() {
+                use crate::a64::prof;
+                prof::thread(0);
+                prof::left(pick, match self.threads.get(pick as usize) { Some(Some(t)) if !t.dead => if t.wait != Wait::None { prof::BLOCKED } else { prof::READY }, _ => 0 });
+            }
             if let Some(Some(t)) = self.threads.get_mut(pick as usize) {
                 t.ns += now - before;
                 // what somebody does for the main thread costs him as little as it. That one has turns without asking what it had: it does not run away from the others

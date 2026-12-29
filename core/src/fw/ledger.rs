@@ -371,6 +371,7 @@ pub fn tick(vm: &mut Vm, now: u64) {
     let _ = write!(s, "; screen {w}x{h}{}", vm.host.way(count));
     vm.log(5, "tinydroid", &s);
     vm.ext.fw.ledger = Ledger { slow: keep.slow + !game as u32, told: keep.told + game as u32, ..keep };
+    if crate::a64::prof::on() { for line in crate::a64::prof::report(vm) { vm.log(5, "tinydroid", &line); } }
     if game { begin(vm, now); }
 }
 fn moved(vm: &mut Vm, now: u64) {

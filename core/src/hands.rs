@@ -88,6 +88,8 @@ pub fn greet(f: fn(usize)) { *GREET.lock().unwrap() = Some(f); }
 pub fn hello(k: usize) { let g = *GREET.lock().unwrap(); if let Some(f) = g { f(k); } }
 #[inline(always)]
 pub fn many() -> bool { jit::many() }
+/// How many there are
+pub fn count() -> u32 { THERE.load(Relaxed) + 1 }
 
 /// They touch nothing of the app at the moment: they sleep, or wait for the lock.
 static OFF: [AtomicBool; MOST + PAINTERS] = [const { AtomicBool::new(false) }; MOST + PAINTERS];
@@ -131,6 +133,7 @@ fn queue() -> MutexGuard<'static, ()> {
 static AWAKE: AtomicU64 = AtomicU64::new(0);
 #[allow(static_mut_refs)]
 fn take() {
+    let _p = crate::a64::prof::enter(crate::a64::prof::BIG, 0);
     let g = match BIG.try_lock() { Ok(g) => g, _ => {
         let since = &SINCE[jit::me()];
         since.store(clock().max(1), SeqCst);
@@ -224,6 +227,7 @@ pub fn under<R>(f: impl FnOnce() -> R) -> R {
 }
 /// The first hand has nothing to do for a while: `f` sleeps, unless somebody has called already. Others may touch the device meanwhile, and may ring.
 pub fn sleep(f: impl FnOnce()) {
+    let _p = crate::a64::prof::enter(crate::a64::prof::IDLE, 0);
     if !many() { return f(); }
     ASLEEP.store(true, SeqCst);
     if !CALL.load(SeqCst) { spent(2, || aside(|| off(f))); }
@@ -413,10 +417,12 @@ fn work(vm: usize, k: usize) {
 fn rest(seen: u32, ns: Option<u64>) {
     IDLE.fetch_add(1, SeqCst);
     leave();
+    let p = crate::a64::prof::enter(crate::a64::prof::IDLE, 0);
     spent(2, || off(|| {
         let (g, same) = (BED.lock().unwrap_or_else(|e| e.into_inner()), |_: &mut ()| MORE.load(SeqCst) == seen);
         match ns { Some(n) => drop(WORK.wait_timeout_while(g, std::time::Duration::from_nanos(n), same)), None => drop(WORK.wait_while(g, same)) }
     }));
+    drop(p);
     take();
     IDLE.fetch_sub(1, SeqCst);
 }
@@ -426,7 +432,9 @@ fn idle_(vm: &mut Vm, seen: u32, now: u64, until: u64) {
     let h: *const dyn Host = &*vm.host;
     IDLE.fetch_add(1, SeqCst);
     leave();
+    let p = crate::a64::prof::enter(crate::a64::prof::IDLE, 0);
     spent(2, || off(|| loop { for _ in 0..60 { if MORE.load(Relaxed) != seen { return; } std::hint::spin_loop(); } if unsafe { (*h).now() } >= end { return; } }));
+    drop(p);
     take();
     IDLE.fetch_sub(1, SeqCst);
     // under the lock nobody can add anything unseen
@@ -475,6 +483,10 @@ fn turn(vm: &mut Vm, t: &'static mut Thread, k: u8, until: u64) {
     let c = vm.ctx().unwrap();
     let p = vm.proc();
     let told = &mut unsafe { &mut *(&mut vm.ext.fw as *mut crate::fw::Fw) }.ledger;
+    use crate::a64::prof;
+    let tid = t.id;
+    prof::thread(tid);
+    prof::left(tid, prof::READY);
     use crate::fw::ledger::{self, ticks};
     let mut calls = 0u32;
     loop {
@@ -495,7 +507,9 @@ fn turn(vm: &mut Vm, t: &'static mut Thread, k: u8, until: u64) {
                 let nr = c.cpu.x[8];
                 let a = [c.cpu.x[0], c.cpu.x[1], c.cpu.x[2], c.cpu.x[3], c.cpu.x[4], c.cpu.x[5]];
                 let from = if told.on { ticks() } else { 0 };
+                let p = prof::enter(prof::KERNEL, nr as u32);
                 let r = proc::kernel(vm, c, nr, a);
+                drop(p);
                 if told.on { told.add(ledger::KERNEL, from); }
                 // there is room in a pipe again, or somebody has closed one: others may wait for that
                 if vm.ext.files.stirred { crate::natives::io::wake_io(vm); }
@@ -513,7 +527,9 @@ fn turn(vm: &mut Vm, t: &'static mut Thread, k: u8, until: u64) {
                 #[cfg(feature = "trace")]
                 hle::holders::call(c);
                 let from = if told.on { ticks() } else { 0 };
+                let p = prof::enter(prof::HLE, n as u32);
                 let r = crate::a64::trap::catch(|| hle::get(n)(vm, c));
+                drop(p);
                 if told.on { told.add(ledger::OWN, from); }
                 match r {
                     Some(Ok(v)) => { c.pend = Pend::None; c.cpu.w(0, v); c.cpu.pc = c.cpu.x[30]; if c.tail != 0 { c.cpu.x[30] = c.tail; c.tail = 0; } }
@@ -530,6 +546,9 @@ fn turn(vm: &mut Vm, t: &'static mut Thread, k: u8, until: u64) {
     t.ns += used;
     t.far += used;
     t.on = 0;
+    // (it has gone home if it is not out any more)
+    prof::thread(0);
+    prof::left(tid, if t.dead { 0 } else if t.wait != Wait::None { prof::BLOCKED } else if t.out { prof::READY } else { prof::HOME });
     LAST.store(now, Relaxed);
 }
 /// The thread of this moment waits for a lock in the middle of something that nobody can put off. Whoever has it may be a thread that has to wait

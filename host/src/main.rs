@@ -387,6 +387,9 @@ fn run(mut o: Opt, raw: Vec<String>) -> Result<(), String> {
     if let Some(l) = &o.speaks { o.cfg.locale = l.clone(); }
     // the settings of the device can say so, too
     if chosen(&o.data, "safe=1") { disk::SAFE.store(true, std::sync::atomic::Ordering::Relaxed); }
+    // where do the threads of apps spend their time? Lines about that go into the log
+    #[cfg(unix)]
+    if std::env::var_os("TINYDROID_PROFILE").is_some() || chosen(&o.data, "profile=1") { os::prof::start(); }
     // (a program may start others)
     let _ = prog::WITH.set({
         let mut v: Vec<String> = [("--sys", &o.sys), ("--data", &o.data), ("--share", &o.share), ("--locale", o.speaks.as_ref().unwrap_or(&String::new()))].into_iter().filter(|x| !x.1.is_empty()).flat_map(|x| [x.0.to_string(), x.1.clone()]).collect();

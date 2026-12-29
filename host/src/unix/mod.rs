@@ -15,6 +15,7 @@ pub use mac::{gl, one, page};
 pub mod one;
 #[cfg(not(target_os = "macos"))]
 pub mod page;
+pub mod prof;
 pub mod sock;
 /// Error numbers are those of Linux.
 #[cfg(target_os = "macos")]

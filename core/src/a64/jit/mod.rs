@@ -15,6 +15,7 @@ pub mod x86;
 #[cfg(test)]
 pub(crate) mod test;
 use super::cpu::*;
+use super::prof;
 use super::trap::{self, Regs};
 use gen::*;
 use std::collections::HashMap;
@@ -92,6 +93,10 @@ pub struct Jit {
     /// Instructions with numbers that raise the alarm of the processor (see `alarm`), and how often they did; when some were taken out last, and
     /// whether others wait for that
     odd: HashMap<u64, u32>, calm: Option<std::time::Instant>, more: bool,
+    /// For the profile (prof.rs): for the unit whose code is at this place, where the code of each instruction starts
+    marks: HashMap<u32, Box<[(u32, u32)]>>,
+    /// What the counts were at the last report
+    told: Stats,
 }
 /// So often an instruction may raise the alarm before the interpreter gets it for good
 const ALARMS: u32 = 4;
@@ -219,7 +224,7 @@ fn more(x: &AtomicU64, n: u64) { x.store(x.load(Relaxed) + n, Relaxed); }
 #[repr(align(128))]
 struct Lone(Mutex<()>);
 static LOCK: Lone = Lone(Mutex::new(()));
-fn lock() -> Option<MutexGuard<'static, ()>> { if many() { Some(LOCK.0.lock().unwrap_or_else(|e| e.into_inner())) } else { None } }
+fn lock() -> Option<MutexGuard<'static, ()>> { if many() { let _p = prof::enter(prof::LOCK, 0); Some(LOCK.0.lock().unwrap_or_else(|e| e.into_inner())) } else { None } }
 /// Which of them am I? 0 is the one that everything began in.
 thread_local! { static ME: std::cell::Cell<usize> = const { std::cell::Cell::new(0) }; }
 #[inline(always)]
@@ -232,6 +237,7 @@ struct Alone;
 impl Alone {
     fn new() -> Alone {
         if many() {
+            let _p = prof::enter(prof::ALONE, 0);
             ALL.alone.store(me() as u32 + 1, SeqCst);
             ALL.gate.store(true, SeqCst);
             for (k, x) in OWN.iter().enumerate() { let mut n = 0; while k != me() && !x.inside.load(SeqCst).is_null() { n += 1; if n < 200 { std::hint::spin_loop(); } else { std::thread::yield_now(); } } }
@@ -284,7 +290,7 @@ pub fn has_aes() -> bool { std::arch::is_x86_feature_detected!("aes") && std::ar
 pub fn provide(s: Space, less: bool) {
     use std::arch::is_x86_feature_detected as f;
     let v3 = !less && f!("avx2") && f!("bmi1") && f!("bmi2") && f!("lzcnt");
-    let mut j = Box::new(Jit { s, all_of: s.len, top: 0, free: s.len, high: 0, st: Stubs::default(), tabs: [Tab::new(), Tab::new()], near: (0..HANDS).map(|_| [vec![], vec![]]).collect(), old: vec![], slots: COUNTS, regions: vec![], split: 0, turned: None, press: 0, notes: vec![], has: (v3, v3, v3 && f!("fma")), traps: s.traps, touched: 0, often: OFTEN, step: STEP, all: false, greedy: false, stats: Stats::default(), slow: Default::default(), odd: HashMap::new(), calm: None, more: false });
+    let mut j = Box::new(Jit { s, all_of: s.len, top: 0, free: s.len, high: 0, st: Stubs::default(), tabs: [Tab::new(), Tab::new()], near: (0..HANDS).map(|_| [vec![], vec![]]).collect(), old: vec![], slots: COUNTS, regions: vec![], split: 0, turned: None, press: 0, notes: vec![], has: (v3, v3, v3 && f!("fma")), traps: s.traps, touched: 0, often: OFTEN, step: STEP, all: false, greedy: false, stats: Stats::default(), slow: Default::default(), odd: HashMap::new(), calm: None, more: false, marks: HashMap::new(), told: Stats::default() });
     j.stubs();
     if j.all_of > USUAL { j.room(unsafe { GAME }); }
     unsafe { J = Some(j); ON = 2; }
@@ -487,6 +493,7 @@ impl Jit {
         let _alone = Alone::new();
         self.regions = vec![];
         self.notes = vec![];
+        self.marks.clear();
         (self.split, self.turned, self.press) = (0, None, 0);
         for o in &OWN { let t = o.counts.load(Relaxed); if !t.is_null() { for k in 0..self.slots { unsafe { (*t.add(k)).store(0, Relaxed); } } } }
         self.tabs = [Tab::new(), Tab::new()];
@@ -542,6 +549,7 @@ impl Jit {
         if let Some(t) = self.turned.replace(now) { match (now - t).as_millis() { 0..2000 => self.press = (self.press + 1).min(6), 2000..8000 => {} _ => self.press = self.press.saturating_sub(1) } }
     }
     fn translate(&mut self, pc: u64, careful: bool, all: bool) -> Option<u32> {
+        let _p = prof::enter(prof::TRANSLATE, 0);
         let t = std::time::Instant::now();
         self.clear();
         // in front of it stands where its part of the program starts: whoever comes out of it asks for that
@@ -583,6 +591,7 @@ impl Jit {
         // nobody else is there: nobody looks into the old ones, because everybody asks anew where the table is whenever he comes
         if !many() { self.old.clear(); }
         ALL.enough.store(self.enough(), Relaxed);
+        if prof::on() { self.marks.insert(at as u32, u.marks.into_boxed_slice()); }
         let host = at as u32 + u.entries.iter().find(|e| e.0 == pc).unwrap().1;
         for i in &u.slow { *self.slow.entry(*i).or_default() += 1; }
         self.stats.entries += u.entries.len() as u64;
@@ -683,6 +692,7 @@ fn class(i: u32) -> String { format!("{:08x}", if i >> 25 & 7 == 7 { if i >> 24 
 pub(crate) static mut EXACT: bool = false;
 /// Called by translated code: one instruction that has no translation. Not 0 if something came up.
 extern "sysv64" fn slow(c: *mut Cpu, pc: u64) -> u64 {
+    let _p = prof::enter(prof::SLOW, 0);
     let c = unsafe { &mut *c };
     let i = unsafe { *(pc as usize as *const u32) };
     c.flags_in();
@@ -722,6 +732,7 @@ fn since() -> u64 { if unsafe { GAME } { crate::fw::ledger::ticks() } else { 0 }
 /// Like `Cpu::interpret`, but what runs often gets translated. `n` and the second result are a measure of time, so that
 /// threads get equal parts of it: one instruction that is translated, a tenth of one that is interpreted.
 pub fn run(c: &mut Cpu, n: u32) -> (Stop, u32) {
+    let _p = prof::enter(prof::RUN, 0);
     let j = jit().unwrap();
     let crowd = many();
     let me = if crowd { me() } else { 0 };
@@ -767,7 +778,9 @@ pub fn run(c: &mut Cpu, n: u32) -> (Stop, u32) {
             link = None;
             (c.halt, c.blocks) = (false, 1);
             let t0 = since();
+            let p = prof::enter(prof::INTERP, 0);
             let (s, k) = c.stroll((c.left / one).max(1) as u32);
+            drop(p);
             if t0 != 0 { more(&own.slowly, crate::fw::ledger::ticks().wrapping_sub(t0)); }
             own.inside.store(null_mut(), Release);
             more(&own.walked, c.blocks as u64);
@@ -797,7 +810,9 @@ pub fn run(c: &mut Cpu, n: u32) -> (Stop, u32) {
                 more(&own.walked, 1);
                 let l = c.left.max(1) as u32;
                 let t0 = since();
+                let p = prof::enter(prof::INTERP, 0);
                 let (s, k) = c.walk(l);
+                drop(p);
                 if t0 != 0 { more(&own.slowly, crate::fw::ledger::ticks().wrapping_sub(t0)); }
                 c.left -= k as i32 * one;
                 match s { Stop::Budget => continue, s => return (s, used(c)) }
@@ -825,7 +840,9 @@ pub fn run(c: &mut Cpu, n: u32) -> (Stop, u32) {
         c.mx = if careful { mxcsr(c.fpcr) } else if j.traps { QUICK } else { PLAIN };
         c.flags_out();
         let (from, had) = (c.pc, c.left);
+        let p = prof::enter(prof::CODE, 0);
         let r = enter(c, to);
+        drop(p);
         // what the code says about its ways out is there as long as we are inside
         let way = if matches!(r, MISS | BRK | INTP) { j.goal(c.site) } else { (0, 0) };
         let when = ALL.era.load(Relaxed);
@@ -934,6 +951,30 @@ pub fn fault(r: &mut Regs) -> bool {
     r.ip = j.st.leave;
     r.flags &= !0x400;
     true
+}
+/// For each of these addresses in translated code: the unit (where its instructions start and end) and which of them it is, counted from the start;
+/// past the end for code of the unit that belongs to none. None: not in a unit.
+pub fn units_at(ips: impl Iterator<Item = u64>) -> Vec<Option<(u64, u64, u32)>> {
+    let _held = lock();
+    let Some(j) = jit() else { return ips.map(|_| None).collect() };
+    ips.map(|ip| {
+        let at = ip.wrapping_sub(j.s.rx as u64) as usize;
+        if at >= j.s.len { return None; }
+        let r = &j.regions[j.region(at)?];
+        let off = at as u32 - r.at;
+        let none = r.wide / 4;
+        let ins = j.marks.get(&r.at).map_or(none, |m| { let k = m.partition_point(|x| x.0 <= off); if k == 0 || m[k - 1].1 == u32::MAX { none } else { m[k - 1].1 } });
+        Some((r.lo, r.hi(), ins))
+    }).collect()
+}
+/// What the translator has done since this was asked last
+pub fn changes() -> String {
+    let _held = lock();
+    let Some(j) = jit() else { return "no translator".into() };
+    let mut s = j.stats;
+    for o in &OWN { for (n, x) in [(&mut s.trips, &o.trips), (&mut s.looks, &o.looks), (&mut s.stops, &o.stops), (&mut s.walked, &o.walked)] { *n += x.load(Relaxed); } }
+    let t = std::mem::replace(&mut j.told, s);
+    format!("translator: {} units, {} KiB of {} there, {} forgotten, {} thrown out, {} flushes, {} traps, {} faults, {} ways out of translated code, {} searches, {} stops, {} blocks interpreted, {} hands", s.units - t.units, j.held() >> 10, j.s.len >> 10, s.gone - t.gone, s.ago - t.ago, s.flushes - t.flushes, s.traps - t.traps, s.faults - t.faults, s.trips - t.trips, s.looks - t.looks, s.stops - t.stops, s.walked - t.walked, if many() { crate::hands::count() } else { 1 })
 }
 /// The guest changes the memory in [a, a + n), or gives it back: translations of code in there are not true any more.
 pub fn invalidate(a: u64, n: u64) {

@@ -473,6 +473,8 @@ fn go(vm: &mut Vm, budget: u32, nudged: bool) -> NRes {
     let told = &mut unsafe { &mut *(&mut vm.ext.fw as *mut crate::fw::Fw) }.ledger;
     use crate::fw::ledger::{self, ticks};
     if let Some(t) = c.trap.take() { return Err(t); }
+    use super::prof;
+    if prof::on() { prof::thread(vm.t().id); }
     loop {
         if c.sigpend & !c.sigmask != 0 {
             // It came home with something that is not done yet, a call or its return to Java. That is asked again after the handler, which has registers of its own
@@ -513,7 +515,9 @@ fn go(vm: &mut Vm, budget: u32, nudged: bool) -> NRes {
                 // the kernel believes nothing: an address where nothing is gives an error and no signal. Whoever looks for the way
                 // through the stack of a thread that fell asks for many of them
                 let from = if told.on { ticks() } else { 0 };
+                let p_ = prof::enter(prof::KERNEL, nr as u32);
                 let r = kernel(vm, c, nr, a);
+                drop(p_);
                 if told.on { told.add(ledger::KERNEL, from); }
                 match r {
                     Ok(v) => { if vm.trace & T_SVC != 0 { let n = c.tid; vm.log(3, "svc", &format!("[{n}] {nr}({:x}, {:x}, {:x}, {:x}) = {:x}", a[0], a[1], a[2], a[3], v)); } if nr != 139 { c.pend = Pend::None; } c.cpu.w(0, v); if vm.next != 0 { if end != u64::MAX && nr == 98 { crate::hands::short(vm, c, begun); } return Err(Trap::Yield); } }
@@ -548,7 +552,9 @@ fn go(vm: &mut Vm, budget: u32, nudged: bool) -> NRes {
                 hle::holders::call(c);
                 // these believe what the app says about addresses
                 let from = if told.on { ticks() } else { 0 };
+                let p_ = prof::enter(prof::HLE, n as u32);
                 let r = super::trap::catch(|| f(vm, c));
+                drop(p_);
                 if told.on { told.add(if n >= super::gl::FIRST { ledger::GL } else { ledger::OWN }, from); }
                 let r = match r { Some(r) => r, None => {
                     c.cpu.pc -= 4;
@@ -799,6 +805,7 @@ pub fn wake_futex(vm: &mut Vm, addr: u64, n: u32) -> u64 {
     // who is woken goes next, on the hand it belongs to
     if in_ != 0 { if vm.next == 0 { vm.next = in_; } if ids.contains(&vm.main_tid) { vm.woke(vm.main_tid); } }
     crate::hands::woken(vm, out, in_ != 0);
+    for i in &ids { super::prof::left(*i, super::prof::READY); }
     let p = vm.proc();
     for i in ids { if let Some(c) = p.ctx.get_mut(&i) { if c.pend != Pend::None { c.pend = Pend::Futex(true); } } }
     k as u64
