@@ -678,6 +678,8 @@ impl Gen {
             0 if v => self.structs(),
             0 => {
                 let (sz, o2, l, o1) = ((i >> 30) as u8, i >> 23 & 1 != 0, i >> 22 & 1 != 0, i >> 21 & 1 != 0);
+                // two at a time: LDXP and STXP (CASP has no size that has one)
+                if o1 && !o2 && sz >= 2 { return if l { self.load_pair() } else { self.store_pair() }; }
                 if o1 { return self.call_slow(); }
                 if o2 {
                     let m = self.ea(n, 0);
@@ -773,6 +775,79 @@ impl Gen {
                 if mode & 1 != 0 { self.bump(n, off); }
             }
         }
+    }
+
+    /// LDXP: what LDXR does, twice. It need not be one moment for both: the STXP that follows finds that out.
+    fn load_pair(&mut self) {
+        let i = self.i;
+        let (w, two) = (i >> 30 == 3, (i >> 10 & 31) as usize);
+        let m = self.ea(rn(i), 0);
+        for (h, d) in [(RAX, 0), (RDX, if w { 8 } else { 4 })] { self.trap(); self.a.mov(w, h, at(m.b, d)); }
+        self.a.store(true, cpu(offset_of!(Cpu, excl)), m.b);
+        for (k, h) in [RAX, RDX].into_iter().enumerate() { self.a.store(true, cpu(offset_of!(Cpu, seen) + k * 8), h); }
+        self.put(rd(i), RAX);
+        self.put(two, RDX);
+    }
+    /// STXP. For several threads at once it is one exchange of 8 or 16 bytes, of what was read for what is to be there.
+    fn store_pair(&mut self) {
+        let i = self.i;
+        let (w, t, t2, n) = (i >> 30 == 3, rd(i), (i >> 10 & 31) as usize, rn(i));
+        let (excl, seen) = (cpu(offset_of!(Cpu, excl)), cpu(offset_of!(Cpu, seen)));
+        let seen2 = cpu(offset_of!(Cpu, seen) + 8);
+        if self.many && w && !std::arch::is_x86_feature_detected!("cmpxchg16b") { return self.call_slow(); }
+        self.clob();
+        let m = self.ea(n, 0);
+        self.a.movi(RDX, 1);
+        self.a.alu_m(CMP, true, excl, m.b);
+        let j = self.a.jcc_(NE);
+        if !self.many {
+            self.lone = true;
+            self.write(2 + w as u8, t, m);
+            self.write(2 + w as u8, t2, at(m.b, if w { 8 } else { 4 }));
+            self.a.movi(RDX, 0);
+        } else {
+            // what is not aligned is a mistake of the program; the interpreter knows what comes of it
+            self.a.test8_i(Rm::R(m.b), if w { 15 } else { 7 });
+            let odd = self.a.jcc_(NE);
+            self.later(vec![odd]);
+            // a fault has to happen here, while every register still holds what it should: this writes what is there
+            self.trap();
+            self.a.u8(0xf0);
+            self.a.alu_i(OR, true, m, 0);
+            // the address, and RBX and RSI, which have registers of the guest, out of the way
+            self.a.mov(true, RDX, m.b);
+            self.a.store(true, at(RSP, 0), RBX);
+            self.a.store(true, at(RSP, 8), RSI);
+            for r in [t2, t] {
+                if r == 31 { self.a.movi(RAX, 0); self.a.push(RAX); } else { match self.rm(r) { Rm::R(h) => self.a.push(h), Rm::M(m) => self.a.push_m(m), Rm::P(_) => unreachable!() } }
+            }
+            self.a.mov(true, RSI, RDX);
+            self.a.pop(if w { RBX } else { RAX });
+            self.a.pop(if w { RCX } else { RDX });
+            if w {
+                self.a.mov(true, RAX, seen);
+                self.a.mov(true, RDX, seen2);
+                // lock cmpxchg16b [rsi]
+                for b in [0xf0, 0x48, 0x0f, 0xc7, 0x0e] { self.a.u8(b); }
+            } else {
+                // the two halves of each as one number of 8 bytes
+                self.a.shift_i(SHL, true, RDX, 32);
+                self.a.mov(false, RAX, RAX);
+                self.a.alu(OR, true, RDX, RAX);
+                self.a.mov(false, RCX, seen2);
+                self.a.shift_i(SHL, true, RCX, 32);
+                self.a.mov(false, RAX, seen);
+                self.a.alu(OR, true, RAX, RCX);
+                self.a.cmpxchg(3, at(RSI, 0), RDX);
+            }
+            self.a.setcc(NE, RDX);
+            self.a.movzx(0, RDX, Rm::R(RDX));
+            self.a.mov(true, RBX, at(RSP, 0));
+            self.a.mov(true, RSI, at(RSP, 8));
+        }
+        self.a.store_i(true, excl, 0);
+        self.a.to(j);
+        self.put(rm(i), RDX);
     }
 
     // ---- all but the last instruction of a block ----
