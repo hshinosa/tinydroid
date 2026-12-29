@@ -122,6 +122,10 @@ public final class Setelan {
     public static final String[] GL = { "auto", "gpu", "cpu" };
     public static String gl() { return get("gl", "auto"); }
     public static void gl(String v) { put("gl", v.equals("auto") ? null : v); }
+    /** The screen, as "width x height x dots per inch": nothing for the one that fits on this computer. The window of the Mac makes it, so it holds from the next start of Tinydroid on. */
+    public static final String[] SCREEN = { "", "1080x2316x450" };
+    public static String screen() { return get("screen", ""); }
+    public static void screen(String v) { put("screen", v.isEmpty() ? null : v); }
     /** Do pictures that the graphics card has drawn go into the window by themselves? */
     public static boolean straight() { return !get("straight", "1").equals("0"); }
     public static void straight(boolean on) { put("straight", on ? null : "0"); }

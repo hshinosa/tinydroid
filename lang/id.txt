@@ -1333,3 +1333,15 @@ Buka Pengaturan Sistem
 
 The app waits for a debugger
 Aplikasi menunggu debugger
+
+Screen
+Layar
+
+The biggest usual size that this computer's screen shows without scaling.
+Ukuran umum terbesar yang muat di layar komputer ini tanpa diperkecil.
+
+Long and narrow, as on many large phones. Games have more to draw.
+Panjang dan ramping, seperti di banyak ponsel besar. Game harus menggambar lebih banyak.
+
+Applies the next time you open Tinydroid.
+Berlaku saat Tinydroid dibuka lagi.

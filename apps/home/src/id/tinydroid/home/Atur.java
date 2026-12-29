@@ -81,6 +81,12 @@ public class Atur extends Activity {
             news = row(l, tr("Notifications on the desktop"), news(), false, Setelan::desktop, () -> Setelan.desktop(!Setelan.desktop()));
         }
         if (Setelan.desk()) {
+            section(l, tr("Screen"));
+            String[] screen = { tr("Automatic"), "1080 x 2316" }, as = { tr("The biggest usual size that this computer's screen shows without scaling."), tr("Long and narrow, as on many large phones. Games have more to draw.") };
+            for (int i = 0; i < Setelan.SCREEN.length; i++) { String n = Setelan.SCREEN[i]; row(l, screen[i], as[i], true, () -> Setelan.screen().equals(n), () -> Setelan.screen(n)); }
+            t = text(tr("Applies the next time you open Tinydroid."), 13, 0xff5b6b8a, "sans-serif");
+            t.setPadding(dp(20), 0, dp(20), dp(8));
+            l.addView(t);
             section(l, tr("Battery"));
             row(l, tr("Pause apps while the window is hidden"), tr("After a few seconds in which nobody can see the window, the app is paused as on a phone whose screen is off. Not while it plays music or video, is in a call or records the screen."), false, Setelan::pauses, () -> Setelan.pauses(!Setelan.pauses()));
         }

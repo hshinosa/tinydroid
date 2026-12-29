@@ -63,7 +63,7 @@ pub fn run(o: &mut Opt, args: &[String]) -> ! {
         t.args.extend(["--data".into(), t.data.clone()]);
         if !has("--adb") && !has("--no-adb") { t.args.push("--adb".into()); }
         if has("--size") { t.dev = (o.cfg.w, o.cfg.h); } else {
-            let (w, h, d) = fit();
+            let (w, h, d) = chosen(&crate::disk::text(format!("{}/data/system/prefs", t.data)).unwrap_or_default()).unwrap_or_else(|| fit());
             t.dev = (w, h);
             t.args.extend(["--size".into(), format!("{w}x{h}")]);
             if !has("--dpi") { t.args.extend(["--dpi".into(), d.to_string()]); }
@@ -93,6 +93,13 @@ unsafe fn fit() -> (i32, i32, i32) {
     if m.is_null() { return (720, 1280, 320); }
     let (a, k) = (rect(m, c"visibleFrame"), send!(m, c"backingScaleFactor"; f64));
     [(900, 1600, 400), (720, 1280, 320), (600, 1066, 266), (540, 960, 240), (480, 854, 213)].into_iter().find(|s| s.0 as f64 <= a.w * k && s.1 as f64 <= (a.h - 28.) * k).unwrap_or((432, 768, 192))
+}
+
+/// The screen that somebody has chosen in Settings (`Setelan.screen`), as "1080x2316x450". It may be bigger than this one: then the window shows it smaller.
+fn chosen(prefs: &str) -> Option<(i32, i32, i32)> {
+    let mut v = prefs.lines().find_map(|l| l.strip_prefix("screen="))?.trim().split('x').map(|n| n.parse().ok());
+    let r = (v.next()??, v.next()??, v.next()??);
+    (v.next().is_none() && (320..=4096).contains(&r.0) && (320..=4096).contains(&r.1) && (120..=800).contains(&r.2)).then_some(r)
 }
 
 // ---- the device ----
