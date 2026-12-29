@@ -15,6 +15,7 @@ fn start(less: bool) -> MutexGuard<'static, ()> {
     let g = ONE.lock().unwrap_or_else(|e| e.into_inner());
     static mut DONE: bool = false;
     unsafe { if !DONE { DONE = true; code::provide(4 << 20, false, 0).unwrap(); #[cfg(unix)] code::catch(11); #[cfg(windows)] code::catch(); } }
+    unsafe { TAME = false; }
     // other tests go on interpreting
     off();
     let j = jit().unwrap();
@@ -133,6 +134,8 @@ fn compare(l: &mut Lab, c: &Cpu, w: &[u32], slices: u32) -> Result<(), String> {
     j.forget(l.at, l.at + 16384);
     // all programs are at the same address: what raised the alarm there again and again says nothing about this one
     (j.odd, j.calm, j.more) = (HashMap::new(), None, false);
+    // as if every instruction had raised it so often that it runs without (nan.rs)
+    if unsafe { TAME } { for k in 0..w.len() as u64 { j.odd.insert(l.at + 4 * k, 1 << 30); } }
     j.greedy = c.tpidr & 1 != 0;
     let mut b = c.clone();
     let mut n = 0;
@@ -143,6 +146,7 @@ fn compare(l: &mut Lab, c: &Cpu, w: &[u32], slices: u32) -> Result<(), String> {
     l.mem.copy_from_slice(&after);
     if d.is_empty() { Ok(()) } else { Err(d) }
 }
+static mut TAME: bool = false;
 const HLT: u32 = 0xd440_0000;
 fn check(l: &mut Lab, c: &Cpu, w: &[u32], slices: u32, what: &str) {
     let mem = l.mem.clone();
@@ -658,4 +662,71 @@ fn left_over() {
     let mut v: Vec<_> = left.into_values().collect();
     v.sort_by_key(|x| std::cmp::Reverse(x.0));
     for (n, i) in v { println!("left {n} {i:08x}"); }
+}
+
+/// A number that makes trouble, more often than not
+fn wild32(r: &mut Rng) -> u32 { let k = r.next(); let s = (k >> 63) as u32 * 0x8000_0000; let p = (k >> 20) as u32 & 0x3f_ffff; s | match k & 15 { 0 => 0, 1 => 1 + p, 2 | 3 => 0x7f80_0000, 4 | 5 => 0x7fc0_0000 | p, 6 => 0x7fc0_0000, 7 | 8 => 0x7f80_0001 + p % 0x3f_fffe, 9 => 0x7f7f_ffff - p % 3, 10 => 0x3f80_0000, 11 => 0x0080_0000, 12 => 0x7e80_0000 + p - 0x20_0000, _ => (k >> 8) as u32 & 0x7fff_ffff } }
+fn wild64(r: &mut Rng) -> u64 { let k = r.next(); let s = k & 1 << 63; let p = k >> 14 & 0x7_ffff_ffff_ffff; s | match k & 15 { 0 => 0, 1 => 1 + p, 2 | 3 => 0x7ff << 52, 4 | 5 => 0x7ff8 << 48 | p, 6 => 0x7ff8 << 48, 7 | 8 => (0x7ff << 52) + 1 + p, 9 => (0x7ff << 52) - 1 - p % 3, 10 => 0x3ff << 52, 11 => 1 << 52, _ => r.next() & !(1 << 63) } }
+/// Arithmetic on what is no number, infinite, nothing or very small, in code that has raised the alarm before and in code that has not yet
+fn specials(less: bool, tame: bool) {
+    let _g = start(less);
+    let mut r = Rng(env("SEED", 0x7777_1234_9abc_def1) | 1);
+    let mut l = Lab::new();
+    let trials = env("TRIALS", 1_500) as usize;
+    let kinds: Vec<usize> = (0..KINDS.len()).filter(|k| ["fp two", "fp one", "fcmp", "fccmp", "fmadd", "fp int", "fp fixed", "vector three", "vector misc", "vector element", "vector shift", "scalar three", "scalar misc", "scalar pair", "scalar element"].contains(&KINDS[*k].0)).collect();
+    // the ones that games use most, more often: fmul by element, fmul, fadd, frecps, frsqrts, fmla, frecpe, fsub, fdiv, fmin, fsqrt
+    let often: &[(u32, u32)] = &[(0x0f80_9000, 0x403f_0be0), (0x1e20_0800, 0x005f_03e0), (0x0e20_d400, 0x605f_03ff), (0x0e20_fc00, 0x60df_03ff), (0x2e20_dc00, 0x405f_03ff), (0x4ea1_d800, 0x0000_03ff), (0x0ea1_d800, 0x0000_03ff), (0x0e20_cc00, 0x60df_03ff), (0x0f80_1000, 0x40ff_4be0), (0x5f80_9000, 0x007f_0be0), (0x1f00_0000, 0x007f_ffff), (0x2e20_fc00, 0x405f_03ff), (0x5e20_fc00, 0x00df_03ff)];
+    unsafe { TAME = tame; }
+    for t in 0..trials * kinds.len() {
+        let mut w = vec![];
+        for _ in 0..1 + r.below(5) {
+            let i = if r.below(2) == 0 { instruction(&mut r, kinds[t % kinds.len()], l.at) } else { loop { let (fix, free) = r.pick(often); let i = fix | r.next() as u32 & free; if known(i, l.at, false) && info::info(i, l.at).k == info::K::Op { break i; } } };
+            w.push(i);
+        }
+        w.push(HLT);
+        let mut c = state(&mut r, &l);
+        for v in c.v.iter_mut() { let d = r.below(3) == 0; for h in v.iter_mut() { *h = if d { wild64(&mut r) } else { wild32(&mut r) as u64 | (wild32(&mut r) as u64) << 32 }; } }
+        // and sometimes all but one in a register are ordinary
+        if r.below(3) == 0 { for v in c.v.iter_mut() { if r.below(3) != 0 { *v = [0x3fc0_0000_4000_0000, 0xbf80_0000_3f00_0000]; } } }
+        check(&mut l, &c, &w, 1000, "specials");
+    }
+    unsafe { TAME = false; }
+}
+#[test]
+fn not_numbers() { specials(false, false); }
+#[test]
+fn not_numbers_again_and_again() { specials(false, true); }
+#[test]
+fn not_numbers_on_an_old_processor() { specials(true, true); }
+
+/// A matrix times many vectors, as games do it; ns for each instruction. `cargo test --profile quick -p tinydroid-core matrices -- --ignored --nocapture`
+#[test]
+#[ignore]
+fn matrices() {
+    let _g = start(false);
+    unsafe { EXACT = false; }
+    let mut l = Lab::new();
+    // ldr q0 from [x26 + x9]; four times fmul by element and three fadd; fmul .4s, fadd .2s, fmul s, frecpe, frecps; str; on to the next
+    let w: Vec<u32> = vec![0x3ce96b40, 0x4f809024, 0x4fa09045, 0x4f809866, 0x4fa09887, 0x4e25d484, 0x4e27d4c6, 0x4e26d484, 0x6e20dc08, 0x0e28d489, 0x1e28092a, 0x4ea1d94b, 0x4e2bfd4c, 0x6e2cdd6b, 0x3ca96b44, 0x91004129, 0x92402529, 0xf1000400, 0x54fffde1, HLT];
+    for (name, every, all) in [("ordinary numbers", 0, false), ("one none in a thousand", 1000, false), ("none all the time", 0, true)] {
+        let j = jit().unwrap();
+        j.flush();
+        (j.odd, j.calm, j.more) = (HashMap::new(), None, false);
+        l.put(&w);
+        for k in 0..256usize { let v = if all || every != 0 && k % every.min(256) == 5 { 0x7f80_0001u32 } else { (1.0 + k as f32 * 0.01).to_bits() }; unsafe { *((l.base as usize + k * 4) as *mut u32) = v; } }
+        let mut c = Cpu::default();
+        for k in 1..4 + 1 { c.v[k] = [0x3fc0_0000_3f80_0000, 0x3f00_0000_4000_0000]; }
+        c.x[26] = l.base;
+        let before = j.stats;
+        let (mut best, turns) = (f64::MAX, 100_000u64);
+        for _ in 0..7 {
+            let mut b = c.clone();
+            b.x[0] = turns;
+            b.pc = l.at;
+            let t = std::time::Instant::now();
+            loop { if run(&mut b, 1 << 20).0 != Stop::Budget { break; } }
+            best = best.min(t.elapsed().as_nanos() as f64 / turns as f64);
+        }
+        println!("{name}: {best:.1} ns for a turn of 19 instructions, {} traps", jit().unwrap().stats.traps - before.traps);
+    }
 }
